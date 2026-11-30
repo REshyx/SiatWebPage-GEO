@@ -8,6 +8,8 @@
     pickedModels: {},
     pickedSkills: {},
     histories: {},
+    prelimModel: "",
+    agentEditing: false,
     busy: false
   };
 
@@ -38,31 +40,167 @@
     });
   }
 
+  if (window.marked && marked.setOptions) marked.setOptions({ gfm: true, breaks: true });
+
+  function sanitize(html) {
+    var d = document.createElement("div");
+    d.innerHTML = html;
+    d.querySelectorAll("script,iframe,object,style,form").forEach(function (el) { el.remove(); });
+    d.querySelectorAll("*").forEach(function (el) {
+      Array.from(el.attributes).forEach(function (a) {
+        if (/^on/i.test(a.name)) el.removeAttribute(a.name);
+        if ((a.name === "href" || a.name === "src") && /^\s*javascript:/i.test(a.value)) el.removeAttribute(a.name);
+      });
+    });
+    d.querySelectorAll("a").forEach(function (a) {
+      a.target = "_blank";
+      a.rel = "noreferrer";
+    });
+    return d.innerHTML;
+  }
+
+  function renderMd(el, src) {
+    var text = String(src || "");
+    el.classList.add("md");
+    el.innerHTML = window.marked ? sanitize(marked.parse(text)) : esc(text).replace(/\n/g, "<br>");
+  }
+
+  function paintReply(box, src) {
+    box.raw = src;
+    if (box.body.classList.contains("err")) box.body.textContent = src;
+    else renderMd(box.body, src);
+  }
+
+  function shortModel(name) {
+    var text = String(name || "");
+    var cut = text.lastIndexOf("/");
+    return cut >= 0 ? text.slice(cut + 1) : text;
+  }
+
+  function agentCard(text) {
+    var card = document.createElement("section");
+    card.className = "agent-card";
+    var head = document.createElement("div");
+    head.className = "row";
+    var title = document.createElement("h3");
+    title.textContent = "AGENT.md";
+    var actions = document.createElement("div");
+    actions.className = "row";
+    var edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = "编辑";
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "取消";
+    cancel.hidden = true;
+    var view = document.createElement("div");
+    renderMd(view, text);
+    var area = document.createElement("textarea");
+    area.value = text;
+    area.hidden = true;
+    function closeEdit() {
+      state.agentEditing = false;
+      area.hidden = true;
+      view.hidden = false;
+      cancel.hidden = true;
+      edit.textContent = "编辑";
+    }
+    edit.addEventListener("click", function () {
+      if (area.hidden) {
+        state.agentEditing = true;
+        area.hidden = false;
+        view.hidden = true;
+        cancel.hidden = false;
+        edit.textContent = "保存";
+        return;
+      }
+      api("projects/" + encodeURIComponent(state.project) + "/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: area.value })
+      }).then(function () {
+        closeEdit();
+        loadPrelim();
+      }).catch(function (err) { alert(err.message); });
+    });
+    cancel.addEventListener("click", function () {
+      area.value = text;
+      closeEdit();
+    });
+    actions.appendChild(cancel);
+    actions.appendChild(edit);
+    head.appendChild(title);
+    head.appendChild(actions);
+    card.appendChild(head);
+    card.appendChild(view);
+    card.appendChild(area);
+    return card;
+  }
+
   function loadPrelim() {
     var box = $("prelim");
-    if (!state.project) return;
+    if (!state.project || state.agentEditing) return;
     api("projects/" + encodeURIComponent(state.project) + "/board?kind=files").then(function (data) {
+      if (state.agentEditing) return;
       var files = (data.board && data.board.files) || [];
       var models = [];
       files.forEach(function (f) {
         if (models.indexOf(f.model) < 0) models.push(f.model);
       });
+      box.innerHTML = "";
+      box.appendChild(agentCard((data.board && data.board.agent) || ""));
       if (!models.length) {
-        box.innerHTML = "<p class=\"proj-empty\">按模型列出三份稿。在对话里写完后会出现在这里。</p>";
+        var empty = document.createElement("p");
+        empty.className = "proj-empty";
+        empty.textContent = "按模型列出三份稿。在对话里写完后会出现在这里。";
+        box.appendChild(empty);
         return;
       }
+      if (models.indexOf(state.prelimModel) < 0) state.prelimModel = models[0];
       var slots = ["信息收集", "立项方案", "洞察汇总"];
-      box.innerHTML = models.map(function (model) {
-        var cells = slots.map(function (slot) {
-          var file = null;
-          files.forEach(function (f) {
-            if (f.model === model && f.slot === slot) file = f;
+      if (models.length > 1) {
+        var tabs = document.createElement("div");
+        tabs.className = "pre-tabs";
+        models.forEach(function (model) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.title = model;
+          btn.textContent = shortModel(model);
+          btn.className = model === state.prelimModel ? "on" : "";
+          btn.addEventListener("click", function () {
+            state.prelimModel = model;
+            loadPrelim();
           });
-          var body = file && file.body && file.body.trim() ? file.body : "（空）";
-          return "<article><h4>" + esc(slot) + "</h4><pre>" + esc(body) + "</pre></article>";
-        }).join("");
-        return "<section class=\"pre-model\"><h3>" + esc(model) + "</h3><div class=\"trio\">" + cells + "</div></section>";
-      }).join("");
+          tabs.appendChild(btn);
+        });
+        box.appendChild(tabs);
+      }
+      var model = state.prelimModel;
+      var section = document.createElement("section");
+      section.className = "pre-model";
+      var heading = document.createElement("h3");
+      heading.textContent = model;
+      var trio = document.createElement("div");
+      trio.className = "trio";
+      slots.forEach(function (slot) {
+        var file = null;
+        files.forEach(function (f) {
+          if (f.model === model && f.slot === slot) file = f;
+        });
+        var article = document.createElement("article");
+        var h4 = document.createElement("h4");
+        h4.textContent = slot;
+        var doc = document.createElement("div");
+        var body = file && file.body && file.body.trim() ? file.body : "";
+        if (body) renderMd(doc, body);
+        else doc.textContent = "（空）";
+        article.appendChild(h4);
+        article.appendChild(doc);
+        trio.appendChild(article);
+      });
+      section.appendChild(heading);
+      section.appendChild(trio);
+      box.appendChild(section);
     }).catch(function (err) {
       box.textContent = err.message;
     });
@@ -74,28 +212,104 @@
     loadPrelim();
   }
 
+  function appendUser(text) {
+    var user = document.createElement("div");
+    user.className = "msg user";
+    user.textContent = text;
+    return addMsg(user);
+  }
+
+  function mountSwitch(models) {
+    var names = models.slice();
+    var wrap = document.createElement("div");
+    wrap.className = "msg switcher";
+    var tabs = document.createElement("div");
+    tabs.className = "switch-tabs";
+    var panes = {};
+    var active = names[0] || "";
+    function show(name) {
+      active = name;
+      names.forEach(function (model) {
+        var on = model === name;
+        panes[model].tab.classList.toggle("on", on);
+        panes[model].pane.classList.toggle("on", on);
+      });
+    }
+    names.forEach(function (model) {
+      var tab = document.createElement("button");
+      tab.type = "button";
+      tab.title = model;
+      tab.textContent = shortModel(model);
+      tab.addEventListener("click", function () { show(model); });
+      var pane = document.createElement("div");
+      pane.className = "switch-pane";
+      var meta = document.createElement("div");
+      meta.className = "meta";
+      var think = document.createElement("div");
+      think.className = "think";
+      think.hidden = true;
+      var thinkBtn = document.createElement("button");
+      thinkBtn.type = "button";
+      thinkBtn.className = "think-toggle";
+      thinkBtn.textContent = "思考过程";
+      var thinkBody = document.createElement("pre");
+      thinkBtn.addEventListener("click", function () { think.classList.toggle("open"); });
+      think.appendChild(thinkBtn);
+      think.appendChild(thinkBody);
+      var body = document.createElement("div");
+      body.className = "reply";
+      pane.appendChild(think);
+      pane.appendChild(meta);
+      pane.appendChild(body);
+      tabs.appendChild(tab);
+      wrap.appendChild(pane);
+      panes[model] = { tab: tab, pane: pane, meta: meta, body: body, think: think, thinkBody: thinkBody };
+    });
+    var note = document.createElement("div");
+    note.className = "meta";
+    if (names.length > 1) wrap.insertBefore(tabs, wrap.firstChild);
+    else if (names.length === 1) {
+      var title = document.createElement("h3");
+      title.textContent = names[0];
+      wrap.insertBefore(title, wrap.firstChild);
+    }
+    wrap.insertBefore(note, wrap.firstChild);
+    if (active) show(active);
+    addMsg(wrap);
+    return {
+      pane: function (model) { return panes[model]; },
+      note: function (text) { note.textContent = text || ""; },
+      mark: function (model, bad) {
+        if (panes[model]) panes[model].tab.classList.toggle("bad", !!bad);
+      },
+      active: function () { return active; }
+    };
+  }
+
   function renderHistory() {
     var box = $("thread");
     box.innerHTML = "";
     var items = state.histories[state.project] || [];
-    items.forEach(function (item) {
+    var i = 0;
+    while (i < items.length) {
+      var item = items[i];
       if (item.role === "user") {
-        var user = document.createElement("div");
-        user.className = "msg user";
-        user.textContent = item.content;
-        box.appendChild(user);
-        return;
+        appendUser(item.content);
+        i += 1;
+        continue;
       }
-      var el = document.createElement("div");
-      el.className = "msg";
-      var h = document.createElement("h3");
-      h.textContent = item.model || "模型";
-      var body = document.createElement("div");
-      body.textContent = item.content || "";
-      el.appendChild(h);
-      el.appendChild(body);
-      box.appendChild(el);
-    });
+      var group = [];
+      while (i < items.length && items[i].role !== "user") {
+        group.push(items[i]);
+        i += 1;
+      }
+      var models = group.map(function (row) { return row.model || "模型"; });
+      var view = mountSwitch(models);
+      group.forEach(function (row) {
+        var pane = view.pane(row.model || "模型");
+        if (pane) paintReply(pane, row.content || "");
+      });
+    }
   }
 
   function showLobby() {
@@ -251,7 +465,83 @@
       btn.classList.toggle("on", btn.getAttribute("data-panel") === name);
     });
     if (name === "pre" || name === "show") showBoards();
+    if (name === "sources") loadSources();
   }
+
+  function loadSources() {
+    var box = $("sources");
+    if (!state.project) return;
+    api("projects/" + encodeURIComponent(state.project) + "/board?kind=files").then(function (data) {
+      var rows = (data.board && data.board.sources) || [];
+      box.innerHTML = "";
+      if (!rows.length) {
+        box.innerHTML = "<p class=\"proj-empty\">还没有用户提供的资料。</p>";
+        return;
+      }
+      rows.forEach(function (row) {
+        var card = document.createElement("article");
+        card.className = "src-card";
+        var head = document.createElement("div");
+        head.className = "row";
+        var title = document.createElement("h3");
+        title.textContent = row.name;
+        var del = document.createElement("button");
+        del.type = "button";
+        del.textContent = "删除";
+        del.addEventListener("click", function () {
+          api("projects/" + encodeURIComponent(state.project) + "/sources", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "delete", name: row.name })
+          }).then(loadSources).catch(function (err) { alert(err.message); });
+        });
+        var doc = document.createElement("div");
+        if (row.body && row.body.trim()) renderMd(doc, row.body);
+        else doc.textContent = "（空）";
+        head.appendChild(title);
+        head.appendChild(del);
+        card.appendChild(head);
+        card.appendChild(doc);
+        box.appendChild(card);
+      });
+    }).catch(function (err) {
+      box.textContent = err.message;
+    });
+  }
+
+  $("src-file").addEventListener("change", function () {
+    var file = this.files && this.files[0];
+    if (!file) return;
+    if (!/\.(md|txt|markdown)$/i.test(file.name)) {
+      alert("只接收 .md 和 .txt");
+      this.value = "";
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      $("src-text").value = String(reader.result || "");
+      if (!$("src-name").value.trim()) $("src-name").value = file.name.replace(/\.markdown$/i, ".md");
+    };
+    reader.readAsText(file);
+  });
+
+  $("src-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    if (!state.project) return;
+    var name = $("src-name").value.trim();
+    if (name && !/\.(md|txt)$/i.test(name)) name += ".md";
+    if (!name) { alert("写一个文件名"); return; }
+    api("projects/" + encodeURIComponent(state.project) + "/sources", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name, text: $("src-text").value })
+    }).then(function () {
+      $("src-name").value = "";
+      $("src-text").value = "";
+      $("src-file").value = "";
+      loadSources();
+    }).catch(function (err) { alert(err.message); });
+  });
 
   document.querySelectorAll("#panel-nav button").forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -274,14 +564,17 @@
   $("btn-copy").addEventListener("click", function () { makeReport("copy"); });
   $("btn-sel").addEventListener("click", function () { makeReport("selection"); });
 
-  function consume(res) {
+  function consume(res, live) {
     var reader = res.body.getReader();
     var dec = new TextDecoder();
     var buf = "";
     var cards = {};
     function ensure(model) {
       var key = model || "工作区";
-      if (!cards[key]) cards[key] = card(key);
+      if (!cards[key]) {
+        var found = live && live.pane(key);
+        cards[key] = found || card(key);
+      }
       return cards[key];
     }
     function handle(raw) {
@@ -293,20 +586,44 @@
       });
       if (!dataLine) return;
       var data = JSON.parse(dataLine);
+      if (event === "done") {
+        document.querySelectorAll(".switch-pane.streaming").forEach(function (pane) {
+          pane.classList.remove("streaming");
+        });
+        showBoards();
+        return;
+      }
+      if (!data.model) {
+        if (event === "status" && live) live.note(data.text || "");
+        return;
+      }
       var box = ensure(data.model);
       if (event === "status") box.meta.textContent = data.text || "";
-      if (event === "content") box.body.textContent += data.text || "";
+      if (event === "think" && box.thinkBody) {
+        box.think.hidden = false;
+        box.think.classList.add("open");
+        if (box.pane) box.pane.classList.add("streaming");
+        box.thinkBody.textContent += data.text || "";
+      }
+      if (event === "content") {
+        if (box.pane) box.pane.classList.add("streaming");
+        paintReply(box, (box.raw || "") + (data.text || ""));
+      }
       if (event === "tool") box.meta.textContent = (data.name || "工具") + (data.path ? " · " + data.path : "");
       if (event === "commit") {
         var notes = (data.adjustments || []).map(function (a) { return a.slot + "：" + a.what; }).join("\n");
         box.meta.textContent = notes || data.result || "已汇总";
       }
       if (event === "error") {
-        box.body.className = "err";
-        box.body.textContent += data.text || "出错";
+        box.body.classList.add("err");
+        box.body.classList.remove("md");
+        box.raw = (box.raw || "") + (data.text || "出错");
+        box.body.textContent = box.raw;
+        if (live) live.mark(data.model, true);
       }
-      if (event === "done") showBoards();
-      $("thread").scrollTop = $("thread").scrollHeight;
+      if (!live || live.active() === data.model) {
+        $("thread").scrollTop = $("thread").scrollHeight;
+      }
     }
     function pump() {
       return reader.read().then(function (step) {
@@ -333,11 +650,9 @@
     if (!models.length) { alert("至少选一个模型"); return; }
     state.busy = true;
     $("btn-send").disabled = true;
-    var user = document.createElement("div");
-    user.className = "msg user";
-    user.textContent = message;
-    addMsg(user);
+    appendUser(message);
     $("input").value = "";
+    var live = mountSwitch(models);
     var body = {
       message: message,
       models: models,
@@ -353,13 +668,13 @@
       if (!res.ok) {
         return res.json().then(function (data) { throw new Error(data.error || ("HTTP " + res.status)); });
       }
-      return consume(res);
+      return consume(res, live);
     }).then(function (cards) {
       var log = state.histories[state.project] || (state.histories[state.project] = []);
       log.push({ role: "user", content: message });
       Object.keys(cards || {}).forEach(function (model) {
         if (model === "工作区") return;
-        var text = cards[model].body.textContent.trim();
+        var text = (cards[model].raw || cards[model].body.textContent || "").trim();
         if (text) log.push({ role: "assistant", model: model, content: text });
       });
     }).catch(function (err) {

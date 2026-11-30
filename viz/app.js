@@ -15,6 +15,25 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c];
     });
   }
+  if (window.marked && marked.setOptions) marked.setOptions({ gfm: true, breaks: true });
+  function md(src) {
+    var text = String(src || "");
+    if (!window.marked) return "<pre>" + esc(text) + "</pre>";
+    var d = document.createElement("div");
+    d.innerHTML = marked.parse(text);
+    d.querySelectorAll("script,iframe,object,style,form").forEach(function (el) { el.remove(); });
+    d.querySelectorAll("*").forEach(function (el) {
+      Array.from(el.attributes).forEach(function (a) {
+        if (/^on/i.test(a.name)) el.removeAttribute(a.name);
+        if ((a.name === "href" || a.name === "src") && /^\s*javascript:/i.test(a.value)) el.removeAttribute(a.name);
+      });
+    });
+    d.querySelectorAll("a").forEach(function (a) {
+      a.target = "_blank";
+      a.rel = "noreferrer";
+    });
+    return '<div class="md">' + d.innerHTML + "</div>";
+  }
   function files() { return (board && board.files) || []; }
   function models() {
     var set = {};
@@ -75,7 +94,7 @@
       if (!f || !f.excerpt) html += '<p class="muted">空</p>';
       else {
         if (f.headings.length) html += '<p class="muted">' + esc(f.headings.join(" · ")) + '</p>';
-        html += '<pre>' + esc(f.excerpt) + '</pre>';
+        html += md(f.excerpt);
       }
       html += '</article>';
     });
@@ -97,7 +116,7 @@
   function single() {
     var f = one(model, slot);
     if (!f) return '<p class="muted">这份是空的</p>';
-    return '<article class="doc"><h2>' + esc(model + " · " + slot) + '</h2><pre>' + esc(f.body || "") + '</pre></article>';
+    return '<article class="doc"><h2>' + esc(model + " · " + slot) + '</h2>' + md(f.body || "") + '</article>';
   }
 
   function render() {

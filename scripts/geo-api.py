@@ -21,6 +21,8 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SLOTS = ("信息收集", "立项方案", "洞察汇总")
+AGENT_FILE = "AGENT.md"
+SOURCE_DIR = "资料"
 SKILLS = {
     "sources": "信源 / 证据收集",
     "brief": "立项",
@@ -78,6 +80,7 @@ PORT = int(os.environ.get("GEO_PORT", str(PORT)))
 SKILL_TEXT = {
     "sources": """【技能·信源 / 证据收集】补全用户没写明的收集要求，不代表必须先做这一步。
 一条信源要有：URL 或出处、标题、日期或「日期不明」、和品牌/关键词的关系、你为什么留它。
+「资料」夹里的文件是用户提供的，引用时写「用户提供：文件名」，不要写成自己检索到的网页。
 时效写明。豆包偏 .gov.cn / .edu.cn / 36氪，半衰期短；DeepSeek 偏行业垂直；元宝偏 .gov.cn、qq.com、公众号，半衰期长。
 如果快照里其他模型已经收过同一个 URL，标成「他人已收：模型名」，再补充它没写到的点，不要假装是自己第一次发现。
 对应稿：信息收集。""",
@@ -145,11 +148,105 @@ def write_meta(path: Path, meta: dict) -> None:
     (path / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def agent_template(name: str) -> str:
+    return (
+        f"# 项目\n\n- 名称：{name}\n\n## 已知事实\n\n"
+        "- 品牌、品类、竞品、预算、决策阶段：用户还没给出。只记用户明确说过的内容。\n"
+    )
+
+
 def ensure_layout(path: Path) -> None:
     for slot in SLOTS:
         (path / slot).mkdir(parents=True, exist_ok=True)
+    (path / SOURCE_DIR).mkdir(parents=True, exist_ok=True)
     (path / "viz").mkdir(parents=True, exist_ok=True)
     (path / "threads").mkdir(parents=True, exist_ok=True)
+    agent = path / AGENT_FILE
+    if not agent.exists():
+        title = read_meta(path).get("name") or path.name
+        agent.write_text(agent_template(title), encoding="utf-8")
+
+
+def source_name_ok(name: str) -> bool:
+    name = name.strip()
+    if "/" in name or "\\" in name or ".." in name:
+        return False
+    if not (name.endswith(".md") or name.endswith(".txt")):
+        return False
+    stem = name.rsplit(".", 1)[0]
+    return project_id_ok(stem)
+
+
+def source_file(project: Path, name: str) -> Path:
+    if not source_name_ok(name):
+        raise ValueError("文件名只接受中文、字母、数字、点、下划线和短横线，并以 .md 或 .txt 结尾")
+    root = (project / SOURCE_DIR).resolve()
+    dest = (root / name.strip()).resolve()
+    dest.relative_to(root)
+    return dest
+
+
+def read_agent(project: Path) -> str:
+    ensure_layout(project)
+    try:
+        return (project / AGENT_FILE).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def write_agent(project: Path, text: str) -> None:
+    if len(text) > MAX_COMMIT:
+        raise ValueError("AGENT.md 过长")
+    ensure_layout(project)
+    (project / AGENT_FILE).write_text(text, encoding="utf-8")
+
+
+def list_sources(project: Path) -> list[dict]:
+    ensure_layout(project)
+    rows = []
+    folder = project / SOURCE_DIR
+    for file in sorted(folder.iterdir()):
+        if not file.is_file() or file.suffix.lower() not in {".md", ".txt"}:
+            continue
+        if not source_name_ok(file.name):
+            continue
+        text = file.read_text(encoding="utf-8")
+        rows.append({"name": file.name, "chars": len(text.strip()), "body": text})
+    return rows
+
+
+def save_source(project: Path, name: str, text: str) -> None:
+    if len(text) > MAX_COMMIT:
+        raise ValueError("这份资料过长")
+    dest = source_file(project, name)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(text, encoding="utf-8")
+
+
+def delete_source(project: Path, name: str) -> None:
+    dest = source_file(project, name)
+    if dest.is_file():
+        dest.unlink()
+
+
+def merge_agent(base: str, updates: list[str]) -> str:
+    updates = [u.strip() for u in updates if u and u.strip()]
+    if not updates:
+        return base
+    if len(updates) == 1:
+        return updates[0].rstrip() + "\n"
+    have = {line.strip() for line in base.splitlines() if line.strip()}
+    extra: list[str] = []
+    for text in updates:
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped in have or stripped.startswith("#"):
+                continue
+            have.add(stripped)
+            extra.append(line.rstrip())
+    if not extra:
+        return base if base.endswith("\n") or not base else base + "\n"
+    return base.rstrip() + "\n" + "\n".join(extra) + "\n"
 
 
 def ensure_model_files(path: Path, model: str) -> str:
@@ -220,7 +317,40 @@ def snapshot(path: Path) -> dict[tuple[str, str], str]:
                 data[(slot, file.name)] = resolved.read_text(encoding="utf-8")[:MAX_COMMIT]
             except OSError:
                 continue
+    try:
+        data[("AGENT", AGENT_FILE)] = (root / AGENT_FILE).read_text(encoding="utf-8")[:MAX_COMMIT]
+    except OSError:
+        pass
+    source_root = (root / SOURCE_DIR).resolve()
+    if source_root.is_dir():
+        for file in sorted(source_root.iterdir()):
+            if not file.is_file() or file.suffix.lower() not in {".md", ".txt"} or not source_name_ok(file.name):
+                continue
+            resolved = file.resolve()
+            try:
+                resolved.relative_to(source_root)
+                data[(SOURCE_DIR, file.name)] = resolved.read_text(encoding="utf-8")[:MAX_COMMIT]
+            except (OSError, ValueError):
+                continue
     return data
+
+
+def _project_context(snap: dict[tuple[str, str], str]) -> str:
+    chunks = []
+    agent = snap.get(("AGENT", AGENT_FILE), "").strip()
+    if agent:
+        chunks.append("【AGENT.md】\n" + agent[:8000])
+    used = len(chunks[0]) if chunks else 0
+    for fname, text in sorted((name, body) for (slot, name), body in snap.items() if slot == SOURCE_DIR):
+        piece = f"【用户提供：{fname}】\n" + text.strip()[:8000]
+        if used + len(piece) > 24000:
+            chunks.append(f"【用户提供：{fname}】\n（正文较长，请用 read_md 阅读 资料/{fname}）")
+            continue
+        chunks.append(piece)
+        used += len(piece)
+    if not chunks:
+        return ""
+    return "\n\n" + "\n\n".join(chunks)
 
 
 def file_model(meta: dict, fname: str) -> str:
@@ -234,29 +364,43 @@ class ProjectTools:
         self.pending: dict[str, str] = {}
         self.adjustments: list[dict] = []
         self.reply = ""
+        self.agent_text = ""
         self.committed = False
 
     def list_md(self) -> str:
         rows = []
         for (slot, fname), text in sorted(self.snap.items()):
-            rows.append({
-                "path": f"{slot}/{fname}",
-                "model": file_model(self.meta, fname),
-                "chars": len(text.strip()),
-            })
+            if slot == "AGENT":
+                path = AGENT_FILE
+                model = "共享"
+            elif slot == SOURCE_DIR:
+                path = f"{SOURCE_DIR}/{fname}"
+                model = "用户提供"
+            else:
+                path = f"{slot}/{fname}"
+                model = file_model(self.meta, fname)
+            rows.append({"path": path, "model": model, "chars": len(text.strip())})
         return json.dumps(rows, ensure_ascii=False)
 
     def read_md(self, path: str) -> str:
         rel = str(path or "").replace("\\", "/").strip().lstrip("/")
-        parts = rel.split("/")
-        if len(parts) != 2 or parts[0] not in SLOTS or not parts[1].endswith(".md") or ".." in parts[1]:
-            return "只能读本项目的 信息收集、立项方案、洞察汇总 里的 md"
-        key = (parts[0], parts[1])
+        if rel == AGENT_FILE:
+            key = ("AGENT", AGENT_FILE)
+        else:
+            parts = rel.split("/")
+            if (
+                len(parts) != 2
+                or ".." in parts[1]
+                or (parts[0] not in SLOTS and parts[0] != SOURCE_DIR)
+                or not (parts[1].endswith(".md") or parts[1].endswith(".txt"))
+            ):
+                return "只能读 AGENT.md、资料，或信息收集、立项方案、洞察汇总里的 md"
+            key = (parts[0], parts[1])
         if key not in self.snap:
             return "快照里没有这份文件"
         return self.snap[key][:MAX_READ] or "（空）"
 
-    def commit_own(self, files, adjustments, reply: str = "") -> str:
+    def commit_own(self, files, adjustments, reply: str = "", agent: str = "") -> str:
         if self.committed:
             return "本轮已经提交过，不能再写"
         if not isinstance(files, dict):
@@ -285,13 +429,20 @@ class ProjectTools:
                 return f"改了「{slot}」就要说明改了什么"
             footer = "\n\n---\n本轮调整：" + "；".join(notes[slot]) + "\n"
             pending[slot] = text.rstrip() + footer
+        agent_text = str(agent or "").strip()
+        if len(agent_text) > MAX_COMMIT:
+            return "AGENT.md 过长"
         self.pending = pending
         self.adjustments = [{"slot": slot, "what": "；".join(notes[slot])} for slot in pending]
+        self.agent_text = agent_text
         self.reply = str(reply or "")[:4000]
         self.committed = True
-        if not pending:
+        wrote = list(pending)
+        if agent_text:
+            wrote.append(AGENT_FILE)
+        if not wrote:
             return "未改文件"
-        return json.dumps({"ok": True, "wrote": list(pending)}, ensure_ascii=False)
+        return json.dumps({"ok": True, "wrote": wrote}, ensure_ascii=False)
 
 
 READ_TOOLS = [
@@ -299,7 +450,7 @@ READ_TOOLS = [
         "type": "function",
         "function": {
             "name": "list_md",
-            "description": "列出本项目三个文件夹里、本轮快照中的全部 md",
+            "description": "列出快照中的 md：三个文稿文件夹、AGENT.md、用户放进资料夹的文件",
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
         },
     },
@@ -307,7 +458,7 @@ READ_TOOLS = [
         "type": "function",
         "function": {
             "name": "read_md",
-            "description": "阅读快照中的一份 md。path 形如 信息收集/某模型.md",
+            "description": "阅读快照中的一份文件。path 形如 信息收集/某模型.md、AGENT.md、资料/简介.md",
             "parameters": {
                 "type": "object",
                 "properties": {"path": {"type": "string"}},
@@ -356,6 +507,10 @@ COMMIT_TOOL = {
                         },
                         "required": ["slot", "what"],
                     },
+                },
+                "agent": {
+                    "type": "string",
+                    "description": "更新后的 AGENT.md 全文。只有确认了新的项目事实才传，并保留原文已有事实。没有新事实就省略。",
                 },
             },
             "required": ["files", "adjustments", "reply"],
@@ -445,7 +600,12 @@ def openai_request(payload: dict):
         },
         method="POST",
     )
-    return urllib.request.urlopen(req, timeout=180)
+    resp = urllib.request.urlopen(req, timeout=180)
+    try:
+        resp.fp.raw._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except (AttributeError, OSError):
+        pass
+    return resp
 
 
 def call_llm(payload: dict):
@@ -467,6 +627,55 @@ def call_llm(payload: dict):
     raise RuntimeError(f"LLM 请求失败: {last}")
 
 
+def _delta_text(delta: dict, *keys: str) -> str:
+    for key in keys:
+        val = delta.get(key)
+        if isinstance(val, str) and val:
+            return val
+    return ""
+
+
+def json_string_field(raw: str, field: str) -> str:
+    """读出 JSON 对象里一个字符串字段。字段还没写完时返回已经到达的部分。"""
+    key = f'"{field}"'
+    i = raw.find(key)
+    if i < 0:
+        return ""
+    i = raw.find(":", i + len(key))
+    if i < 0:
+        return ""
+    i += 1
+    while i < len(raw) and raw[i] in " \t\r\n":
+        i += 1
+    if i >= len(raw) or raw[i] != '"':
+        return ""
+    i += 1
+    out: list[str] = []
+    while i < len(raw):
+        ch = raw[i]
+        if ch == '"':
+            break
+        if ch == "\\":
+            if i + 1 >= len(raw):
+                break
+            nxt = raw[i + 1]
+            if nxt == "u":
+                if i + 5 >= len(raw):
+                    break
+                try:
+                    out.append(chr(int(raw[i + 2:i + 6], 16)))
+                except ValueError:
+                    break
+                i += 6
+                continue
+            out.append({"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\", "/": "/"}.get(nxt, nxt))
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def stream_chat(payload: dict):
     resp, sent = call_llm(payload)
     sent_keys = [k for k in ("thinking", "enable_thinking", "reasoning_effort") if k in sent]
@@ -477,6 +686,9 @@ def stream_chat(payload: dict):
             if data.get("error"):
                 raise RuntimeError(str(data["error"]))
             msg = ((data.get("choices") or [{}])[0].get("message") or {})
+            think = _delta_text(msg, "reasoning_content", "reasoning")
+            if think:
+                yield ("think", think)
             tools = []
             for tc in msg.get("tool_calls") or []:
                 fn = tc.get("function") or {}
@@ -485,13 +697,15 @@ def stream_chat(payload: dict):
                     "name": fn.get("name") or "",
                     "arguments": fn.get("arguments") or "{}",
                 })
+            if tools:
+                yield ("tool_args", {"name": tools[-1]["name"], "arguments": tools[-1]["arguments"]})
             yield ("done", {"content": msg.get("content") or "", "tools": tools, "sent_keys": sent_keys})
             return
         buf = b""
         content: list[str] = []
         tool_acc: dict[int, dict] = {}
         while True:
-            chunk = resp.read(256)
+            chunk = resp.read(64)
             if not chunk:
                 break
             buf += chunk
@@ -513,6 +727,9 @@ def stream_chat(payload: dict):
                 except json.JSONDecodeError:
                     continue
                 delta = ((obj.get("choices") or [{}])[0].get("delta") or {})
+                think = _delta_text(delta, "reasoning_content", "reasoning")
+                if think:
+                    yield ("think", think)
                 text = delta.get("content")
                 if text:
                     content.append(text)
@@ -528,8 +745,12 @@ def stream_chat(payload: dict):
                     fn = tc.get("function") or {}
                     if fn.get("name"):
                         slot["name"] = fn["name"]
+                    grew = False
                     if fn.get("arguments"):
                         slot["arguments"] += fn["arguments"]
+                        grew = True
+                    if grew:
+                        yield ("tool_args", {"name": slot["name"], "arguments": slot["arguments"]})
         yield ("done", {
             "content": "".join(content),
             "tools": [tool_acc[i] for i in sorted(tool_acc)],
@@ -556,7 +777,12 @@ def run_tool(tools: ProjectTools, name: str, args: dict, allow_commit: bool) -> 
         if name == "commit_own":
             if not allow_commit:
                 return "还在检索，不能写入。等汇总时再提交自己的三份 md。"
-            return tools.commit_own(args.get("files") or {}, args.get("adjustments") or [], str(args.get("reply") or ""))
+            return tools.commit_own(
+                args.get("files") or {},
+                args.get("adjustments") or [],
+                str(args.get("reply") or ""),
+                str(args.get("agent") or ""),
+            )
         return f"没有这个工具: {name}"
     except Exception as err:
         return f"工具失败: {err}"
@@ -565,7 +791,9 @@ def run_tool(tools: ProjectTools, name: str, args: dict, allow_commit: bool) -> 
 def system_prompt(model: str, fname: str, skills: list[str]) -> str:
     parts = [
         f"你是客户项目中的模型「{model}」。你的文件名是 {fname}。",
-        "三个文件夹是信息收集、立项方案、洞察汇总。你可以读本项目快照里的全部分 md 和公开网页。",
+        "三个文件夹是信息收集、立项方案、洞察汇总。你可以读本项目快照里的文稿、AGENT.md、资料夹和公开网页。",
+        "AGENT.md 是本项目共享的说明，用来记项目名、品牌、品类、竞品、预算、决策阶段和不做什么。用户明确说过的才写进去。汇总时若有新事实，把更新后的全文放进 commit_own 的 agent。",
+        "资料夹是用户提供的信源。引用时写「用户提供：文件名」，不要写成自己检索到的网页，也不要改这些文件。",
         "你只能在最后汇总时提交自己的文稿，不能写其他模型的文件。",
         "流程没有先后：用户从哪件事说起都可以，技能只是补全提示，不是步骤开关。",
         "快照在本轮开始时冻结。其他模型正在写的内容要等用户下一句才看得见。",
@@ -599,7 +827,8 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
     tools = ProjectTools(snap, meta)
     msgs: list[dict] = [{"role": "system", "content": system_prompt(model, fname, skills)}]
     msgs.extend(prior_messages(history, model))
-    msgs.append({"role": "user", "content": user_text})
+    context = _project_context(snap)
+    msgs.append({"role": "user", "content": user_text + context})
     visible: list[str] = []
     rounds = 0
     emit("status", {"model": model, "text": "开始检索"})
@@ -619,7 +848,9 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
             content = ""
             tool_calls: list[dict] = []
             for kind, data in stream_chat(payload):
-                if kind == "content":
+                if kind == "think":
+                    emit("think", {"model": model, "text": data})
+                elif kind == "content":
                     content += data
                     emit("content", {"model": model, "text": data})
                 elif kind == "done":
@@ -654,37 +885,71 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
         emit("status", {"model": model, "text": "汇总并写入"})
         msgs.append({
             "role": "user",
-            "content": "检索结束。请调用 commit_own 提交你自己的文稿。只放有改动的文件夹全文，并为每一份写 adjustments。没有改动就让 files 为空对象，adjustments 为空数组。reply 写给用户看的说明。",
+            "content": "检索结束。请调用 commit_own 提交你自己的文稿。只放有改动的文件夹全文，并为每一份写 adjustments。没有改动就让 files 为空对象，adjustments 为空数组。reply 写给用户看的说明。如果本轮确认了新的项目事实，agent 传更新后的 AGENT.md 全文并保留原有事实；没有新事实就省略 agent。",
         })
         payload = {
             "model": model,
             "temperature": 0.2,
-            "stream": False,
+            "stream": True,
             "messages": msgs,
             "tools": [COMMIT_TOOL],
             "tool_choice": "required",
             "reasoning_effort": effort,
         }
-        try:
-            resp, _sent = call_llm(payload)
-        except RuntimeError:
-            payload["tool_choice"] = "auto"
-            resp, _sent = call_llm(payload)
-        with resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        msg = ((data.get("choices") or [{}])[0].get("message") or {})
-        reply = str(msg.get("content") or "")
-        for tc in msg.get("tool_calls") or []:
-            fn = tc.get("function") or {}
-            if fn.get("name") == "commit_own":
-                args = parse_args(fn.get("arguments") or "")
+        def open_final(body: dict):
+            gen = stream_chat(body)
+            try:
+                first = next(gen)
+            except StopIteration:
+                return iter(())
+            except RuntimeError:
+                body["tool_choice"] = "auto"
+                return stream_chat(body)
+
+            def rest():
+                yield first
+                yield from gen
+
+            return rest()
+
+        reply = ""
+        reply_sent = ""
+        content_sent = ""
+        tool_calls = []
+        for kind, data in open_final(payload):
+            if kind == "think":
+                emit("think", {"model": model, "text": data})
+            elif kind == "content":
+                content_sent += data
+                emit("content", {"model": model, "text": data})
+            elif kind == "tool_args":
+                if content_sent:
+                    continue
+                piece = json_string_field(str(data.get("arguments") or ""), "reply")
+                if piece.startswith(reply_sent) and len(piece) > len(reply_sent):
+                    delta = piece[len(reply_sent):]
+                    reply_sent = piece
+                    emit("content", {"model": model, "text": delta})
+            elif kind == "done":
+                reply = data.get("content") or ""
+                tool_calls = data.get("tools") or []
+        for tc in tool_calls:
+            if tc.get("name") == "commit_own":
+                args = parse_args(tc.get("arguments") or "")
                 result = run_tool(tools, "commit_own", args, allow_commit=True)
                 emit("commit", {"model": model, "result": result, "adjustments": tools.adjustments})
                 if tools.reply:
                     reply = tools.reply
-        if reply and reply not in "".join(visible):
-            emit("content", {"model": model, "text": ("\n" if visible else "") + reply})
-            visible.append(reply)
+        if reply_sent:
+            visible.append(reply_sent)
+        if content_sent:
+            visible.append(content_sent)
+        elif reply and reply not in "".join(visible):
+            prefix = "\n" if visible else ""
+            extra = reply[len(reply_sent):] if reply.startswith(reply_sent) else reply
+            if extra:
+                emit("content", {"model": model, "text": prefix + extra})
+                visible.append(extra)
     except Exception as err:
         emit("error", {"model": model, "text": str(err)})
         return {"model": model, "ok": False, "error": str(err), "rounds": rounds, "pending": {}, "adjustments": [], "reply": ""}
@@ -693,6 +958,7 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
         "ok": True,
         "rounds": rounds,
         "pending": tools.pending,
+        "agent": tools.agent_text,
         "adjustments": tools.adjustments,
         "reply": (tools.reply or "".join(visible))[:4000],
     }
@@ -710,6 +976,10 @@ def apply_pending(project: Path, results: list[dict]) -> None:
             dest = (folder / fname).resolve()
             dest.relative_to(folder)
             dest.write_text(text, encoding="utf-8")
+    updates = [str(item.get("agent") or "") for item in results]
+    if any(part.strip() for part in updates):
+        current = read_agent(project)
+        write_agent(project, merge_agent(current, updates))
 
 
 def save_thread(project: Path, message: str, skills: list[str], effort: str, results: list[dict]) -> None:
@@ -743,6 +1013,7 @@ def urls_of(text: str) -> list[str]:
 
 
 def build_board(project: Path, kind: str) -> dict:
+    ensure_layout(project)
     meta = read_meta(project)
     files = []
     models = set()
@@ -781,6 +1052,8 @@ def build_board(project: Path, kind: str) -> dict:
         "models": sorted(models),
         "files": files,
         "shared_urls": shared[:30],
+        "agent": read_agent(project),
+        "sources": list_sources(project),
     }
 
 
@@ -853,6 +1126,31 @@ def self_test() -> None:
     assert "补了一条" in disk
     btext = (path / "信息收集" / model_filename("model-b")).read_text(encoding="utf-8")
     assert "他人信源" in btext
+    assert "名称：客户甲" in read_agent(path)
+    assert "名称：客户甲" in tools.read_md("AGENT.md")
+    save_source(path, "简介.md", "用户给的品牌说明 https://example.com/brand\n")
+    snap2 = snapshot(path)
+    tools2 = ProjectTools(snap2, read_meta(path))
+    assert "brand" in tools2.read_md("资料/简介.md")
+    assert "只能读" in tools2.read_md("资料/../../meta.json")
+    tools.agent_text = "# 项目\n\n- 名称：客户甲\n- 品牌：甲牌\n"
+    other_agent = "# 项目\n\n- 名称：客户甲\n- 品类：面粉\n"
+    apply_pending(path, [
+        {"model": "model-a", "pending": {}, "agent": tools.agent_text},
+        {"model": "model-b", "pending": {}, "agent": other_agent},
+    ])
+    merged = read_agent(path)
+    assert "品牌：甲牌" in merged and "品类：面粉" in merged
+    write_agent(path, "# 项目\n\n- 名称：客户甲改名\n")
+    apply_pending(path, [{"model": "model-a", "pending": {}, "agent": "# 项目\n\n- 名称：客户甲改名\n"}])
+    assert read_agent(path).strip().endswith("客户甲改名")
+    try:
+        source_file(path, "../AGENT.md")
+        raise SystemExit("资料文件名未被拦住")
+    except ValueError:
+        pass
+    delete_source(path, "简介.md")
+    assert not (path / "资料" / "简介.md").exists()
     try:
         project_dir("../客户甲")
         raise SystemExit("路径穿越未被拦住")
@@ -1029,6 +1327,38 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True, "board": {"kind": data["kind"], "generated": data["generated"], "models": data["models"]}})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "agent":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                write_agent(path, str(payload.get("text") if payload.get("text") is not None else ""))
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "sources":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                name = str(payload.get("name") or "").strip()
+                if str(payload.get("action") or "") == "delete":
+                    delete_source(path, name)
+                else:
+                    save_source(path, name, str(payload.get("text") if payload.get("text") is not None else ""))
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "sources": [{"name": row["name"], "chars": row["chars"]} for row in list_sources(path)]})
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "chat":
             try:
