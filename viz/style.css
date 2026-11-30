@@ -1,0 +1,25 @@
+:root {
+  --bg: #eef1f4; --paper: #fff; --ink: #1a2332; --muted: #4b5563;
+  --line: #d5dce3; --accent: #1d4e89; --warn: #b45309; --ok: #047857;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Noto Sans CJK SC", "Source Han Sans SC", "Segoe UI", sans-serif; }
+header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-end; padding: 16px 24px 12px; background: var(--paper); border-bottom: 1px solid var(--line); position: sticky; top: 0; }
+h1 { margin: 0; font-size: 22px; }
+.sub { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+nav { display: flex; gap: 8px; flex-wrap: wrap; }
+nav button, .filters select { font: inherit; }
+nav button { background: #f3f6f9; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; color: var(--muted); }
+nav button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.filters { display: flex; gap: 12px; align-items: center; padding: 10px 24px; background: #f7f9fb; border-bottom: 1px solid var(--line); }
+.filters select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+main { padding: 18px 24px 40px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.card, .doc { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.card h2, .doc h2 { margin: 0 0 6px; font-size: 16px; }
+.muted { color: var(--muted); }
+table { width: 100%; border-collapse: collapse; background: var(--paper); }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 14px; }
+pre { white-space: pre-wrap; margin: 0; font: 14px/1.55 "Noto Sans CJK SC", sans-serif; }
+a { color: var(--accent); }
+.note { color: var(--warn); }

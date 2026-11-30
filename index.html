@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GEO 项目</title>
+  <meta http-equiv="Cache-Control" content="no-store">
+  <link rel="stylesheet" href="style.css?v=20261130f">
+</head>
+<body>
+  <main id="lobby">
+    <header class="lobby-head">
+      <h1>客户项目</h1>
+      <p>点进一个项目后，工作区只绑定这一户。</p>
+    </header>
+    <form id="create-form" class="create-row" autocomplete="off">
+      <input id="proj-name" placeholder="新项目名称" maxlength="48">
+      <button type="submit" id="btn-create">建立并进入</button>
+    </form>
+    <div id="proj-list" class="proj-list"></div>
+  </main>
+
+  <div id="desk" hidden>
+    <header class="desk-bar">
+      <button type="button" id="btn-back" class="back">返回项目</button>
+      <h1 id="proj-title">项目</h1>
+      <nav class="panel-nav" id="panel-nav">
+        <button type="button" data-panel="chat" class="on">对话</button>
+        <button type="button" data-panel="pre">预研</button>
+        <button type="button" data-panel="show">展示</button>
+        <button type="button" data-panel="judge">研判</button>
+      </nav>
+    </header>
+    <section class="col col-chat on" data-panel="chat">
+      <div class="block">
+        <span class="label">模型</span>
+        <div id="models" class="chips"></div>
+      </div>
+      <div class="block">
+        <span class="label">技能</span>
+        <div id="skills" class="chips"></div>
+      </div>
+      <div class="block">
+        <label for="effort">推理力度</label>
+        <select id="effort">
+          <option value="low">low</option>
+          <option value="medium">medium</option>
+          <option value="high" selected>high</option>
+          <option value="xhigh">xhigh</option>
+        </select>
+      </div>
+      <div id="thread" class="thread"></div>
+      <form id="composer" class="composer" autocomplete="off">
+        <textarea id="input" rows="3" placeholder="直接说要核对的信源、立项或洞察。"></textarea>
+        <div class="row">
+          <p class="hint">Enter 发送 · Shift+Enter 换行</p>
+          <button type="submit" id="btn-send">发送</button>
+        </div>
+      </form>
+    </section>
+    <section class="col col-pre" data-panel="pre" hidden>
+      <header class="col-head">
+        <h2>各模型的三份稿</h2>
+      </header>
+      <div id="prelim" class="prelim"></div>
+    </section>
+    <section class="col col-show" data-panel="show" hidden>
+      <header class="col-head">
+        <h2>对照页</h2>
+      </header>
+      <iframe id="viz-show" title="展示" src="about:blank"></iframe>
+    </section>
+    <section class="col col-judge" data-panel="judge" hidden>
+      <header class="col-head">
+        <h2>文案与选型</h2>
+        <div class="row">
+          <button type="button" id="btn-copy">生成文案研判</button>
+          <button type="button" id="btn-sel">生成选型研判</button>
+        </div>
+      </header>
+      <div id="judge-empty" class="judge-empty">生成之后出现在这里。</div>
+      <iframe id="viz-judge" title="研判" hidden src="about:blank"></iframe>
+    </section>
+  </div>
+  <script src="app.js?v=20261130f"></script>
+</body>
+</html>

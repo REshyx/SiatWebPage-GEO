@@ -1,0 +1,5 @@
+scripts/.env
+scripts/__pycache__/
+scripts/run/
+logs/
+*.pyc
