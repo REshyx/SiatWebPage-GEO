@@ -724,6 +724,26 @@ def _bing_throttle() -> None:
         BING_LAST[0] = time.time()
 
 
+JUNK_RE = re.compile(
+    r"(checking your browser|recaptcha|just a moment|access denied|"
+    r"页面不存在|访问验证|人机验证|请稍候|无法访问|403 forbidden|404 not found)",
+    re.I,
+)
+
+
+def is_junk(row: dict) -> bool:
+    """验证码页、错误页、空标题的结果不进信源库。"""
+    title = str(row.get("title") or "").strip()
+    snippet = str(row.get("snippet") or "").strip()
+    if not title and not snippet:
+        return True
+    if not title:
+        return True
+    if JUNK_RE.search(title) and len(snippet) < 160:
+        return True
+    return False
+
+
 def _strip_tags(text: str) -> str:
     text = re.sub(r"(?is)<[^>]+>", " ", text)
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
@@ -1123,8 +1143,15 @@ class SearchSession:
                 "请用已有结果和快照写作，不要编造来源。"
             ), {"query": query, "ok": False, "exhausted": True}
         rows, engine, errors, notes = self.engine_fn(query, count)
+        kept = [row for row in rows if not is_junk(row)]
+        dropped = len(rows) - len(kept)
+        rows = kept
+        if dropped:
+            notes = list(notes) + [f"已丢弃 {dropped} 条验证码或错误页"]
         if not rows:
             detail = "；".join(errors)[:300]
+            if dropped:
+                detail = (detail + "；" if detail else "") + "结果全是验证码或错误页"
             return f"检索失败：{detail or '没有结果'}", {"query": query, "ok": False, "error": detail}
         with self.lock:
             self.cache[key] = (rows, engine, notes)
@@ -2065,6 +2092,9 @@ def self_test() -> None:
     assert split_site_filters("生成式引擎优化 site:gov.cn -site:zhihu.com")[1:] == (["gov.cn"], ["zhihu.com"])
     assert split_site_filters("无算子查询") == ("无算子查询", [], [])
     assert host_matches("www.gov.cn", "gov.cn") and not host_matches("fakegov.cn", "gov.cn")
+    assert is_junk({"title": "Checking your browser - reCAPTCHA", "snippet": "Click here"})
+    assert is_junk({"title": "", "snippet": ""})
+    assert not is_junk({"title": "生成引擎优化 - 百度百科", "snippet": "一种面向生成式引擎的优化方法"})
 
     bank = SourceBank(path)
     first = bank.add([{"title": "甲", "url": "https://example.com/s", "snippet": "", "date": "", "site": "", "authority": -1, "score": 0}], {"model": "model-a", "query": "q", "engine": "bing"})
