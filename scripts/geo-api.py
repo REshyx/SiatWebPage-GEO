@@ -2118,6 +2118,23 @@ def self_test() -> None:
     _text4, info4 = session.search("model-a", "问题三", 3)
     assert info4.get("exhausted") is True, info4
     assert "日期不明" in _text1 or "权威" in _text1
+    committed = ProjectTools({"信息收集": {"x.md": ""}}, {"files": {}}, bank)
+    result = run_tool(
+        committed,
+        "commit_own",
+        {
+            "files": {"信息收集": "见 [S1] 与 [S99]。"},
+            "adjustments": [{"slot": "信息收集", "what": "补两条信源"}],
+            "reply": "已补",
+        },
+        True,
+        None,
+        "model-a",
+    )
+    assert "ok" in result, result
+    assert "[S1]" in committed.pending["信息收集"], committed.pending
+    assert "[S99]" not in committed.pending["信息收集"], committed.pending
+    assert "S99" in committed.reply, committed.reply
     delete_chat(path, branched["id"])
     assert not chat_file(path, branched["id"]).exists()
     assert len(list_chats(path)) == 2
