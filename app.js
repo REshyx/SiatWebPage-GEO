@@ -919,6 +919,15 @@
         paintReply(box, (box.raw || "") + (data.text || ""));
       }
       if (event === "tool") box.meta.textContent = (data.name || "工具") + (data.path ? " · " + data.path : "");
+      if (event === "search") {
+        var bits = ["检索 " + (data.query || "")];
+        if (data.engine) bits.push(data.engine);
+        if (typeof data.hits === "number") bits.push(data.hits + " 条");
+        if (data.cached) bits.push("缓存命中");
+        if (data.exhausted) bits.push("次数已用完");
+        if (data.error) bits.push("失败");
+        box.meta.textContent = bits.join(" · ");
+      }
       if (event === "commit") {
         var notes = (data.adjustments || []).map(function (a) { return a.slot + "：" + a.what; }).join("\n");
         box.meta.textContent = notes || data.result || "已汇总";
