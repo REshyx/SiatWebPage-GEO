@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import socket
 import sys
 import threading
@@ -1053,9 +1054,10 @@ def normalize_messages(raw) -> list[dict]:
     return out
 
 
-def _blank_chat(title: str = "新对话") -> dict:
+def _blank_chat(title: str = "新对话", cid: str = "") -> dict:
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
-    cid = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
+    if not cid:
+        cid = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
     return {"id": cid, "title": chat_title(title) if title != "新对话" else "新对话", "created": now, "updated": now, "messages": []}
 
 
@@ -1086,20 +1088,79 @@ def chat_public(data: dict, full: bool = False) -> dict:
         "created": data.get("created") or "",
         "updated": data.get("updated") or "",
         "count": len(data.get("messages") or []),
+        "parent": data.get("parent") or "",
+        "at": data.get("at") if isinstance(data.get("at"), int) else 0,
     }
     if full:
         item["messages"] = data.get("messages") or []
     return item
 
 
+def new_chat_id(project: Path) -> str:
+    base = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
+    cid = base
+    n = 1
+    while chat_file(project, cid).exists():
+        cid = f"{base}-{n}"
+        n += 1
+    return cid
+
+
 def create_chat(project: Path, title: str = "新对话") -> dict:
     ensure_layout(project)
-    data = _blank_chat(title)
-    dest = chat_file(project, data["id"])
-    if dest.exists():
-        data["id"] = data["id"] + "x"
+    data = _blank_chat(title, new_chat_id(project))
     write_chat(project, data)
     return data
+
+
+def branch_chat(project: Path, cid: str, at: int) -> dict:
+    """把一场对话的前 at 条复制成新对话，原对话不动。"""
+    src = read_chat(project, cid)
+    if not src:
+        raise FileNotFoundError("没有这场对话")
+    msgs = src.get("messages") or []
+    at = max(0, min(int(at), len(msgs)))
+    data = _blank_chat("新对话", new_chat_id(project))
+    data["messages"] = [dict(row) for row in msgs[:at]]
+    data["parent"] = cid
+    data["at"] = at
+    first = next((row.get("content") for row in data["messages"] if row.get("role") == "user"), "")
+    data["title"] = chat_title(first) if first else "新对话"
+    data["created"] = data["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    write_chat(project, data)
+    return data
+
+
+def rewind_chat(project: Path, cid: str, at: int) -> dict:
+    """把一场对话截断到前 at 条，之后的消息从对话里去掉；三个文稿文件夹不动。"""
+    data = read_chat(project, cid)
+    if not data:
+        raise FileNotFoundError("没有这场对话")
+    msgs = data.get("messages") or []
+    at = max(0, min(int(at), len(msgs)))
+    data["messages"] = msgs[:at]
+    if not any(row.get("role") == "user" for row in data["messages"]):
+        data["title"] = "新对话"
+    data["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    write_chat(project, data)
+    return data
+
+
+def delete_chat(project: Path, cid: str) -> None:
+    dest = chat_file(project, cid)
+    if not dest.is_file():
+        raise FileNotFoundError("没有这场对话")
+    dest.unlink()
+
+
+def delete_project(pid: str) -> None:
+    path = project_dir(pid)
+    root = PROJECTS.resolve()
+    if path == root or path.parent != root:
+        raise ValueError("项目名无效")
+    if not path.is_dir():
+        raise FileNotFoundError("没有这个项目")
+    shutil.rmtree(path)
 
 
 def list_chats(project: Path) -> list[dict]:
@@ -1148,7 +1209,7 @@ def import_legacy_threads(project: Path) -> None:
             })
     if not messages:
         return
-    data = _blank_chat(chat_title(first))
+    data = _blank_chat(chat_title(first), new_chat_id(project))
     data["messages"] = normalize_messages(messages)
     data["title"] = chat_title(first)
     write_chat(project, data)
@@ -1376,6 +1437,18 @@ def self_test() -> None:
     again = read_chat(path, fresh["id"])
     assert again and again["messages"][-1]["think"] == "先看预算"
     assert len(list_chats(path)) == 2
+    branched = branch_chat(path, fresh["id"], 1)
+    assert branched["id"] != fresh["id"], branched
+    assert branched["parent"] == fresh["id"] and branched["at"] == 1
+    assert len(branched["messages"]) == 1, branched
+    assert branched["messages"][0]["content"] == "立项要写预算"
+    assert chat_public(branched, full=True)["parent"] == fresh["id"]
+    assert len(read_chat(path, fresh["id"])["messages"]) == 2
+    rewound = rewind_chat(path, fresh["id"], 1)
+    assert len(rewound["messages"]) == 1, rewound
+    blanked = rewind_chat(path, fresh["id"], 0)
+    assert blanked["title"] == "新对话" and blanked["messages"] == []
+    assert len(list_chats(path)) == 3
     try:
         chat_file(path, "../meta")
         raise SystemExit("对话编号未被拦住")
@@ -1385,6 +1458,22 @@ def self_test() -> None:
     assert board["focus"] == "洞察汇总"
     assert (path / "viz" / "copy.json").is_file()
     assert "不能读" in fetch_url("http://127.0.0.1/")
+    delete_chat(path, branched["id"])
+    assert not chat_file(path, branched["id"]).exists()
+    assert len(list_chats(path)) == 2
+    try:
+        delete_chat(path, "nope")
+        raise SystemExit("删除不存在的对话没被拦住")
+    except FileNotFoundError:
+        pass
+    delete_project("客户甲")
+    assert not path.exists()
+    assert list_projects() == []
+    try:
+        delete_project("客户甲")
+        raise SystemExit("删除不存在的项目没被拦住")
+    except FileNotFoundError:
+        pass
     print("self-test ok", tmp)
 
 
@@ -1397,7 +1486,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _cors(self, extra=None):
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         if extra:
             for key, val in extra.items():
@@ -1670,6 +1759,62 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as err:
                 self._sse("error", {"model": "", "text": str(err)})
             self._sse_end()
+            return
+        if len(parts) == 5 and parts[0] == "projects" and parts[2] == "chats" and parts[4] in ("branch", "rewind"):
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                at = payload.get("at")
+                if isinstance(at, bool) or not isinstance(at, int):
+                    self._json(400, {"ok": False, "error": "位置无效"})
+                    return
+                if parts[4] == "branch":
+                    data = branch_chat(path, parts[3], at)
+                else:
+                    data = rewind_chat(path, parts[3], at)
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这场对话"})
+                return
+            self._json(200, {"ok": True, "chat": chat_public(data, full=True)})
+            return
+        self._json(404, {"ok": False, "error": "没有这个接口"})
+
+    def do_DELETE(self):
+        parts, _qs = self._parts()
+        if len(parts) == 2 and parts[0] == "projects":
+            try:
+                delete_project(parts[1])
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except OSError as err:
+                self._json(500, {"ok": False, "error": f"删除失败: {err}"})
+                return
+            self._json(200, {"ok": True})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "chats":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                delete_chat(path, parts[3])
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这场对话"})
+                return
+            except OSError as err:
+                self._json(500, {"ok": False, "error": f"删除失败: {err}"})
+                return
+            self._json(200, {"ok": True})
             return
         self._json(404, {"ok": False, "error": "没有这个接口"})
 

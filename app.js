@@ -8,6 +8,7 @@
     pickedModels: {},
     pickedSkills: {},
     chatId: "",
+    chatParent: "",
     chats: [],
     messages: [],
     prelimModel: "",
@@ -214,17 +215,72 @@
     loadPrelim();
   }
 
-  function appendUser(text) {
+  function actionBtn(label, tip, fn) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "act-btn";
+    btn.textContent = label;
+    if (tip) btn.title = tip;
+    btn.addEventListener("click", fn);
+    return btn;
+  }
+
+  function ensureIdle() {
+    if (!state.project) return false;
+    if (state.busy) {
+      alert("这一轮还在跑，等它结束再操作。");
+      return false;
+    }
+    return true;
+  }
+
+  function noteChat(chat) {
+    var row = state.chats.filter(function (item) { return item.id === chat.id; })[0];
+    if (!row) {
+      row = {
+        id: chat.id, title: chat.title || "新对话", created: chat.created || "",
+        updated: chat.updated || "", count: 0, parent: chat.parent || ""
+      };
+      state.chats.unshift(row);
+    }
+    if (chat.title) row.title = chat.title;
+    if (chat.updated) row.updated = chat.updated;
+    if (typeof chat.count === "number") row.count = chat.count;
+    row.parent = chat.parent || "";
+    return row;
+  }
+
+  function applyChat(chat) {
+    state.chatId = chat.id;
+    state.chatParent = chat.parent || "";
+    state.messages = chat.messages || [];
+    noteChat(chat);
+    renderHistory();
+    renderChatList();
+  }
+
+  function appendUser(text, at) {
     var empty = $("thread").querySelector(":scope > .proj-empty");
     if (empty) empty.remove();
+    var turn = document.createElement("div");
+    turn.className = "turn";
     var user = document.createElement("div");
     user.className = "msg user";
     user.textContent = text;
-    return addMsg(user);
+    turn.appendChild(user);
+    if (typeof at === "number" && at >= 0) {
+      var acts = document.createElement("div");
+      acts.className = "msg-acts";
+      acts.appendChild(actionBtn("分支", "把这条之前的记录复制成新对话，可以换个问法", function () { branchAt(at); }));
+      acts.appendChild(actionBtn("回退", "删掉这条和之后的消息，重新输入", function () { rewindAt(at); }));
+      turn.appendChild(acts);
+    }
+    return addMsg(turn);
   }
 
-  function mountSwitch(models) {
+  function mountSwitch(models, opts) {
     var names = models.slice();
+    var after = opts && typeof opts.after === "number" ? opts.after : -1;
     var wrap = document.createElement("div");
     wrap.className = "msg switcher";
     var tabs = document.createElement("div");
@@ -279,6 +335,12 @@
     }
     wrap.insertBefore(note, wrap.firstChild);
     if (active) show(active);
+    if (after >= 0) {
+      var acts = document.createElement("div");
+      acts.className = "msg-acts";
+      acts.appendChild(actionBtn("分支", "把到这条回复为止的记录复制成新对话，可以换个追问", function () { branchAt(after); }));
+      wrap.appendChild(acts);
+    }
     addMsg(wrap);
     return {
       pane: function (model) { return panes[model]; },
@@ -290,14 +352,36 @@
     };
   }
 
+  function branchBar() {
+    var bar = document.createElement("div");
+    bar.className = "branch-bar";
+    var parent = state.chats.filter(function (row) { return row.id === state.chatParent; })[0];
+    var label = document.createElement("span");
+    label.textContent = parent
+      ? "这场对话分支自「" + (parent.title || "原对话") + "」，原对话还在。"
+      : "这场对话分支自一场已删除的对话。";
+    bar.appendChild(label);
+    if (parent) {
+      var back = document.createElement("button");
+      back.type = "button";
+      back.textContent = "打开原对话";
+      back.addEventListener("click", function () {
+        if (state.chatParent && state.chatParent !== state.chatId) openChat(state.chatParent);
+      });
+      bar.appendChild(back);
+    }
+    return bar;
+  }
+
   function renderHistory() {
     var box = $("thread");
     box.innerHTML = "";
     var items = state.messages || [];
+    if (state.chatParent) box.appendChild(branchBar());
     if (!items.length) {
       var empty = document.createElement("p");
       empty.className = "proj-empty";
-      empty.textContent = "从下面直接说。这场对话会留在左侧。";
+      empty.textContent = state.chatId ? "从下面直接说。这场对话会留在左侧。" : "左边选一场对话，或者点「新对话」。";
       box.appendChild(empty);
       return;
     }
@@ -305,7 +389,7 @@
     while (i < items.length) {
       var item = items[i];
       if (item.role === "user") {
-        appendUser(item.content);
+        appendUser(item.content, i);
         i += 1;
         continue;
       }
@@ -315,7 +399,7 @@
         i += 1;
       }
       var models = group.map(function (row) { return row.model || "模型"; });
-      var view = mountSwitch(models);
+      var view = mountSwitch(models, { after: i });
       group.forEach(function (row) {
         var pane = view.pane(row.model || "模型");
         if (!pane) return;
@@ -326,6 +410,15 @@
         paintReply(pane, row.content || "");
       });
     }
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function deleteProject(p) {
+    var note = "删除项目「" + p.name + "」？\n\n它的对话、三个文稿文件夹、资料和 AGENT.md 会一起删掉，不能恢复。";
+    if (!confirm(note)) return;
+    api("projects/" + encodeURIComponent(p.id), { method: "DELETE" }).then(function () {
+      showLobby();
+    }).catch(function (err) { alert(err.message); });
   }
 
   function showLobby() {
@@ -345,19 +438,35 @@
         return;
       }
       projects.forEach(function (p) {
-        var btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "proj-card";
+        var card = document.createElement("div");
+        card.className = "proj-card";
+        var open = document.createElement("button");
+        open.type = "button";
+        open.className = "proj-open";
+        var text = document.createElement("div");
+        text.className = "proj-text";
         var name = document.createElement("strong");
         name.textContent = p.name;
         var when = document.createElement("span");
         when.textContent = p.created ? p.created.replace("T", " ") : "进入";
-        btn.appendChild(name);
-        btn.appendChild(when);
-        btn.addEventListener("click", function () {
+        text.appendChild(name);
+        text.appendChild(when);
+        open.appendChild(text);
+        open.addEventListener("click", function () {
           location.hash = "#/" + encodeURIComponent(p.id);
         });
-        box.appendChild(btn);
+        var del = document.createElement("button");
+        del.type = "button";
+        del.className = "proj-del";
+        del.textContent = "删除";
+        del.title = "删除这个项目，以及它的对话、文稿和资料";
+        del.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          deleteProject(p);
+        });
+        card.appendChild(open);
+        card.appendChild(del);
+        box.appendChild(card);
       });
     });
   }
@@ -372,6 +481,7 @@
       $("judge-empty").hidden = false;
       $("viz-judge").hidden = true;
       state.chatId = "";
+      state.chatParent = "";
       state.messages = [];
       state.chats = [];
       showPanel("chat");
@@ -396,19 +506,34 @@
       return;
     }
     rows.forEach(function (row) {
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "chat-item" + (row.id === state.chatId ? " on" : "");
+      var item = document.createElement("div");
+      item.className = "chat-item" + (row.id === state.chatId ? " on" : "");
+      var open = document.createElement("button");
+      open.type = "button";
+      open.className = "chat-open";
       var title = document.createElement("strong");
       title.textContent = row.title || "新对话";
       var when = document.createElement("span");
-      when.textContent = (row.updated || row.created || "").replace("T", " ").slice(0, 16);
-      btn.appendChild(title);
-      btn.appendChild(when);
-      btn.addEventListener("click", function () {
+      var stamp = (row.updated || row.created || "").replace("T", " ").slice(0, 16);
+      when.textContent = (stamp || "刚建的") + (row.parent ? " · 分支" : "");
+      open.appendChild(title);
+      open.appendChild(when);
+      open.addEventListener("click", function () {
         if (row.id !== state.chatId) openChat(row.id);
       });
-      box.appendChild(btn);
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "chat-del";
+      del.textContent = "×";
+      del.title = "删除这场对话";
+      del.setAttribute("aria-label", "删除对话");
+      del.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        deleteChat(row);
+      });
+      item.appendChild(open);
+      item.appendChild(del);
+      box.appendChild(item);
     });
   }
 
@@ -422,12 +547,21 @@
 
   function openChat(id) {
     if (!state.project || !id || state.busy) return Promise.resolve();
-    return api("projects/" + encodeURIComponent(state.project) + "/chats/" + encodeURIComponent(id)).then(function (data) {
-      state.chatId = data.chat.id;
-      state.messages = data.chat.messages || [];
-      renderHistory();
-      renderChatList();
+    var pid = state.project;
+    return api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(id)).then(function (data) {
+      if (state.project !== pid) return;
+      applyChat(data.chat);
     }).catch(function (err) { alert(err.message); });
+  }
+
+  function syncChat() {
+    if (!state.project || !state.chatId) return Promise.resolve();
+    var pid = state.project;
+    var cid = state.chatId;
+    return api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(cid)).then(function (data) {
+      if (state.project !== pid || state.chatId !== cid) return;
+      applyChat(data.chat);
+    }).catch(function () {});
   }
 
   function startChat() {
@@ -438,12 +572,74 @@
       headers: { "Content-Type": "application/json" },
       body: "{}"
     }).then(function (data) {
-      state.chats.unshift(data.chat);
-      state.chatId = data.chat.id;
+      applyChat(data.chat);
+      $("input").focus();
+    }).catch(function (err) { alert(err.message); });
+  }
+
+  function branchAt(at) {
+    if (!ensureIdle() || !state.chatId) return;
+    var source = (state.messages || [])[at];
+    var prefill = source && source.role === "user" ? (source.content || "") : "";
+    var pid = state.project;
+    var cid = state.chatId;
+    api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(cid) + "/branch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ at: at })
+    }).then(function (data) {
+      if (state.project !== pid) return;
+      applyChat(data.chat);
+      $("input").value = prefill;
+      $("input").focus();
+    }).catch(function (err) { alert(err.message); });
+  }
+
+  function rewindAt(at) {
+    if (!ensureIdle() || !state.chatId) return;
+    var items = state.messages || [];
+    var drop = items.length - at;
+    if (drop < 1) return;
+    var source = items[at];
+    var note = "回退到这里会删掉这条和它之后的 " + drop + " 条消息。\n\n三个文稿文件夹、资料和 AGENT.md 不受影响；想保住旧记录，请改用「分支」。";
+    if (!confirm(note)) return;
+    var pid = state.project;
+    var cid = state.chatId;
+    api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(cid) + "/rewind", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ at: at })
+    }).then(function (data) {
+      if (state.project !== pid) return;
+      applyChat(data.chat);
+      if (source && source.role === "user") {
+        $("input").value = source.content || "";
+        $("input").focus();
+      }
+    }).catch(function (err) { alert(err.message); });
+  }
+
+  function deleteChat(row) {
+    if (!ensureIdle()) return;
+    if (!confirm("删除对话「" + (row.title || "新对话") + "」？删掉就找不回来了，三个文稿不受影响。")) return;
+    var pid = state.project;
+    api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(row.id), { method: "DELETE" }).then(function () {
+      if (state.project !== pid) return;
+      state.chats = state.chats.filter(function (item) { return item.id !== row.id; });
+      if (state.chatId !== row.id) {
+        if (state.chatParent === row.id) renderHistory();
+        renderChatList();
+        return;
+      }
+      state.chatId = "";
+      state.chatParent = "";
       state.messages = [];
+      if (state.chats.length) {
+        renderChatList();
+        return openChat(state.chats[0].id);
+      }
       renderHistory();
       renderChatList();
-      $("input").focus();
     }).catch(function (err) { alert(err.message); });
   }
 
@@ -773,6 +969,7 @@
       effort: $("effort").value || "high",
       chat: state.chatId || ""
     };
+    var failed = null;
     fetch("/geo/api/projects/" + encodeURIComponent(state.project) + "/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -782,26 +979,17 @@
         return res.json().then(function (data) { throw new Error(data.error || ("HTTP " + res.status)); });
       }
       return consume(res, live);
-    }).then(function (cards) {
-      state.messages.push({ role: "user", content: message });
-      Object.keys(cards || {}).forEach(function (model) {
-        if (model === "工作区") return;
-        var box = cards[model];
-        var text = (box.raw || box.body.textContent || "").trim();
-        var think = box.thinkBody ? box.thinkBody.textContent : "";
-        if (text || think) {
-          var row = { role: "assistant", model: model, content: text };
-          if (think) row.think = think;
-          state.messages.push(row);
-        }
-      });
+    }).then(function () {
       return loadChats().catch(function () {});
     }).catch(function (err) {
+      failed = err;
       var c = card("发送失败");
       c.body.textContent = err.message;
     }).then(function () {
       state.busy = false;
       $("btn-send").disabled = false;
+      if (failed) return;
+      return syncChat();
     });
   });
 

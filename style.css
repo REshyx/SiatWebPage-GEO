@@ -21,12 +21,24 @@ body { font: 15px/1.5 "Noto Sans CJK SC", "Source Han Sans SC", "Segoe UI", sans
 .create-row input { flex: 1; }
 .proj-list { display: flex; flex-direction: column; gap: 8px; }
 .proj-card {
-  display: flex; justify-content: space-between; align-items: center; gap: 12px;
-  width: 100%; text-align: left; background: var(--paper); border: 1px solid var(--line);
-  border-radius: 12px; padding: 14px 16px; cursor: pointer;
+  display: flex; align-items: center; gap: 8px;
+  background: var(--paper); border: 1px solid var(--line);
+  border-radius: 12px; padding: 0 8px 0 0;
 }
+.proj-open {
+  flex: 1 1 auto; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  text-align: left; background: transparent; border: 1px solid transparent;
+  border-radius: 12px; padding: 14px 12px 14px 16px; cursor: pointer;
+}
+.proj-open:hover { border-color: var(--line); }
+.proj-text { min-width: 0; }
 .proj-card strong { display: block; font-size: 16px; }
 .proj-card span { color: var(--muted); font-size: 13px; }
+.proj-del {
+  flex: 0 0 auto; font-size: 12px; padding: 5px 10px;
+  background: transparent; border-color: transparent; color: var(--muted);
+}
+.proj-del:hover { color: var(--bad); border-color: var(--bad); background: #fff5f5; }
 .proj-empty { color: var(--muted); margin: 12px 0 0; }
 #desk { display: flex; flex-direction: column; height: 100vh; min-height: 0; overflow: hidden; background: #dfe4ea; }
 #desk[hidden] { display: none; }
@@ -84,15 +96,41 @@ body { font: 15px/1.5 "Noto Sans CJK SC", "Source Han Sans SC", "Segoe UI", sans
 .chat-rail #btn-new-chat { width: 100%; }
 .chat-list { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
 .chat-item {
-  width: 100%; text-align: left; background: transparent; border: 1px solid transparent;
-  border-radius: 8px; padding: 8px 10px; cursor: pointer;
+  display: flex; align-items: center; gap: 2px;
+  background: transparent; border: 1px solid transparent; border-radius: 8px;
 }
 .chat-item.on { background: #fff; border-color: var(--line); }
+.chat-open {
+  flex: 1 1 auto; min-width: 0; text-align: left; background: transparent;
+  border: 1px solid transparent; border-radius: 8px; padding: 8px 4px 8px 10px; cursor: pointer;
+}
+.chat-open:hover { border-color: transparent; }
 .chat-item strong {
   display: block; font-size: 13px; font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .chat-item span { color: var(--muted); font-size: 12px; }
+.chat-del {
+  flex: 0 0 auto; width: 26px; height: 26px; padding: 0; margin-right: 4px;
+  font-size: 16px; line-height: 1; border-radius: 8px;
+  background: transparent; border-color: transparent; color: var(--muted); opacity: .5;
+}
+.chat-item:hover .chat-del, .chat-item.on .chat-del { opacity: 1; }
+.chat-del:hover { color: var(--bad); border-color: var(--bad); background: #fff5f5; }
+.turn { display: flex; flex-direction: column; gap: 4px; }
+.msg-acts { display: flex; gap: 6px; justify-content: flex-end; opacity: .45; transition: opacity .15s; }
+.turn:hover .msg-acts, .msg:hover > .msg-acts { opacity: 1; }
+.act-btn {
+  font-size: 12px; padding: 2px 9px; border-radius: 999px;
+  background: #fff; border-color: var(--line); color: var(--muted);
+}
+.act-btn:hover { color: var(--accent); border-color: var(--accent); background: var(--soft); }
+.branch-bar {
+  display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted);
+  background: #eef3f8; border: 1px dashed var(--line); border-radius: 8px; padding: 6px 10px;
+}
+.branch-bar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.branch-bar button { margin-left: auto; flex: 0 0 auto; font-size: 12px; padding: 3px 10px; }
 .block { padding: 10px 16px 0; }
 .block label, .label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
 .row { display: flex; gap: 8px; align-items: center; }
