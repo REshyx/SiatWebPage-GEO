@@ -161,6 +161,7 @@ def ensure_layout(path: Path) -> None:
     (path / SOURCE_DIR).mkdir(parents=True, exist_ok=True)
     (path / "viz").mkdir(parents=True, exist_ok=True)
     (path / "threads").mkdir(parents=True, exist_ok=True)
+    (path / "chats").mkdir(parents=True, exist_ok=True)
     agent = path / AGENT_FILE
     if not agent.exists():
         title = read_meta(path).get("name") or path.name
@@ -830,7 +831,19 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
     context = _project_context(snap)
     msgs.append({"role": "user", "content": user_text + context})
     visible: list[str] = []
+    think_parts: list[str] = []
+    shown_parts: list[str] = []
     rounds = 0
+    raw_emit = emit
+
+    def emit(event, data):
+        if isinstance(data, dict):
+            if event == "think":
+                think_parts.append(str(data.get("text") or ""))
+            elif event == "content":
+                shown_parts.append(str(data.get("text") or ""))
+        raw_emit(event, data)
+
     emit("status", {"model": model, "text": "开始检索"})
     try:
         for rnd in range(MAX_ROUNDS):
@@ -952,7 +965,17 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
                 visible.append(extra)
     except Exception as err:
         emit("error", {"model": model, "text": str(err)})
-        return {"model": model, "ok": False, "error": str(err), "rounds": rounds, "pending": {}, "adjustments": [], "reply": ""}
+        return {
+            "model": model,
+            "ok": False,
+            "error": str(err),
+            "rounds": rounds,
+            "pending": {},
+            "adjustments": [],
+            "reply": "",
+            "shown": "".join(shown_parts)[:20_000],
+            "think": "".join(think_parts)[:8000],
+        }
     return {
         "model": model,
         "ok": True,
@@ -961,6 +984,8 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
         "agent": tools.agent_text,
         "adjustments": tools.adjustments,
         "reply": (tools.reply or "".join(visible))[:4000],
+        "shown": "".join(shown_parts)[:20_000],
+        "think": "".join(think_parts)[:8000],
     }
 
 
@@ -980,6 +1005,177 @@ def apply_pending(project: Path, results: list[dict]) -> None:
     if any(part.strip() for part in updates):
         current = read_agent(project)
         write_agent(project, merge_agent(current, updates))
+
+
+def chat_id_ok(cid: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", cid))
+
+
+def chat_title(text: str) -> str:
+    line = " ".join(str(text or "").split())
+    return line[:24] if line else "新对话"
+
+
+def chat_file(project: Path, cid: str) -> Path:
+    if not chat_id_ok(cid):
+        raise ValueError("对话编号无效")
+    root = (project / "chats").resolve()
+    dest = (root / f"{cid}.json").resolve()
+    dest.relative_to(root)
+    return dest
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def normalize_messages(raw) -> list[dict]:
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = str(item.get("content") or "")[:20_000]
+        if role == "user" and content.strip():
+            out.append({"role": "user", "content": content})
+        elif role == "assistant":
+            row = {"role": "assistant", "model": str(item.get("model") or "模型")[:200], "content": content}
+            think = str(item.get("think") or "")[:8000]
+            if think:
+                row["think"] = think
+            if content.strip() or think:
+                out.append(row)
+    return out
+
+
+def _blank_chat(title: str = "新对话") -> dict:
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    cid = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
+    return {"id": cid, "title": chat_title(title) if title != "新对话" else "新对话", "created": now, "updated": now, "messages": []}
+
+
+def write_chat(project: Path, data: dict) -> None:
+    ensure_layout(project)
+    dest = chat_file(project, str(data.get("id") or ""))
+    dest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def read_chat(project: Path, cid: str) -> dict | None:
+    ensure_layout(project)
+    dest = chat_file(project, cid)
+    if not dest.is_file():
+        return None
+    raw = _read_json(dest)
+    if not isinstance(raw, dict):
+        return None
+    raw["id"] = cid
+    raw["title"] = str(raw.get("title") or "新对话")[:48] or "新对话"
+    raw["messages"] = normalize_messages(raw.get("messages"))
+    return raw
+
+
+def chat_public(data: dict, full: bool = False) -> dict:
+    item = {
+        "id": data.get("id") or "",
+        "title": data.get("title") or "新对话",
+        "created": data.get("created") or "",
+        "updated": data.get("updated") or "",
+        "count": len(data.get("messages") or []),
+    }
+    if full:
+        item["messages"] = data.get("messages") or []
+    return item
+
+
+def create_chat(project: Path, title: str = "新对话") -> dict:
+    ensure_layout(project)
+    data = _blank_chat(title)
+    dest = chat_file(project, data["id"])
+    if dest.exists():
+        data["id"] = data["id"] + "x"
+    write_chat(project, data)
+    return data
+
+
+def list_chats(project: Path) -> list[dict]:
+    ensure_layout(project)
+    import_legacy_threads(project)
+    rows = []
+    folder = project / "chats"
+    for file in folder.glob("*.json"):
+        if not file.is_file() or not chat_id_ok(file.stem):
+            continue
+        data = read_chat(project, file.stem)
+        if data:
+            rows.append(chat_public(data))
+    rows.sort(key=lambda row: row.get("updated") or "", reverse=True)
+    return rows
+
+
+def import_legacy_threads(project: Path) -> None:
+    folder = project / "chats"
+    if any(folder.glob("*.json")):
+        return
+    threads = project / "threads"
+    if not threads.is_dir():
+        return
+    messages = []
+    first = ""
+    for file in sorted(threads.glob("*.json")):
+        rec = _read_json(file)
+        if not isinstance(rec, dict):
+            continue
+        message = str(rec.get("message") or "").strip()
+        if message:
+            if not first:
+                first = message
+            messages.append({"role": "user", "content": message[:20_000]})
+        for row in rec.get("models") or []:
+            if not isinstance(row, dict):
+                continue
+            text = str(row.get("reply") or row.get("error") or "").strip()
+            if not text:
+                continue
+            messages.append({
+                "role": "assistant",
+                "model": str(row.get("model") or "模型"),
+                "content": text[:20_000],
+            })
+    if not messages:
+        return
+    data = _blank_chat(chat_title(first))
+    data["messages"] = normalize_messages(messages)
+    data["title"] = chat_title(first)
+    write_chat(project, data)
+
+
+def append_chat(project: Path, cid: str, message: str, results: list[dict]) -> dict:
+    data = read_chat(project, cid)
+    if not data:
+        raise FileNotFoundError("没有这场对话")
+    data["messages"].append({"role": "user", "content": message[:20_000]})
+    for item in results:
+        text = str(item.get("shown") or item.get("reply") or "").strip()
+        if not text:
+            text = str(item.get("error") or "").strip()
+        think = str(item.get("think") or "").strip()
+        if not text and not think:
+            continue
+        row = {"role": "assistant", "model": str(item.get("model") or "模型"), "content": text[:20_000]}
+        if think:
+            row["think"] = think[:8000]
+        data["messages"].append(row)
+    if (data.get("title") or "新对话") == "新对话":
+        data["title"] = chat_title(message)
+    data["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    data["messages"] = normalize_messages(data["messages"])
+    write_chat(project, data)
+    return data
 
 
 def save_thread(project: Path, message: str, skills: list[str], effort: str, results: list[dict]) -> None:
@@ -1073,7 +1269,7 @@ def lock_project(path: Path):
     return handle
 
 
-def run_round(project: Path, message: str, models: list[str], skills: list[str], effort: str, history: list[dict], emit) -> None:
+def run_round(project: Path, message: str, models: list[str], skills: list[str], effort: str, history: list[dict], chat_id: str, emit) -> None:
     known = set(model_ids())
     for model in models:
         if model not in known:
@@ -1092,8 +1288,9 @@ def run_round(project: Path, message: str, models: list[str], skills: list[str],
             for fut in as_completed(futs):
                 results.append(fut.result())
         apply_pending(project, results)
+        saved = append_chat(project, chat_id, message, results)
         save_thread(project, message, skills, effort, results)
-        emit("done", {"models": [r["model"] for r in results]})
+        emit("done", {"models": [r["model"] for r in results], "chat": saved["id"], "title": saved["title"]})
     finally:
         handle.close()
 
@@ -1159,6 +1356,29 @@ def self_test() -> None:
     try:
         create_project("客户乙/越界")
         raise SystemExit("非法项目名未被拦住")
+    except ValueError:
+        pass
+    legacy = {
+        "message": "核对信源",
+        "models": [{"model": "model-a", "reply": "已核对", "ok": True}],
+    }
+    (path / "threads").mkdir(exist_ok=True)
+    (path / "threads" / "old.json").write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
+    imported = list_chats(path)
+    assert len(imported) == 1 and imported[0]["title"] == "核对信源"
+    opened = read_chat(path, imported[0]["id"])
+    assert opened and opened["messages"][0]["content"] == "核对信源"
+    assert opened["messages"][1]["model"] == "model-a"
+    fresh = create_chat(path)
+    assert fresh["title"] == "新对话"
+    saved = append_chat(path, fresh["id"], "立项要写预算", [{"model": "model-a", "shown": "记下了", "think": "先看预算"}])
+    assert saved["title"] == "立项要写预算"
+    again = read_chat(path, fresh["id"])
+    assert again and again["messages"][-1]["think"] == "先看预算"
+    assert len(list_chats(path)) == 2
+    try:
+        chat_file(path, "../meta")
+        raise SystemExit("对话编号未被拦住")
     except ValueError:
         pass
     board = publish_report(path, "copy")
@@ -1266,6 +1486,31 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "project": read_meta(path), "board": build_board(path, "files")})
             return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "chats":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "chats": list_chats(path)})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "chats":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                data = read_chat(path, parts[3])
+                if not data:
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "chat": chat_public(data, full=True)})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这场对话"})
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "board":
             try:
                 path = project_dir(parts[1])
@@ -1360,6 +1605,20 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "sources": [{"name": row["name"], "chars": row["chars"]} for row in list_sources(path)]})
             return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "chats":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                data = create_chat(path, str(payload.get("title") or "新对话"))
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            self._json(200, {"ok": True, "chat": chat_public(data, full=True)})
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "chat":
             try:
                 path = project_dir(parts[1])
@@ -1377,7 +1636,6 @@ class Handler(BaseHTTPRequestHandler):
             skills = payload.get("skills") if isinstance(payload.get("skills"), list) else []
             skills = [str(s) for s in skills if str(s) in SKILLS]
             effort = str(payload.get("effort") or "high")
-            history = payload.get("history") if isinstance(payload.get("history"), list) else []
             if not message:
                 self._json(400, {"ok": False, "error": "写一句要讨论的内容"})
                 return
@@ -1390,9 +1648,25 @@ class Handler(BaseHTTPRequestHandler):
             if not llm_available():
                 self._json(503, {"ok": False, "error": "还没有配置大模型接口"})
                 return
+            try:
+                requested = str(payload.get("chat") or "").strip()
+                if requested:
+                    chat = read_chat(path, requested)
+                    if not chat:
+                        raise FileNotFoundError
+                else:
+                    chat = create_chat(path)
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这场对话"})
+                return
+            history = list(chat.get("messages") or [])
             self._sse_begin()
             try:
-                run_round(path, message, models, skills, effort, history, lambda event, data: self._sse(event, data))
+                self._sse("chat", {"id": chat["id"], "title": chat.get("title") or "新对话"})
+                run_round(path, message, models, skills, effort, history, chat["id"], lambda event, data: self._sse(event, data))
             except Exception as err:
                 self._sse("error", {"model": "", "text": str(err)})
             self._sse_end()

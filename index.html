@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GEO 项目</title>
   <meta http-equiv="Cache-Control" content="no-store">
-  <link rel="stylesheet" href="style.css?v=20261201g">
+  <link rel="stylesheet" href="style.css?v=20261201h">
 </head>
 <body>
   <main id="lobby">
@@ -34,35 +34,37 @@
     </header>
     <section class="col col-chat on" data-panel="chat">
       <div class="chat-body">
+        <aside class="chat-rail">
+          <button type="button" id="btn-new-chat">新对话</button>
+          <div id="chat-list" class="chat-list"></div>
+        </aside>
         <div class="chat-main">
           <div id="thread" class="thread"></div>
           <form id="composer" class="composer" autocomplete="off">
             <textarea id="input" rows="3" placeholder="直接说要核对的信源、立项或洞察。"></textarea>
-            <div class="row">
-              <p class="hint">Enter 发送 · Shift+Enter 换行</p>
-              <button type="submit" id="btn-send">发送</button>
+            <div class="composer-tools">
+              <div class="tool-line">
+                <span class="label">模型</span>
+                <div id="models" class="chips"></div>
+              </div>
+              <div class="tool-line">
+                <span class="label">技能</span>
+                <div id="skills" class="chips"></div>
+              </div>
+              <div class="composer-bar">
+                <label for="effort">推理力度</label>
+                <select id="effort">
+                  <option value="low">low</option>
+                  <option value="medium">medium</option>
+                  <option value="high" selected>high</option>
+                  <option value="xhigh">xhigh</option>
+                </select>
+                <p class="hint">Enter 发送 · Shift+Enter 换行</p>
+                <button type="submit" id="btn-send">发送</button>
+              </div>
             </div>
           </form>
         </div>
-        <aside class="chat-side">
-          <div class="block">
-            <span class="label">模型</span>
-            <div id="models" class="chips"></div>
-          </div>
-          <div class="block">
-            <span class="label">技能</span>
-            <div id="skills" class="chips"></div>
-          </div>
-          <div class="block">
-            <label for="effort">推理力度</label>
-            <select id="effort">
-              <option value="low">low</option>
-              <option value="medium">medium</option>
-              <option value="high" selected>high</option>
-              <option value="xhigh">xhigh</option>
-            </select>
-          </div>
-        </aside>
       </div>
     </section>
     <section class="col col-pre" data-panel="pre" hidden>
@@ -106,6 +108,6 @@
     </section>
   </div>
   <script src="/example_app/vendor/marked.min.js?v=15.0.7"></script>
-  <script src="app.js?v=20261201f"></script>
+  <script src="app.js?v=20261201h"></script>
 </body>
 </html>

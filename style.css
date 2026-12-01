@@ -76,12 +76,23 @@ body { font: 15px/1.5 "Noto Sans CJK SC", "Source Han Sans SC", "Segoe UI", sans
 #viz-judge[hidden] { display: none; }
 .chat-body { flex: 1 1 auto; min-height: 0; display: flex; }
 .chat-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.chat-side {
-  flex: 0 0 300px; width: 300px; min-height: 0; overflow: auto;
-  border-left: 1px solid var(--line); background: #f7f9fb;
-  display: flex; flex-direction: column; gap: 14px; padding: 12px 12px 16px;
+.chat-rail {
+  flex: 0 0 220px; width: 220px; min-height: 0;
+  border-right: 1px solid var(--line); background: #f7f9fb;
+  display: flex; flex-direction: column; gap: 8px; padding: 10px;
 }
-.chat-side .block { padding: 0; }
+.chat-rail #btn-new-chat { width: 100%; }
+.chat-list { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.chat-item {
+  width: 100%; text-align: left; background: transparent; border: 1px solid transparent;
+  border-radius: 8px; padding: 8px 10px; cursor: pointer;
+}
+.chat-item.on { background: #fff; border-color: var(--line); }
+.chat-item strong {
+  display: block; font-size: 13px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.chat-item span { color: var(--muted); font-size: 12px; }
 .block { padding: 10px 16px 0; }
 .block label, .label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
 .row { display: flex; gap: 8px; align-items: center; }
@@ -143,8 +154,15 @@ button:hover { border-color: var(--accent); }
 .switcher .switch-tabs { margin-bottom: 8px; }
 .switcher > .meta:empty { display: none; }
 .msg.user .meta { color: #c5d0dc; }
-.composer { padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+.composer { padding: 10px 16px 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 .composer textarea { resize: vertical; min-height: 72px; }
+.composer-tools { display: flex; flex-direction: column; gap: 8px; }
+.tool-line { display: flex; gap: 8px; align-items: flex-start; }
+.tool-line .label { flex: 0 0 auto; width: 36px; margin: 4px 0 0; }
+.tool-line .chips { flex: 1 1 auto; }
+.composer-bar { display: flex; gap: 8px; align-items: center; }
+.composer-bar label { margin: 0; white-space: nowrap; }
+.composer-bar select { width: auto; }
 .hint { margin: 0; color: var(--muted); font-size: 12px; flex: 1; }
 .err { color: var(--bad); }
 @media (max-width: 800px) {
@@ -152,5 +170,6 @@ button:hover { border-color: var(--accent); }
   .panel-nav { margin-left: 0; }
   .trio { grid-template-columns: 1fr; }
   .chat-body { flex-direction: column; }
-  .chat-side { width: auto; flex: 0 0 auto; max-height: 38%; border-left: 0; border-top: 1px solid var(--line); }
+  .chat-rail { width: auto; flex: 0 0 auto; max-height: 32%; border-right: 0; border-bottom: 1px solid var(--line); }
+  .composer-bar { flex-wrap: wrap; }
 }

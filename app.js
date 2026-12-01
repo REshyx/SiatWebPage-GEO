@@ -7,7 +7,9 @@
     skills: [],
     pickedModels: {},
     pickedSkills: {},
-    histories: {},
+    chatId: "",
+    chats: [],
+    messages: [],
     prelimModel: "",
     agentEditing: false,
     busy: false
@@ -213,6 +215,8 @@
   }
 
   function appendUser(text) {
+    var empty = $("thread").querySelector(":scope > .proj-empty");
+    if (empty) empty.remove();
     var user = document.createElement("div");
     user.className = "msg user";
     user.textContent = text;
@@ -289,7 +293,14 @@
   function renderHistory() {
     var box = $("thread");
     box.innerHTML = "";
-    var items = state.histories[state.project] || [];
+    var items = state.messages || [];
+    if (!items.length) {
+      var empty = document.createElement("p");
+      empty.className = "proj-empty";
+      empty.textContent = "从下面直接说。这场对话会留在左侧。";
+      box.appendChild(empty);
+      return;
+    }
     var i = 0;
     while (i < items.length) {
       var item = items[i];
@@ -307,7 +318,12 @@
       var view = mountSwitch(models);
       group.forEach(function (row) {
         var pane = view.pane(row.model || "模型");
-        if (pane) paintReply(pane, row.content || "");
+        if (!pane) return;
+        if (row.think) {
+          pane.think.hidden = false;
+          pane.thinkBody.textContent = row.think;
+        }
+        paintReply(pane, row.content || "");
       });
     }
   }
@@ -355,10 +371,80 @@
       document.title = $("proj-title").textContent + " · GEO";
       $("judge-empty").hidden = false;
       $("viz-judge").hidden = true;
-      renderHistory();
+      state.chatId = "";
+      state.messages = [];
+      state.chats = [];
       showPanel("chat");
       showBoards();
+      return loadChats().then(function () {
+        if (state.chats.length) return openChat(state.chats[0].id);
+        renderHistory();
+        renderChatList();
+      });
     });
+  }
+
+  function renderChatList() {
+    var box = $("chat-list");
+    box.innerHTML = "";
+    var rows = state.chats || [];
+    if (!rows.length) {
+      var empty = document.createElement("p");
+      empty.className = "proj-empty";
+      empty.textContent = "还没有对话。";
+      box.appendChild(empty);
+      return;
+    }
+    rows.forEach(function (row) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chat-item" + (row.id === state.chatId ? " on" : "");
+      var title = document.createElement("strong");
+      title.textContent = row.title || "新对话";
+      var when = document.createElement("span");
+      when.textContent = (row.updated || row.created || "").replace("T", " ").slice(0, 16);
+      btn.appendChild(title);
+      btn.appendChild(when);
+      btn.addEventListener("click", function () {
+        if (row.id !== state.chatId) openChat(row.id);
+      });
+      box.appendChild(btn);
+    });
+  }
+
+  function loadChats() {
+    if (!state.project) return Promise.resolve();
+    return api("projects/" + encodeURIComponent(state.project) + "/chats").then(function (data) {
+      state.chats = data.chats || [];
+      renderChatList();
+    });
+  }
+
+  function openChat(id) {
+    if (!state.project || !id || state.busy) return Promise.resolve();
+    return api("projects/" + encodeURIComponent(state.project) + "/chats/" + encodeURIComponent(id)).then(function (data) {
+      state.chatId = data.chat.id;
+      state.messages = data.chat.messages || [];
+      renderHistory();
+      renderChatList();
+    }).catch(function (err) { alert(err.message); });
+  }
+
+  function startChat() {
+    if (!state.project || state.busy) return;
+    if (state.chatId && !(state.messages || []).length) return;
+    api("projects/" + encodeURIComponent(state.project) + "/chats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    }).then(function (data) {
+      state.chats.unshift(data.chat);
+      state.chatId = data.chat.id;
+      state.messages = [];
+      renderHistory();
+      renderChatList();
+      $("input").focus();
+    }).catch(function (err) { alert(err.message); });
   }
 
   function route() {
@@ -400,6 +486,7 @@
       btn.type = "button";
       btn.className = "chip" + (picked[value] ? " on" : "");
       btn.textContent = item[labelKey];
+      btn.title = value;
       btn.addEventListener("click", function () {
         picked[value] = !picked[value];
         btn.classList.toggle("on", !!picked[value]);
@@ -416,7 +503,7 @@
     api("models").then(function (data) {
       state.models = data.models || [];
       state.models.forEach(function (m) { state.pickedModels[m] = true; });
-      chipBox("models", state.models.map(function (m) { return { id: m, label: m }; }), state.pickedModels, "label", "id");
+      chipBox("models", state.models.map(function (m) { return { id: m, label: shortModel(m) }; }), state.pickedModels, "label", "id");
       if (data.default_effort) $("effort").value = data.default_effort;
     }).catch(function (err) {
       alert(err.message);
@@ -441,6 +528,8 @@
       location.hash = "#/" + encodeURIComponent(data.project.id);
     }).catch(function (err) { alert(err.message); });
   });
+
+  $("btn-new-chat").addEventListener("click", startChat);
 
   $("btn-back").addEventListener("click", function () {
     if (state.busy) return;
@@ -586,10 +675,34 @@
       });
       if (!dataLine) return;
       var data = JSON.parse(dataLine);
+      if (event === "chat") {
+        if (data.id) state.chatId = data.id;
+        if (data.title) {
+          var known = false;
+          state.chats.forEach(function (row) {
+            if (row.id === data.id) {
+              row.title = data.title;
+              known = true;
+            }
+          });
+          if (!known && data.id) {
+            state.chats.unshift({ id: data.id, title: data.title, updated: "", created: "" });
+          }
+          renderChatList();
+        }
+        return;
+      }
       if (event === "done") {
         document.querySelectorAll(".switch-pane.streaming").forEach(function (pane) {
           pane.classList.remove("streaming");
         });
+        if (data.chat) state.chatId = data.chat;
+        if (data.title) {
+          state.chats.forEach(function (row) {
+            if (row.id === state.chatId) row.title = data.title;
+          });
+          renderChatList();
+        }
         showBoards();
         return;
       }
@@ -658,7 +771,7 @@
       models: models,
       skills: selected(state.pickedSkills),
       effort: $("effort").value || "high",
-      history: (state.histories[state.project] || []).slice(-8)
+      chat: state.chatId || ""
     };
     fetch("/geo/api/projects/" + encodeURIComponent(state.project) + "/chat", {
       method: "POST",
@@ -670,13 +783,19 @@
       }
       return consume(res, live);
     }).then(function (cards) {
-      var log = state.histories[state.project] || (state.histories[state.project] = []);
-      log.push({ role: "user", content: message });
+      state.messages.push({ role: "user", content: message });
       Object.keys(cards || {}).forEach(function (model) {
         if (model === "工作区") return;
-        var text = (cards[model].raw || cards[model].body.textContent || "").trim();
-        if (text) log.push({ role: "assistant", model: model, content: text });
+        var box = cards[model];
+        var text = (box.raw || box.body.textContent || "").trim();
+        var think = box.thinkBody ? box.thinkBody.textContent : "";
+        if (text || think) {
+          var row = { role: "assistant", model: model, content: text };
+          if (think) row.think = think;
+          state.messages.push(row);
+        }
       });
+      return loadChats().catch(function () {});
     }).catch(function (err) {
       var c = card("发送失败");
       c.body.textContent = err.message;
