@@ -156,7 +156,8 @@
         return;
       }
       board = data.board;
-      $("sub").textContent = project + (board.generated ? " · " + board.generated : "");
+      var stamp = String(board.generated || "").replace("T", " ").slice(0, 16);
+      $("sub").textContent = project + (stamp ? " · " + stamp : "");
       render();
     })
     .catch(function (err) {

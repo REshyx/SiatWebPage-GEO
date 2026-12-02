@@ -5,16 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GEO 项目</title>
   <meta http-equiv="Cache-Control" content="no-store">
-  <link rel="stylesheet" href="style.css?v=20261202a">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#1d4e89">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4e89'/%3E%3Ctext x='16' y='22.5' text-anchor='middle' font-family='Segoe UI,Arial,sans-serif' font-size='19' font-weight='700' fill='%23ffffff'%3EG%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css?v=20261202b">
 </head>
 <body>
   <main id="lobby">
     <header class="lobby-head">
+      <p class="eyebrow">GEO 在线工作区</p>
       <h1>客户项目</h1>
-      <p>点进一个项目后，工作区只绑定这一户。</p>
+      <p class="lede">点进一个项目后，工作区只绑定这一户：对话、三份底稿、用户资料和研判都在同一处。</p>
     </header>
     <form id="create-form" class="create-row" autocomplete="off">
-      <input id="proj-name" placeholder="新项目名称" maxlength="48">
+      <input id="proj-name" placeholder="新项目名称" maxlength="48" aria-label="新项目名称">
       <button type="submit" id="btn-create">建立并进入</button>
     </form>
     <div id="proj-list" class="proj-list"></div>
@@ -22,9 +26,15 @@
 
   <div id="desk" hidden>
     <header class="desk-bar">
-      <button type="button" id="btn-back" class="back">返回项目</button>
-      <h1 id="proj-title">项目</h1>
-      <nav class="panel-nav" id="panel-nav">
+      <button type="button" id="btn-back" class="back" aria-label="返回项目列表">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3 5 8l5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        返回
+      </button>
+      <div class="desk-title">
+        <span class="kicker">项目</span>
+        <h1 id="proj-title">项目</h1>
+      </div>
+      <nav class="panel-nav" id="panel-nav" aria-label="工作区面板">
         <button type="button" data-panel="chat" class="on">对话</button>
         <button type="button" data-panel="pre">预研</button>
         <button type="button" data-panel="sources">资料</button>
@@ -35,13 +45,16 @@
     <section class="col col-chat on" data-panel="chat">
       <div class="chat-body">
         <aside class="chat-rail">
-          <button type="button" id="btn-new-chat">新对话</button>
+          <button type="button" id="btn-new-chat">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            新对话
+          </button>
           <div id="chat-list" class="chat-list"></div>
         </aside>
         <div class="chat-main">
           <div id="thread" class="thread"></div>
           <form id="composer" class="composer" autocomplete="off">
-            <textarea id="input" rows="3" placeholder="直接说要核对的信源、立项或洞察。"></textarea>
+            <textarea id="input" rows="3" placeholder="直接说要核对的信源、立项或洞察。" aria-label="输入消息"></textarea>
             <div class="composer-tools">
               <div class="tool-line">
                 <span class="label">模型</span>
@@ -60,7 +73,10 @@
                   <option value="xhigh">xhigh</option>
                 </select>
                 <p class="hint">Enter 发送 · Shift+Enter 换行</p>
-                <button type="submit" id="btn-send">发送</button>
+                <button type="submit" id="btn-send">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 12.5v-9M4 7.5 8 3.5l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span class="send-label">发送</span>
+                </button>
               </div>
             </div>
           </form>
@@ -70,6 +86,7 @@
     <section class="col col-pre" data-panel="pre" hidden>
       <header class="col-head">
         <h2>各模型的三份稿</h2>
+        <p class="hint">同一次对话里每个模型各写三份，AGENT.md 由所有模型共享。</p>
       </header>
       <div id="prelim" class="prelim"></div>
     </section>
@@ -79,9 +96,9 @@
         <p class="hint">这些文件算信源的一部分。模型会读，引用时标明「用户提供」。</p>
       </header>
       <form id="src-form" class="src-form" autocomplete="off">
-        <input id="src-name" placeholder="文件名，如 品牌简介.md" maxlength="64">
-        <input id="src-file" type="file" accept=".md,.txt,.markdown,text/plain,text/markdown">
-        <textarea id="src-text" rows="8" placeholder="把文档贴在这里，或从上面选择文本文件。"></textarea>
+        <input id="src-name" placeholder="文件名，如 品牌简介.md" maxlength="64" aria-label="资料文件名">
+        <input id="src-file" type="file" accept=".md,.txt,.markdown,text/plain,text/markdown" aria-label="从文件读取">
+        <textarea id="src-text" rows="8" placeholder="把文档贴在这里，或从上面选择文本文件。" aria-label="资料正文"></textarea>
         <div class="row">
           <p class="hint">支持 .md 和 .txt</p>
           <button type="submit" id="btn-src">放入资料</button>
@@ -90,24 +107,29 @@
       <div id="sources" class="src-list"></div>
     </section>
     <section class="col col-show" data-panel="show" hidden>
-      <header class="col-head">
-        <h2>对照页</h2>
-      </header>
       <iframe id="viz-show" title="展示" src="about:blank"></iframe>
     </section>
     <section class="col col-judge" data-panel="judge" hidden>
       <header class="col-head">
         <h2>文案与选型</h2>
+        <p class="hint">用当前三份稿生成对照页，不改动原稿。</p>
         <div class="row">
           <button type="button" id="btn-copy">生成文案研判</button>
           <button type="button" id="btn-sel">生成选型研判</button>
         </div>
       </header>
-      <div id="judge-empty" class="judge-empty">生成之后出现在这里。</div>
+      <div id="judge-empty" class="empty-state judge-empty">
+        <div class="empty-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5h14M5 12h9M5 19h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m17 16 2.5 2.5L17 21" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h3>还没有研判结果</h3>
+        <p>点上面的按钮，用三份稿生成文案页或选型页，生成后在这里打开。</p>
+      </div>
       <iframe id="viz-judge" title="研判" hidden src="about:blank"></iframe>
     </section>
   </div>
+  <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
   <script src="/example_app/vendor/marked.min.js?v=15.0.7"></script>
-  <script src="app.js?v=20261202a"></script>
+  <script src="app.js?v=20261202b"></script>
 </body>
 </html>
