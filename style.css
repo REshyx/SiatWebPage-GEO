@@ -568,6 +568,13 @@ button svg { flex: 0 0 auto; }
   transition: opacity .15s;
 }
 .turn:hover .msg-acts, .msg-acts:focus-within { opacity: 1; }
+/* 回答下方的一组操作：分支 / 回退 */
+.msg-foot { display: flex; }
+.msg-foot .msg-acts { justify-content: flex-start; opacity: .55; }
+.msg.switcher:hover .msg-foot .msg-acts { opacity: 1; }
+@media (hover: none) {
+  .msg-foot .msg-acts { opacity: .85; }
+}
 .act-btn {
   padding: 3px 10px;
   border-radius: 999px;

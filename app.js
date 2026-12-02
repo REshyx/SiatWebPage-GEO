@@ -399,7 +399,7 @@
     renderChatList();
   }
 
-  function appendUser(text, at) {
+  function appendUser(text) {
     var empty = $("thread").querySelector(":scope > .proj-empty, :scope > .empty-state");
     if (empty) empty.remove();
     var turn = document.createElement("div");
@@ -408,19 +408,14 @@
     user.className = "msg user";
     user.textContent = text;
     turn.appendChild(user);
-    if (typeof at === "number" && at >= 0) {
-      var acts = document.createElement("div");
-      acts.className = "msg-acts";
-      acts.appendChild(actionBtn("分支", "把这条之前的记录复制成新对话，可以换个问法", function () { branchAt(at); }));
-      acts.appendChild(actionBtn("回退", "删掉这条和之后的消息，重新输入", function () { rewindAt(at); }));
-      turn.appendChild(acts);
-    }
     return addMsg(turn);
   }
 
   function mountSwitch(models, opts) {
     var names = models.slice();
     var after = opts && typeof opts.after === "number" ? opts.after : -1;
+    var rewindTo = opts && typeof opts.rewind === "number" ? opts.rewind : after;
+    var isLast = !!(opts && opts.last);
     var wrap = document.createElement("div");
     wrap.className = "msg switcher";
 
@@ -482,9 +477,6 @@
       var pane = panes[active];
       copyText(pane ? pane.raw : "");
     }));
-    if (after >= 0) {
-      tools.appendChild(actionBtn("分支", "把到这条回复为止的记录复制成新对话，可以换个追问", function () { branchAt(after); }));
-    }
 
     names.forEach(function (model) {
       var tab = document.createElement("button");
@@ -516,6 +508,23 @@
       wrap.appendChild(pane);
       panes[model] = { tab: tab, pane: pane, meta: meta, body: body, think: think, thinkBody: thinkBody };
     });
+
+    // 分支和回退只留一组，放在回答的下方；复制仍然贴着模型条。
+    if (after >= 0) {
+      var foot = document.createElement("div");
+      foot.className = "msg-foot";
+      var footActs = document.createElement("div");
+      footActs.className = "msg-acts";
+      footActs.appendChild(actionBtn("分支", "把到这条回复为止的记录复制成新对话，可以换个追问", function () { branchAt(after); }));
+      if (rewindTo >= 0) {
+        footActs.appendChild(actionBtn("回退", isLast
+          ? "撤回这一轮回答，把提问放回输入框"
+          : "回退到这条回答之后，把下一句提问放回输入框",
+          function () { rewindAt(rewindTo); }));
+      }
+      foot.appendChild(footActs);
+      wrap.appendChild(foot);
+    }
 
     wrap.insertBefore(head, wrap.firstChild);
     wrap.insertBefore(note, head.nextSibling);
@@ -582,10 +591,12 @@
       return;
     }
     var i = 0;
+    var userAt = -1;
     while (i < items.length) {
       var item = items[i];
       if (item.role === "user") {
-        appendUser(item.content, i);
+        userAt = i;
+        appendUser(item.content);
         i += 1;
         continue;
       }
@@ -595,7 +606,13 @@
         i += 1;
       }
       var models = group.map(function (row) { return row.model || "模型"; });
-      var view = mountSwitch(models, { after: i });
+      var atEnd = i >= items.length;
+      var view = mountSwitch(models, {
+        after: i,
+        last: atEnd,
+        // 末尾这条回答后面没有下一句，回退就撤掉这一轮，回到它的提问
+        rewind: atEnd ? userAt : i
+      });
       group.forEach(function (row) {
         var pane = view.pane(row.model || "模型");
         if (!pane) return;
@@ -828,7 +845,7 @@
     var drop = items.length - at;
     if (drop < 1) return;
     var source = items[at];
-    var note = "回退到这里会删掉这条和它之后的 " + drop + " 条消息。\n\n三个文稿文件夹、资料和 AGENT.md 不受影响；想保住旧记录，请改用「分支」。";
+    var note = "回退到这里会删掉从这条提问起的 " + drop + " 条消息，并把这条提问放回输入框。\n\n三个文稿文件夹、资料和 AGENT.md 不受影响；想保住旧记录，请改用「分支」。";
     if (!confirm(note)) return;
     var pid = state.project;
     var cid = state.chatId;
