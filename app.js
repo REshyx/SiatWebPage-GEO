@@ -445,19 +445,26 @@
     function copyText(text) {
       if (!text) return;
       function ok() { toast("已复制这条回复"); }
-      function no() { toast("复制失败，手动选中也行", true); }
+      function fail() { toast("复制失败，手动选中也行", true); }
+      function legacy() {
+        var area = document.createElement("textarea");
+        area.value = text;
+        area.style.position = "fixed";
+        area.style.top = "-1000px";
+        document.body.appendChild(area);
+        area.select();
+        var done = false;
+        try { done = document.execCommand("copy"); } catch (err) { done = false; }
+        area.remove();
+        return done;
+      }
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(ok, no);
+        navigator.clipboard.writeText(text).then(ok, function () {
+          if (legacy()) ok(); else fail();
+        });
         return;
       }
-      var area = document.createElement("textarea");
-      area.value = text;
-      area.style.position = "fixed";
-      area.style.top = "-1000px";
-      document.body.appendChild(area);
-      area.select();
-      try { if (document.execCommand("copy")) ok(); else no(); } catch (err) { no(); }
-      area.remove();
+      if (legacy()) ok(); else fail();
     }
 
     function show(name) {
@@ -473,7 +480,7 @@
 
     tools.appendChild(actionBtn("复制", "复制当前这条回复的原文", function () {
       var pane = panes[active];
-      copyText(pane ? pane.body.raw : "");
+      copyText(pane ? pane.raw : "");
     }));
     if (after >= 0) {
       tools.appendChild(actionBtn("分支", "把到这条回复为止的记录复制成新对话，可以换个追问", function () { branchAt(after); }));
