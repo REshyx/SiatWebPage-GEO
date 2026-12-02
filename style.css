@@ -300,6 +300,9 @@ button svg { flex: 0 0 auto; }
 @media (hover: none) {
   .proj-del { opacity: .6; }
   .proj-card:hover .proj-arrow { opacity: .9; }
+  /* 触屏没有悬停，操作按钮要够大才点得中 */
+  .act-btn { padding: 7px 12px; font-size: 12.5px; }
+  .chat-del { width: 30px; height: 30px; opacity: .6; }
 }
 .proj-del:hover { color: var(--bad); border-color: #f0c8c5; background: var(--bad-soft); }
 
