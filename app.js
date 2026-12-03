@@ -13,7 +13,8 @@
     messages: [],
     prelimModel: "",
     agentEditing: false,
-    busy: false
+    busy: false,
+    media: { items: [], models: [], ready: true, loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 }
   };
 
   function $(id) { return document.getElementById(id); }
@@ -194,7 +195,152 @@
     if (box.raf) return;
     box.raf = requestAnimationFrame(function () {
       box.raf = 0;
-      renderMd(box.body, box.raw == null ? "" : box.raw);
+      renderReply(box);
+    });
+  }
+
+  function renderReply(box) {
+    var parsed = extractMedia(box.raw);
+    renderMd(box.body, parsed.text);
+    if (parsed.items.length) box.body.appendChild(mediaSuggest(parsed.items));
+  }
+
+  var MEDIA_KIND = { image: "图片", video: "视频" };
+
+  function mediaItemsOf(parsed) {
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.media)) return [];
+    return parsed.media.filter(function (it) {
+      return it && typeof it === "object" && String(it.prompt || "").trim();
+    });
+  }
+
+  // 模型把提示词放在 json 代码块里；摘出来换成卡片，正文里就不重复那一坨了。
+  function extractMedia(raw) {
+    var text = String(raw == null ? "" : raw);
+    var out = { text: text, items: [] };
+    var re = /```(?:json|media|提示词)\s*\r?\n([\s\S]*?)```/g;
+    var cuts = [];
+    var match;
+    while ((match = re.exec(text))) {
+      var parsed = null;
+      try { parsed = JSON.parse(match[1].trim()); } catch (err) { parsed = null; }
+      var items = mediaItemsOf(parsed);
+      if (!items.length) continue;
+      items.forEach(function (it) {
+        if (out.items.length < 4) out.items.push(it);
+      });
+      cuts.push([match.index, match.index + match[0].length]);
+    }
+    if (!cuts.length) return out;
+    var kept = "";
+    var at = 0;
+    cuts.forEach(function (cut) {
+      kept += text.slice(at, cut[0]);
+      at = cut[1];
+    });
+    kept += text.slice(at);
+    out.text = kept.replace(/\n{3,}/g, "\n\n").trim();
+    return out;
+  }
+
+  function mediaSuggest(items) {
+    var box = document.createElement("div");
+    box.className = "media-suggest";
+    var head = document.createElement("h4");
+    head.textContent = "可生成 " + items.length + " 条";
+    box.appendChild(head);
+    var list = document.createElement("ul");
+    items.forEach(function (it) {
+      var kind = it.kind === "video" || it.type === "video" ? "video" : "image";
+      var li = document.createElement("li");
+      var name = document.createElement("b");
+      name.textContent = MEDIA_KIND[kind] + " · " + (String(it.title || "").trim() || "未命名");
+      var preview = document.createElement("span");
+      var prompt = String(it.prompt || "").trim();
+      preview.textContent = " " + (prompt.length > 56 ? prompt.slice(0, 56) + "…" : prompt);
+      li.appendChild(name);
+      li.appendChild(preview);
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+    var row = document.createElement("div");
+    row.className = "row";
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "加入媒体";
+    btn.title = "放进「媒体」面板，改完就能生成";
+    btn.addEventListener("click", function () {
+      btn.disabled = true;
+      addMedia(items, function (ok) {
+        if (ok) {
+          btn.textContent = "已加入";
+          btn.disabled = true;
+        } else {
+          btn.disabled = false;
+        }
+      });
+    });
+    row.appendChild(btn);
+    box.appendChild(row);
+    return box;
+  }
+
+  function merge(base, extra) {
+    Object.keys(extra || {}).forEach(function (key) {
+      if (extra[key] !== undefined && extra[key] !== null) base[key] = extra[key];
+    });
+    return base;
+  }
+
+  function mediaPost(path, body) {
+    return api("projects/" + encodeURIComponent(state.project) + "/media" + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {})
+    });
+  }
+
+  function mediaSave(id, fields, quiet) {
+    var body = merge({ action: "update" }, fields);
+    return mediaPost("/" + encodeURIComponent(id), body).then(function (data) {
+      var item = data.item;
+      (state.media.items || []).forEach(function (row) {
+        if (row.id === item.id) {
+          Object.keys(item).forEach(function (key) { row[key] = item[key]; });
+        }
+      });
+      return item;
+    }).catch(function (err) {
+      if (!quiet) toast(err.message, true);
+      throw err;
+    });
+  }
+
+  function addMedia(items, done) {
+    if (!state.project) return;
+    var chain = Promise.resolve();
+    var ok = true;
+    items.slice(0, 4).forEach(function (it) {
+      chain = chain.then(function () {
+        return mediaPost("", {
+          kind: it.kind === "video" || it.type === "video" ? "video" : "image",
+          title: it.title || "",
+          prompt: it.prompt || "",
+          negative: it.negative || "",
+          size: it.size || "",
+          duration: it.duration || "",
+          resolution: it.resolution || "",
+          ratio: it.ratio || ""
+        });
+      }).catch(function (err) {
+        ok = false;
+        toast(err.message, true);
+      });
+    });
+    chain.then(function () {
+      if (ok) toast("已加入媒体，改完就能生成");
+      if (done) done(ok);
+      loadMedia();
     });
   }
 
@@ -725,6 +871,15 @@
       state.chatParent = "";
       state.messages = [];
       state.chats = [];
+      state.media.items = [];
+      state.media.loaded = false;
+      state.media.sig = "";
+      state.media.gloaded = false;
+      state.media.gsig = "";
+      if (state.media.timer) {
+        clearTimeout(state.media.timer);
+        state.media.timer = 0;
+      }
       showPanel("chat");
       showBoards();
       return loadChats().then(function () {
@@ -953,6 +1108,13 @@
       state.skills = data.skills || [];
       chipBox("skills", state.skills, state.pickedSkills, "label", "id");
     });
+    api("media/models").then(function (data) {
+      state.media.models = data.models || [];
+      state.media.ready = data.ready !== false;
+      if (state.media.loaded) renderMediaList();
+    }).catch(function () {
+      state.media.models = [];
+    });
     route();
   }
 
@@ -1001,6 +1163,7 @@
     });
     if (name === "pre" || name === "show") showBoards();
     if (name === "sources") loadSources();
+    if (name === "media") loadMedia();
   }
 
   function loadSources() {
@@ -1050,6 +1213,441 @@
     }).catch(function (err) {
       box.textContent = err.message;
     });
+  }
+
+  // ---------- 媒体面板 ----------
+
+  function mediaFileUrl(file) {
+    return "/geo/api/projects/" + encodeURIComponent(state.project) + "/media/file?f=" + encodeURIComponent(file);
+  }
+
+  function mediaSignature() {
+    return (state.media.items || []).map(function (it) { return it.id; }).join(",");
+  }
+
+  function gallerySignature() {
+    return (state.media.items || []).filter(function (it) { return it.file; })
+      .map(function (it) { return it.id + ":" + (it.updated || "") + ":" + it.file; }).join(",");
+  }
+
+  function loadMedia(quiet) {
+    if (!state.project) return Promise.resolve();
+    var pid = state.project;
+    return api("projects/" + encodeURIComponent(pid) + "/media").then(function (data) {
+      if (state.project !== pid) return;
+      state.media.items = (data.media && data.media.items) || [];
+      state.media.ready = data.ready !== false;
+      var sig = mediaSignature();
+      if (!state.media.loaded || sig !== state.media.sig) {
+        state.media.loaded = true;
+        state.media.sig = sig;
+        renderMediaList();
+      }
+      var gsig = gallerySignature();
+      if (!state.media.gloaded || gsig !== state.media.gsig) {
+        state.media.gloaded = true;
+        state.media.gsig = gsig;
+        renderMediaGallery();
+      }
+      renderMediaStates();
+      scheduleMediaPoll();
+      updateMediaHint();
+    }).catch(function (err) {
+      if (!quiet) toast(err.message, true);
+    });
+  }
+
+  function updateMediaHint() {
+    var hint = $("media-hint");
+    if (!hint) return;
+    hint.textContent = state.media.ready
+      ? "对话里勾上「媒体提示词」让它按项目和资料补齐；图片几秒出，视频 1–3 分钟，成品存在这个项目的「媒体」文件夹里。"
+      : "媒体接口还没配好，可以先攒提示词。";
+  }
+
+  function scheduleMediaPoll() {
+    if (state.media.timer) {
+      clearTimeout(state.media.timer);
+      state.media.timer = 0;
+    }
+    var busy = (state.media.items || []).some(function (it) {
+      return it.status === "queued" || it.status === "running";
+    });
+    if (!busy || !state.project) return;
+    state.media.timer = setTimeout(function () {
+      state.media.timer = 0;
+      loadMedia(true);
+    }, 3000);
+  }
+
+  function renderMediaList() {
+    var box = $("media-list");
+    if (!box) return;
+    box.innerHTML = "";
+    var items = state.media.items || [];
+    if (!items.length) {
+      box.appendChild(emptyState({
+        icon: "inbox",
+        title: "还没有提示词",
+        text: "在「对话」里勾上「媒体提示词」，说要做什么图或视频，模型会按项目和资料补齐；点「加入媒体」就到这儿。"
+      }));
+      return;
+    }
+    items.forEach(function (item) { box.appendChild(mediaCard(item)); });
+  }
+
+  function mediaPicker(values, current, fmt, onChange) {
+    var sel = document.createElement("select");
+    (values || []).forEach(function (value) {
+      var opt = document.createElement("option");
+      opt.value = String(value);
+      opt.textContent = fmt ? fmt(value) : String(value);
+      if (String(value) === String(current)) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    sel.addEventListener("change", function () { onChange(sel.value); });
+    return sel;
+  }
+
+  function mediaCard(item) {
+    var kind = item.kind === "video" ? "video" : "image";
+    var draft = {
+      title: item.title || "",
+      prompt: item.prompt || "",
+      negative: item.negative || "",
+      model: item.model || "",
+      size: item.size || "",
+      duration: item.duration || 5,
+      resolution: item.resolution || "768p",
+      ratio: item.ratio || "16:9"
+    };
+
+    var card = document.createElement("article");
+    card.className = "media-card";
+    card.setAttribute("data-id", item.id);
+
+    var head = document.createElement("div");
+    head.className = "media-head";
+    var tag = document.createElement("span");
+    tag.className = "media-tag " + kind;
+    tag.textContent = MEDIA_KIND[kind];
+    var title = document.createElement("input");
+    title.className = "media-title";
+    title.value = draft.title;
+    title.placeholder = "起个名字";
+    title.maxLength = 40;
+    title.addEventListener("input", function () { draft.title = title.value; });
+    title.addEventListener("blur", function () {
+      if (draft.title === (item.title || "")) return;
+      mediaSave(item.id, { title: draft.title }, true).catch(function () {});
+    });
+    var del = document.createElement("button");
+    del.type = "button";
+    del.className = "media-del";
+    del.textContent = "×";
+    del.title = "删掉这条和它的成品";
+    del.setAttribute("aria-label", "删除这条提示词");
+    del.addEventListener("click", function () { removeMedia(item); });
+    head.appendChild(tag);
+    head.appendChild(title);
+    head.appendChild(del);
+
+    var prompt = document.createElement("textarea");
+    prompt.className = "media-prompt";
+    prompt.value = draft.prompt;
+    prompt.placeholder = "主体、场景、光线、风格、用在哪";
+    prompt.addEventListener("input", function () { draft.prompt = prompt.value; });
+    prompt.addEventListener("blur", function () {
+      if (draft.prompt === (item.prompt || "")) return;
+      mediaSave(item.id, { prompt: draft.prompt }, true).catch(function () {});
+    });
+
+    var more = document.createElement("details");
+    more.className = "media-more";
+    var summary = document.createElement("summary");
+    summary.textContent = "负向词 / 备注" + (item.note ? "：" + item.note : "");
+    var negative = document.createElement("textarea");
+    negative.value = draft.negative;
+    negative.placeholder = "不想出现的元素，可留空";
+    negative.addEventListener("input", function () { draft.negative = negative.value; });
+    negative.addEventListener("blur", function () {
+      if (draft.negative === (item.negative || "")) return;
+      mediaSave(item.id, { negative: draft.negative }, true).catch(function () {});
+    });
+    more.appendChild(summary);
+    more.appendChild(negative);
+
+    var models = (state.media.models || []).filter(function (m) { return m.kind === kind; });
+
+    function specOf() {
+      var found = null;
+      models.forEach(function (m) { if (m.id === draft.model) found = m; });
+      if (!found && models.length) {
+        found = models[0];
+        draft.model = found.id;
+      }
+      return found || {};
+    }
+
+    var model = document.createElement("select");
+    model.className = "media-model";
+    models.forEach(function (m) {
+      var opt = document.createElement("option");
+      opt.value = m.id;
+      opt.title = m.note || "";
+      opt.textContent = m.label + (m.kind === "video" ? " ¥" + m.price + "/秒" : (m.price ? " ¥" + m.price : " 免费"));
+      model.appendChild(opt);
+    });
+    if (!models.length) {
+      var none = document.createElement("option");
+      none.value = "";
+      none.textContent = "媒体模型没加载";
+      model.appendChild(none);
+    }
+    model.value = draft.model;
+
+    var cost = document.createElement("span");
+    cost.className = "media-cost";
+    var run = document.createElement("button");
+    run.type = "button";
+    run.className = "media-run";
+    run.textContent = "生成";
+
+    var params = document.createElement("div");
+    params.className = "media-controls";
+
+    function refreshParams() {
+      params.innerHTML = "";
+      var spec = specOf();
+      if (!spec.id) return;
+      if (model.value !== draft.model) model.value = draft.model;
+      if (kind === "image") {
+        var sizes = spec.sizes || ["1024x1024"];
+        if (sizes.indexOf(draft.size) < 0) draft.size = sizes[0];
+        params.appendChild(mediaPicker(sizes, draft.size, null, function (value) {
+          draft.size = value;
+          saveQuiet();
+        }));
+      } else {
+        var durations = spec.durations || [5];
+        if (durations.indexOf(draft.duration) < 0) draft.duration = durations[0];
+        params.appendChild(mediaPicker(durations, draft.duration, function (v) { return v + " 秒"; }, function (value) {
+          draft.duration = Number(value);
+          updateCost();
+          saveQuiet();
+        }));
+        params.appendChild(mediaPicker(spec.resolutions || ["768p"], draft.resolution, null, function (value) {
+          draft.resolution = value;
+          saveQuiet();
+        }));
+        params.appendChild(mediaPicker(spec.ratios || ["16:9"], draft.ratio, null, function (value) {
+          draft.ratio = value;
+          saveQuiet();
+        }));
+      }
+    }
+
+    function updateCost() {
+      var spec = specOf();
+      var price = Number(spec.price || 0);
+      var total = kind === "video" ? price * Number(draft.duration || 5) : price;
+      cost.textContent = total ? "≈¥" + total.toFixed(2) : "免费";
+    }
+
+    function saveQuiet() {
+      mediaSave(item.id, {
+        model: draft.model, size: draft.size, duration: draft.duration,
+        resolution: draft.resolution, ratio: draft.ratio
+      }, true).catch(function () {});
+    }
+
+    model.addEventListener("change", function () {
+      draft.model = model.value;
+      refreshParams();
+      updateCost();
+      saveQuiet();
+    });
+
+    run.addEventListener("click", function () {
+      if (String(draft.prompt || "").trim().length < 4) {
+        toast("提示词还太短，先在对话里让它补齐", true);
+        prompt.focus();
+        return;
+      }
+      run.disabled = true;
+      mediaPost("/" + encodeURIComponent(item.id), {
+        action: "run",
+        title: draft.title,
+        prompt: draft.prompt,
+        negative: draft.negative,
+        model: draft.model,
+        size: draft.size,
+        duration: draft.duration,
+        resolution: draft.resolution,
+        ratio: draft.ratio
+      }).then(function (data) {
+        ["status", "model", "size", "duration", "resolution", "ratio", "cost", "error"].forEach(function (key) {
+          if (data.item[key] !== undefined) item[key] = data.item[key];
+        });
+        renderMediaStates();
+        scheduleMediaPoll();
+        toast("已提交，出来会出现在右边");
+      }).catch(function (err) {
+        run.disabled = false;
+        toast(err.message, true);
+      });
+    });
+
+    var row1 = document.createElement("div");
+    row1.className = "media-controls";
+    row1.appendChild(model);
+    row1.appendChild(cost);
+
+    var row2 = document.createElement("div");
+    row2.className = "media-controls";
+    row2.appendChild(params);
+    row2.appendChild(run);
+
+    var line = document.createElement("p");
+    line.className = "media-state";
+
+    card.appendChild(head);
+    card.appendChild(prompt);
+    card.appendChild(more);
+    card.appendChild(row1);
+    card.appendChild(row2);
+    card.appendChild(line);
+
+    refreshParams();
+    updateCost();
+    return card;
+  }
+
+  function renderMediaStates() {
+    (state.media.items || []).forEach(function (item) {
+      var card = document.querySelector('.media-card[data-id="' + item.id + '"]');
+      if (!card) return;
+      var busy = item.status === "queued" || item.status === "running";
+      card.classList.toggle("running", busy);
+      card.classList.toggle("failed", item.status === "failed");
+      var line = card.querySelector(".media-state");
+      var run = card.querySelector(".media-run");
+      var text = "还没生成";
+      var cls = "";
+      if (item.status === "queued") { text = "排队中…"; cls = "busy"; }
+      else if (item.status === "running") { text = "生成中…"; cls = "busy"; }
+      else if (item.status === "done") {
+        text = "已生成" + (item.ms ? " · " + Math.round(item.ms / 1000) + " 秒" : "");
+        cls = "good";
+      } else if (item.status === "failed") {
+        text = item.error || "生成失败";
+        cls = "bad";
+      } else if (item.file) {
+        text = "生成过一版，改完可以再生成";
+      }
+      if (line) {
+        line.textContent = text;
+        line.className = "media-state " + cls;
+      }
+      if (run) {
+        run.disabled = busy;
+        run.textContent = busy ? "生成中" : (item.file ? "再生成" : "生成");
+      }
+    });
+  }
+
+  function renderMediaGallery() {
+    var box = $("media-gallery");
+    if (!box) return;
+    var done = (state.media.items || []).filter(function (it) { return it.file; });
+    box.innerHTML = "";
+    if (!done.length) {
+      box.appendChild(emptyState({
+        icon: "inbox",
+        title: "还没有成品",
+        text: "左边挑一条点「生成」，图片几秒、视频几分钟，好了会出现在这里。"
+      }));
+      return;
+    }
+    var grid = document.createElement("div");
+    grid.className = "media-grid";
+    done.forEach(function (item) { grid.appendChild(mediaFigure(item)); });
+    box.appendChild(grid);
+  }
+
+  function mediaFigure(item) {
+    var fig = document.createElement("figure");
+    fig.className = "media-item";
+    var url = mediaFileUrl(item.file) + "&v=" + encodeURIComponent(item.updated || item.created || "");
+    if (item.kind === "video") {
+      var video = document.createElement("video");
+      video.src = url;
+      video.controls = true;
+      video.preload = "metadata";
+      video.playsInline = true;
+      fig.appendChild(video);
+    } else {
+      var img = document.createElement("img");
+      img.src = url;
+      img.alt = item.title || item.prompt || "生成的图片";
+      img.loading = "lazy";
+      fig.appendChild(img);
+    }
+    var cap = document.createElement("figcaption");
+    cap.className = "media-cap";
+    var name = document.createElement("span");
+    name.className = "name";
+    name.textContent = item.title || item.prompt || "未命名";
+    name.title = name.textContent;
+    var cost = document.createElement("span");
+    cost.className = "cost";
+    cost.textContent = item.cost ? "¥" + Number(item.cost).toFixed(2) : "";
+    var dl = document.createElement("a");
+    dl.href = url;
+    dl.download = (item.title || item.id) + (item.kind === "video" ? ".mp4" : ".png");
+    dl.textContent = "下载";
+    var del = document.createElement("button");
+    del.type = "button";
+    del.className = "del";
+    del.textContent = "删除";
+    del.addEventListener("click", function () { removeMedia(item); });
+    cap.appendChild(name);
+    cap.appendChild(cost);
+    cap.appendChild(dl);
+    cap.appendChild(del);
+    fig.appendChild(cap);
+    return fig;
+  }
+
+  function removeMedia(item) {
+    if (!state.project) return;
+    if (!confirm("删掉「" + (item.title || "这条") + "」和它的成品？")) return;
+    api("projects/" + encodeURIComponent(state.project) + "/media/" + encodeURIComponent(item.id), { method: "DELETE" })
+      .then(function () {
+        state.media.items = (state.media.items || []).filter(function (it) { return it.id !== item.id; });
+        state.media.sig = mediaSignature();
+        renderMediaList();
+        renderMediaStates();
+        renderMediaGallery();
+        state.media.gsig = gallerySignature();
+      })
+      .catch(function (err) { toast(err.message, true); });
+  }
+
+  function newMediaDraft(kind) {
+    if (!state.project) return;
+    mediaPost("", { kind: kind, title: "", prompt: "" }).then(function (data) {
+      state.media.items.unshift(data.item);
+      state.media.sig = mediaSignature();
+      renderMediaList();
+      var card = document.querySelector('.media-card[data-id="' + data.item.id + '"]');
+      if (card) {
+        var area = card.querySelector(".media-prompt");
+        if (area) area.focus();
+        if (card.scrollIntoView) card.scrollIntoView({ block: "nearest" });
+      }
+      updateMediaHint();
+    }).catch(function (err) { toast(err.message, true); });
   }
 
   $("src-file").addEventListener("change", function () {
@@ -1106,6 +1704,10 @@
   }
   $("btn-copy").addEventListener("click", function () { makeReport("copy"); });
   $("btn-sel").addEventListener("click", function () { makeReport("selection"); });
+
+  $("btn-media-refresh").addEventListener("click", function () { loadMedia(); });
+  $("btn-media-image").addEventListener("click", function () { newMediaDraft("image"); });
+  $("btn-media-video").addEventListener("click", function () { newMediaDraft("video"); });
 
   function consume(res, live) {
     var reader = res.body.getReader();

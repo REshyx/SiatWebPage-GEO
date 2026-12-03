@@ -8,7 +8,7 @@
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#1d4e89">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4e89'/%3E%3Ctext x='16' y='22.5' text-anchor='middle' font-family='Segoe UI,Arial,sans-serif' font-size='19' font-weight='700' fill='%23ffffff'%3EG%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=20261202c">
+  <link rel="stylesheet" href="style.css?v=20261203a">
 </head>
 <body>
   <main id="lobby">
@@ -38,6 +38,7 @@
         <button type="button" data-panel="chat" class="on">对话</button>
         <button type="button" data-panel="pre">预研</button>
         <button type="button" data-panel="sources">资料</button>
+        <button type="button" data-panel="media">媒体</button>
         <button type="button" data-panel="show">展示</button>
         <button type="button" data-panel="judge">研判</button>
       </nav>
@@ -106,6 +107,21 @@
       </form>
       <div id="sources" class="src-list"></div>
     </section>
+    <section class="col col-media" data-panel="media" hidden>
+      <header class="col-head">
+        <h2>媒体生成</h2>
+        <p class="hint" id="media-hint">对话里勾上「媒体提示词」，模型会按项目和资料把提示词补齐；这里改完就能出图或出片，成品存进本项目的「媒体」文件夹。</p>
+        <div class="row">
+          <button type="button" id="btn-media-image">新建图片</button>
+          <button type="button" id="btn-media-video">新建视频</button>
+          <button type="button" id="btn-media-refresh">刷新</button>
+        </div>
+      </header>
+      <div class="media-wrap">
+        <div class="media-list" id="media-list"></div>
+        <div class="media-gallery" id="media-gallery"></div>
+      </div>
+    </section>
     <section class="col col-show" data-panel="show" hidden>
       <iframe id="viz-show" title="展示" src="about:blank"></iframe>
     </section>
@@ -130,6 +146,6 @@
   </div>
   <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
   <script src="/example_app/vendor/marked.min.js?v=15.0.7"></script>
-  <script src="app.js?v=20261202c"></script>
+  <script src="app.js?v=20261203a"></script>
 </body>
 </html>

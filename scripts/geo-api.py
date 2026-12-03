@@ -29,6 +29,7 @@ SKILLS = {
     "sources": "信源 / 证据收集",
     "brief": "立项",
     "insight": "洞察 / 汇总",
+    "media": "媒体提示词",
 }
 EFFORTS = ("low", "medium", "high", "xhigh")
 MAX_ROUNDS = 20
@@ -76,8 +77,57 @@ LLM_BASE = (
 ).rstrip("/")
 LLM_KEY = os.environ.get("GEO_LLM_KEY") or os.environ.get("EXAMPLE_APP_LLM_KEY") or os.environ.get("OPENAI_API_KEY") or ""
 DEFAULT_MODEL = os.environ.get("GEO_LLM_MODEL") or os.environ.get("EXAMPLE_APP_LLM_MODEL") or os.environ.get("OPENAI_MODEL") or ""
+MEDIA_BASE = (os.environ.get("GEO_MEDIA_BASE") or LLM_BASE or "").rstrip("/")
+MEDIA_KEY = os.environ.get("GEO_MEDIA_KEY") or LLM_KEY
 HOST = os.environ.get("GEO_HOST", HOST)
 PORT = int(os.environ.get("GEO_PORT", str(PORT)))
+
+# 媒体生成：和对话共用一套硅基流动凭据，图片同步返回，视频先提交再轮询
+MEDIA_DIR = "媒体"
+MEDIA_MAX_PROMPT = 2000
+MEDIA_MAX_NEGATIVE = 500
+MEDIA_MODELS = {
+    "Tongyi-MAI/Z-Image-Turbo": {
+        "kind": "image",
+        "label": "Z-Image-Turbo",
+        "price": 0.10,
+        "note": "快、省，写实和中英文都行",
+        "sizes": ["1024x1024", "768x1024", "1024x576", "576x1024"],
+    },
+    "Qwen/Qwen-Image": {
+        "kind": "image",
+        "label": "Qwen-Image",
+        "price": 0.30,
+        "note": "文字和排版强，适合海报和主视觉",
+        "sizes": ["1328x1328", "1664x928", "928x1664", "1472x1140", "1140x1472", "1584x1056", "1056x1584"],
+    },
+    "OpenMOSS-Team/MOSS-Image": {
+        "kind": "image",
+        "label": "MOSS-Image",
+        "price": 0.30,
+        "note": "长提示词、中文排版，信息图和海报",
+        "sizes": ["1024x1024", "768x1024", "1024x768", "576x1024", "1024x576"],
+    },
+    "Kwai-Kolors/Kolors": {
+        "kind": "image",
+        "label": "Kolors（免费）",
+        "price": 0.0,
+        "note": "免费，适合草稿和试风格",
+        "sizes": ["1024x1024", "768x1024", "1024x576", "576x1024"],
+    },
+    "MiniMaxAI/MiniMax-H3": {
+        "kind": "video",
+        "label": "MiniMax-H3",
+        "price": 0.50,
+        "note": "5–15 秒，自带音轨，按秒计费",
+        "durations": [5, 8, 10, 15],
+        "resolutions": ["480p", "768p"],
+        "ratios": ["16:9", "9:16", "1:1"],
+    },
+}
+MEDIA_DEFAULT = {"image": "Tongyi-MAI/Z-Image-Turbo", "video": "MiniMaxAI/MiniMax-H3"}
+MEDIA_JOBS = threading.Semaphore(2)
+MEDIA_LOCK = threading.Lock()
 
 # 联网检索：链路按顺序降级，缺密钥的引擎自动跳过
 BANK_DIR = "信源库"
@@ -115,6 +165,18 @@ SKILL_TEXT = {
     "insight": """【技能·洞察 / 汇总】对照快照里各模型已写的信息收集、立项方案、洞察汇总。
 写出：现在能支持的主张、证据不够的缺口、模型之间的分歧（点名是谁写的）、内容优先级。
 分歧保留，不要抹成一个没有出处的结论。对应稿：洞察汇总。""",
+    "media": """【技能·媒体提示词】把用户想做的东西补成能直接投喂生图 / 视频模型的提示词，不是写文章。
+读 AGENT.md、资料夹和其他模型已写的三份稿，只取看得见的事实：品牌名、品类、卖点、颜色、场景、受众。
+图片提示词 60–160 字：主体 + 场景 + 构图或镜头 + 光线 + 风格 + 用在哪；有品牌色就写具体颜色。
+视频提示词 120–200 字：按时间顺序写动作、镜头运动、光线和情绪，一段话写完，不要分镜列表。
+不要编造参数、数据、资质或门店数量；不要写广告法禁用词（最、第一、国家级、顶级、100%）；不要写真人姓名和联系方式。
+一次给 1–4 条。最后必须用一段 json 代码块给出，字段固定；代码块之外只写一句为什么这么写，不要重复提示词全文。
+示例：
+```json
+{"media":[{"kind":"image","title":"门店主视觉","prompt":"…","negative":"…","size":"1024x1024","note":"用在公众号头图"}]}
+```
+size 取 1024x1024 / 768x1024 / 1024x576 / 576x1024；视频条目用 {"kind":"video","duration":5,"resolution":"768p","ratio":"16:9"} 代替 size，
+duration 取 5/8/10/15，resolution 取 480p/768p，ratio 取 16:9/9:16/1:1。""",
 }
 
 
@@ -184,6 +246,8 @@ def ensure_layout(path: Path) -> None:
     for slot in SLOTS:
         (path / slot).mkdir(parents=True, exist_ok=True)
     (path / SOURCE_DIR).mkdir(parents=True, exist_ok=True)
+    (path / MEDIA_DIR / "images").mkdir(parents=True, exist_ok=True)
+    (path / MEDIA_DIR / "videos").mkdir(parents=True, exist_ok=True)
     (path / "viz").mkdir(parents=True, exist_ok=True)
     (path / "threads").mkdir(parents=True, exist_ok=True)
     (path / "chats").mkdir(parents=True, exist_ok=True)
@@ -1927,6 +1991,365 @@ def publish_report(project: Path, kind: str) -> dict:
     return data
 
 
+# ---------- 媒体生成：项目的「媒体」文件夹 + 硅基流动的生图 / 视频接口 ----------
+
+def media_ready() -> bool:
+    return bool(MEDIA_BASE and MEDIA_KEY)
+
+
+def media_catalog() -> list[dict]:
+    rows = []
+    for model, spec in MEDIA_MODELS.items():
+        row = {
+            "id": model,
+            "kind": spec["kind"],
+            "label": spec["label"],
+            "price": spec["price"],
+            "note": spec["note"],
+            "default": MEDIA_DEFAULT.get(spec["kind"]) == model,
+        }
+        for key in ("sizes", "durations", "resolutions", "ratios"):
+            if key in spec:
+                row[key] = list(spec[key])
+        rows.append(row)
+    return rows
+
+
+def media_spec(model: str, kind: str) -> dict:
+    spec = MEDIA_MODELS.get(model)
+    if not spec or spec["kind"] != kind:
+        raise ValueError("这个模型不做这类内容")
+    return spec
+
+
+def media_root(project: Path) -> Path:
+    root = project / MEDIA_DIR
+    for sub in ("images", "videos"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def media_load(project: Path) -> dict:
+    file = media_root(project) / "index.json"
+    if not file.is_file():
+        return {"items": []}
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"items": []}
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        return {"items": []}
+    return data
+
+
+def media_save(project: Path, data: dict) -> None:
+    root = media_root(project)
+    tmp = root / ".index.json.tmp"
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(root / "index.json")
+
+
+def media_patch(project: Path, item_id: str, **fields) -> dict | None:
+    with MEDIA_LOCK:
+        data = media_load(project)
+        for item in data["items"]:
+            if item.get("id") == item_id:
+                item.update(fields)
+                item["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                media_save(project, data)
+                return item
+    return None
+
+
+def media_fill_opts(item: dict, spec: dict, payload: dict) -> None:
+    if item["kind"] == "image":
+        sizes = spec.get("sizes") or ["1024x1024"]
+        size = str(payload.get("size") or item.get("size") or "").strip()
+        item["size"] = size if size in sizes else sizes[0]
+        item["cost"] = round(float(spec.get("price") or 0), 2)
+        return
+    durations = spec.get("durations") or [5]
+    try:
+        duration = int(payload.get("duration") or item.get("duration") or durations[0])
+    except (TypeError, ValueError):
+        duration = durations[0]
+    item["duration"] = duration if duration in durations else durations[0]
+    resolutions = spec.get("resolutions") or ["768p"]
+    resolution = str(payload.get("resolution") or item.get("resolution") or "").strip()
+    item["resolution"] = resolution if resolution in resolutions else resolutions[0]
+    ratios = spec.get("ratios") or ["16:9"]
+    ratio = str(payload.get("ratio") or item.get("ratio") or "").strip()
+    item["ratio"] = ratio if ratio in ratios else ratios[0]
+    item["cost"] = round(float(spec.get("price") or 0) * item["duration"], 2)
+
+
+def media_new(project: Path, payload: dict) -> dict:
+    kind = str(payload.get("kind") or "image").strip()
+    if kind not in ("image", "video"):
+        raise ValueError("类型只能是 image 或 video")
+    model = str(payload.get("model") or "").strip() or MEDIA_DEFAULT[kind]
+    spec = media_spec(model, kind)
+    prompt = str(payload.get("prompt") or "").strip()
+    if len(prompt) > MEDIA_MAX_PROMPT:
+        raise ValueError("提示词太长")
+    item = {
+        "id": "m" + time.strftime("%y%m%d%H%M%S") + os.urandom(2).hex(),
+        "kind": kind,
+        "title": str(payload.get("title") or "").strip()[:40],
+        "prompt": prompt,
+        "negative": str(payload.get("negative") or "").strip()[:MEDIA_MAX_NEGATIVE],
+        "model": model,
+        "status": "draft",
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "updated": "",
+        "source": str(payload.get("source") or "")[:80],
+        "note": str(payload.get("note") or "")[:200],
+        "error": "",
+    }
+    media_fill_opts(item, spec, payload)
+    with MEDIA_LOCK:
+        data = media_load(project)
+        data["items"].insert(0, item)
+        media_save(project, data)
+    if payload.get("run"):
+        media_start(project, item["id"])
+        item["status"] = "queued"
+    return item
+
+
+def media_update(project: Path, item_id: str, payload: dict) -> dict:
+    with MEDIA_LOCK:
+        data = media_load(project)
+        item = next((it for it in data["items"] if it.get("id") == item_id), None)
+        if not item:
+            raise FileNotFoundError
+        if item.get("status") in ("queued", "running"):
+            raise ValueError("正在生成，等它结束再改")
+        kind = item.get("kind") or "image"
+        model = str(payload.get("model") or item.get("model") or "").strip()
+        spec = media_spec(model, kind)
+        item["model"] = model
+        if "title" in payload:
+            item["title"] = str(payload.get("title") or "").strip()[:40]
+        if "prompt" in payload:
+            text = str(payload.get("prompt") or "").strip()
+            if len(text) > MEDIA_MAX_PROMPT:
+                raise ValueError("提示词太长")
+            item["prompt"] = text
+        if "negative" in payload:
+            item["negative"] = str(payload.get("negative") or "").strip()[:MEDIA_MAX_NEGATIVE]
+        media_fill_opts(item, spec, payload)
+        if item.get("status") == "failed":
+            item["status"] = "draft"
+            item["error"] = ""
+        item["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        media_save(project, data)
+        return item
+
+
+def media_start(project: Path, item_id: str) -> None:
+    with MEDIA_LOCK:
+        data = media_load(project)
+        item = next((it for it in data["items"] if it.get("id") == item_id), None)
+        if not item:
+            raise FileNotFoundError
+        if item.get("status") in ("queued", "running"):
+            raise ValueError("这条已经在排队了")
+        if not item.get("prompt"):
+            raise ValueError("提示词还是空的")
+        item["status"] = "queued"
+        item["error"] = ""
+        item["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        media_save(project, data)
+    threading.Thread(target=media_run_job, args=(project, item_id), daemon=True).start()
+
+
+def media_run_job(project: Path, item_id: str) -> None:
+    with MEDIA_JOBS:
+        data = media_load(project)
+        item = next((it for it in data["items"] if it.get("id") == item_id), None)
+        if not item:
+            return
+        media_patch(project, item_id, status="running")
+        started = time.time()
+        try:
+            if item["kind"] == "image":
+                blob, ext, extra = media_make_image(item)
+            else:
+                blob, ext, extra = media_make_video(item)
+            rel = ("images/" if item["kind"] == "image" else "videos/") + item["id"] + ext
+            (media_root(project) / rel).write_bytes(blob)
+            media_patch(
+                project, item_id, status="done", file=rel, size_bytes=len(blob),
+                ms=int((time.time() - started) * 1000), error="", **extra,
+            )
+            log.info("media done %s %s %s bytes", project.name, item_id, len(blob))
+        except Exception as err:  # noqa: BLE001
+            log.warning("media failed %s %s: %s", project.name, item_id, err)
+            media_patch(
+                project, item_id, status="failed", error=str(err)[:300],
+                ms=int((time.time() - started) * 1000),
+            )
+
+
+def media_post(path: str, payload: dict, timeout: float = 300) -> dict:
+    if not media_ready():
+        raise RuntimeError("还没有配置媒体接口")
+    req = urllib.request.Request(
+        MEDIA_BASE + path,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Authorization": "Bearer " + MEDIA_KEY,
+            "Content-Type": "application/json",
+            "X-Enable-Watermark": "0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        detail = ""
+        try:
+            detail = err.read().decode("utf-8", "replace")[:300]
+        except OSError:
+            pass
+        raise RuntimeError(f"接口返回 {err.code}: {detail or err.reason}") from None
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
+        raise RuntimeError(f"接口不通: {err}") from None
+
+
+def media_download(url: str, limit: int = 80_000_000) -> bytes:
+    if not str(url).startswith(("http://", "https://")):
+        raise RuntimeError("结果地址无效")
+    req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA})
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            blob = resp.read(limit + 1)
+    except (urllib.error.URLError, TimeoutError) as err:
+        raise RuntimeError(f"下载结果失败: {err}") from None
+    if not blob:
+        raise RuntimeError("结果是空的")
+    if len(blob) > limit:
+        raise RuntimeError("结果文件太大")
+    return blob
+
+
+def media_make_image(item: dict) -> tuple[bytes, str, dict]:
+    body = {"model": item["model"], "prompt": item["prompt"], "image_size": item["size"]}
+    if item.get("negative"):
+        body["negative_prompt"] = item["negative"]
+    data = media_post("/images/generations", body, timeout=300)
+    images = data.get("images") if isinstance(data, dict) else None
+    if not images:
+        raise RuntimeError("接口没有返回图片")
+    url = str(images[0].get("url") or "")
+    ext = ".jpg" if (".jpg" in url.lower() or ".jpeg" in url.lower()) else ".png"
+    return media_download(url), ext, {"seed": data.get("seed")}
+
+
+def media_make_video(item: dict) -> tuple[bytes, str, dict]:
+    body = {
+        "model": item["model"],
+        "prompt": item["prompt"],
+        "duration": item.get("duration") or 5,
+        "resolution": item.get("resolution") or "768p",
+        "ratio": item.get("ratio") or "16:9",
+    }
+    if item.get("negative"):
+        body["negative_prompt"] = item["negative"]
+    started = media_post("/video/submit", body, timeout=90)
+    request_id = str(started.get("requestId") or "")
+    if not request_id:
+        raise RuntimeError("接口没有返回任务号")
+    deadline = time.time() + 16 * 60
+    while time.time() < deadline:
+        time.sleep(8)
+        data = media_post("/video/status", {"requestId": request_id}, timeout=60)
+        state = str(data.get("status") or "")
+        if state == "Succeed":
+            videos = ((data.get("results") or {}).get("videos") or [])
+            if not videos:
+                raise RuntimeError("任务成功但没有视频")
+            url = str(videos[0].get("url") or "")
+            return media_download(url, 200_000_000), ".mp4", {"seed": data.get("seed"), "request_id": request_id}
+        if state == "Failed":
+            raise RuntimeError(str(data.get("reason") or "生成失败"))
+    raise RuntimeError("视频生成超时")
+
+
+def media_public(project: Path) -> dict:
+    data = media_load(project)
+    items = []
+    for item in data.get("items") or []:
+        row = dict(item)
+        row.setdefault("status", "draft")
+        row.setdefault("cost", 0)
+        items.append(row)
+    return {"items": items}
+
+
+def media_delete(project: Path, item_id: str) -> None:
+    with MEDIA_LOCK:
+        data = media_load(project)
+        item = next((it for it in data["items"] if it.get("id") == item_id), None)
+        if not item:
+            raise FileNotFoundError
+        data["items"] = [it for it in data["items"] if it.get("id") != item_id]
+        media_save(project, data)
+    rel = str(item.get("file") or "")
+    if not rel:
+        return
+    root = media_root(project).resolve()
+    path = (root / rel).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return
+    try:
+        if path.is_file():
+            path.unlink()
+    except OSError:
+        pass
+
+
+def media_file_path(project: Path, rel: str) -> Path:
+    rel = str(rel or "").strip().replace("\\", "/")
+    if not rel or ".." in rel or rel.startswith("/"):
+        raise ValueError("文件名无效")
+    root = media_root(project).resolve()
+    path = (root / rel).resolve()
+    path.relative_to(root)
+    if not path.is_file():
+        raise FileNotFoundError
+    return path
+
+
+def media_recover() -> None:
+    """服务重启后，上一轮还在排队 / 生成中的任务已经没人管了，标成失败。"""
+    if not PROJECTS.is_dir():
+        return
+    for path in PROJECTS.iterdir():
+        if not path.is_dir() or path.name.startswith("."):
+            continue
+        try:
+            data = media_load(path)
+        except OSError:
+            continue
+        changed = False
+        for item in data.get("items") or []:
+            if item.get("status") in ("queued", "running"):
+                item["status"] = "failed"
+                item["error"] = "服务重启，任务中断"
+                item["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                changed = True
+        if changed:
+            try:
+                media_save(path, data)
+            except OSError:
+                pass
+
+
 def lock_project(path: Path):
     import fcntl
     handle = open(path / ".lock", "a", encoding="utf-8")
@@ -2181,6 +2604,55 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_blob(self, path: Path):
+        ctype = {
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
+            ".mp4": "video/mp4",
+        }.get(path.suffix.lower(), "application/octet-stream")
+        size = path.stat().st_size
+        start, end = 0, max(0, size - 1)
+        partial = False
+        match = re.match(r"bytes=(\d*)-(\d*)$", (self.headers.get("Range") or "").strip())
+        if match and (match.group(1) or match.group(2)):
+            if match.group(1):
+                start = int(match.group(1))
+                end = int(match.group(2) or end)
+            else:
+                start = max(0, size - int(match.group(2)))
+            if start > end or start >= size:
+                self.send_response(416)
+                self._cors({"Content-Range": f"bytes */{size}"})
+                self.end_headers()
+                return
+            partial = True
+        length = end - start + 1
+        headers = {
+            "Content-Type": ctype,
+            "Content-Length": str(length),
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "private, max-age=600",
+        }
+        if partial:
+            headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        self.send_response(206 if partial else 200)
+        self._cors(headers)
+        self.end_headers()
+        try:
+            with path.open("rb") as fh:
+                fh.seek(start)
+                left = length
+                while left > 0:
+                    chunk = fh.read(min(262144, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def _chunk(self, payload: bytes):
         lock = getattr(self, "_write_lock", None)
         def write():
@@ -2241,6 +2713,7 @@ class Handler(BaseHTTPRequestHandler):
                     "max_total": SEARCH_MAX_TOTAL,
                     "per_model": SEARCH_MAX_MODEL,
                 },
+                "media": {"ready": media_ready(), "models": len(MEDIA_MODELS)},
             })
             return
         if parts == ["models"]:
@@ -2248,6 +2721,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parts == ["skills"]:
             self._json(200, {"ok": True, "skills": [{"id": k, "label": v} for k, v in SKILLS.items()]})
+            return
+        if parts == ["media", "models"]:
+            self._json(200, {"ok": True, "ready": media_ready(), "models": media_catalog()})
             return
         if parts == ["projects"]:
             self._json(200, {"ok": True, "projects": list_projects()})
@@ -2262,6 +2738,31 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {"ok": False, "error": "没有这个项目"})
                 return
             self._json(200, {"ok": True, "project": read_meta(path), "board": build_board(path, "files")})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "media":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "ready": media_ready(), "media": media_public(path)})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "media" and parts[3] == "file":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                file = media_file_path(path, (qs.get("f") or [""])[0])
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个文件"})
+                return
+            self._send_blob(file)
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "chats":
             try:
@@ -2335,6 +2836,38 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True, "project": meta})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "media":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                item = media_new(path, payload)
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "item": item})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "media":
+            action = str(payload.get("action") or "update")
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                item = media_update(path, parts[3], payload)
+                if action == "run":
+                    media_start(path, parts[3])
+                    item = media_patch(path, parts[3], status="queued") or item
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这一条"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "item": item})
             return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "reports":
             try:
@@ -2487,6 +3020,23 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True})
             return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "media":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                media_delete(path, parts[3])
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这一条"})
+                return
+            except OSError as err:
+                self._json(500, {"ok": False, "error": f"删除失败: {err}"})
+                return
+            self._json(200, {"ok": True})
+            return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "chats":
             try:
                 path = project_dir(parts[1])
@@ -2510,6 +3060,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     setup_log()
     PROJECTS.mkdir(parents=True, exist_ok=True)
+    media_recover()
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     log.info("geo workspace %s:%s projects=%s llm=%s", HOST, PORT, PROJECTS, llm_available())
     httpd.serve_forever()
