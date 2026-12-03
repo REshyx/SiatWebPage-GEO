@@ -1817,11 +1817,14 @@
     var cost = document.createElement("span");
     cost.className = "cost";
     cost.textContent = item.cost ? "¥" + Number(item.cost).toFixed(2) : "";
-    var use = document.createElement("button");
-    use.type = "button";
-    use.textContent = "引用";
-    use.title = "用这张图再生成一条：改图或图生视频";
-    use.addEventListener("click", function () { quoteMedia(item); });
+    var use = null;
+    if (item.kind !== "video") {
+      use = document.createElement("button");
+      use.type = "button";
+      use.textContent = "引用";
+      use.title = "用这张图再生成一条：改图或图生视频";
+      use.addEventListener("click", function () { quoteMedia(item); });
+    }
     var dl = document.createElement("a");
     dl.href = url;
     dl.download = (item.title || item.id) + (item.kind === "video" ? ".mp4" : ".png");
@@ -1833,7 +1836,7 @@
     del.addEventListener("click", function () { removeMedia(item); });
     cap.appendChild(name);
     cap.appendChild(cost);
-    cap.appendChild(use);
+    if (use) cap.appendChild(use);
     cap.appendChild(dl);
     cap.appendChild(del);
     fig.appendChild(cap);
