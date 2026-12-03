@@ -94,6 +94,14 @@ MEDIA_MODELS = {
         "note": "快、省，写实和中英文都行",
         "sizes": ["1024x1024", "768x1024", "1024x576", "576x1024"],
     },
+    "Qwen/Qwen-Image-Edit-2509": {
+        "kind": "image",
+        "label": "Qwen-Image-Edit",
+        "price": 0.30,
+        "note": "拿一张图改：换背景、改元素、加文字",
+        "sizes": ["1328x1328", "1664x928", "928x1664", "1472x1140", "1140x1472", "1584x1056", "1056x1584"],
+        "input": "required",
+    },
     "Qwen/Qwen-Image": {
         "kind": "image",
         "label": "Qwen-Image",
@@ -123,9 +131,11 @@ MEDIA_MODELS = {
         "durations": [5, 8, 10, 15],
         "resolutions": ["480p", "768p"],
         "ratios": ["16:9", "9:16", "1:1"],
+        "input": "optional",
     },
 }
 MEDIA_DEFAULT = {"image": "Tongyi-MAI/Z-Image-Turbo", "video": "MiniMaxAI/MiniMax-H3"}
+MEDIA_DEFAULT_INPUT = {"image": "Qwen/Qwen-Image-Edit-2509", "video": "MiniMaxAI/MiniMax-H3"}
 MEDIA_JOBS = threading.Semaphore(2)
 MEDIA_LOCK = threading.Lock()
 
@@ -171,6 +181,7 @@ SKILL_TEXT = {
 视频提示词 120–200 字：按时间顺序写动作、镜头运动、光线和情绪，一段话写完，不要分镜列表。
 不要编造参数、数据、资质或门店数量；不要写广告法禁用词（最、第一、国家级、顶级、100%）；不要写真人姓名和联系方式。
 一次给 1–4 条。最后必须用一段 json 代码块给出，字段固定；代码块之外只写一句为什么这么写，不要重复提示词全文。
+用户已经有图、要改图或拿这张图做视频时，在 prompt 里用 @图片标题 指代它，并加 "ref":"图片标题"；没有现成的图就不要写 ref。
 示例：
 ```json
 {"media":[{"kind":"image","title":"门店主视觉","prompt":"…","negative":"…","size":"1024x1024","note":"用在公众号头图"}]}
@@ -2007,6 +2018,7 @@ def media_catalog() -> list[dict]:
             "price": spec["price"],
             "note": spec["note"],
             "default": MEDIA_DEFAULT.get(spec["kind"]) == model,
+            "input": spec.get("input", ""),
         }
         for key in ("sizes", "durations", "resolutions", "ratios"):
             if key in spec:
@@ -2083,11 +2095,100 @@ def media_fill_opts(item: dict, spec: dict, payload: dict) -> None:
     item["cost"] = round(float(spec.get("price") or 0) * item["duration"], 2)
 
 
+def media_find_image(project: Path, token: str) -> dict | None:
+    """按 id 或标题找一张已经有文件的图，用来当参考图。"""
+    token = str(token or "").strip().lstrip("@")
+    if not token:
+        return None
+    data = media_load(project)
+    images = [it for it in data.get("items") or [] if it.get("kind") == "image" and it.get("file")]
+    for item in images:
+        if item.get("id") == token:
+            return item
+    for item in images:
+        if (item.get("title") or "").strip() == token:
+            return item
+    return None
+
+
+def media_mention(text: str) -> str:
+    match = re.search(r"@([^\s@，。；：！？、,.!?;:]{1,40})", text or "")
+    return match.group(1) if match else ""
+
+
+def media_apply_ref(project: Path, item: dict, payload: dict) -> None:
+    """给了 ref 就用它；没给就从提示词里的 @名字 找一张图。"""
+    if "ref" in payload:
+        token = str(payload.get("ref") or "").strip()
+        if token:
+            hit = media_find_image(project, token)
+            if not hit:
+                raise ValueError("没有这张参考图：" + token)
+            item["ref"] = hit["id"]
+            item["ref_title"] = hit.get("title") or hit["id"]
+        else:
+            item["ref"] = ""
+            item["ref_title"] = ""
+        return
+    if item.get("ref"):
+        hit = media_find_image(project, item["ref"])
+        if hit:
+            item["ref_title"] = hit.get("title") or hit["id"]
+            return
+        item["ref"] = ""
+        item["ref_title"] = ""
+    token = media_mention(item.get("prompt") or "")
+    if token:
+        hit = media_find_image(project, token)
+        if hit:
+            item["ref"] = hit["id"]
+            item["ref_title"] = hit.get("title") or hit["id"]
+
+
+def media_check_input(project: Path, item: dict) -> None:
+    spec = media_spec(str(item.get("model") or ""), str(item.get("kind") or "image"))
+    if item.get("ref") and not media_find_image(project, item.get("ref") or ""):
+        item["ref"] = ""
+        item["ref_title"] = ""
+    needs = spec.get("input") == "required"
+    if needs and not item.get("ref"):
+        raise ValueError("这个模型要先选一张参考图")
+    if item.get("ref") and not spec.get("input"):
+        raise ValueError("这个模型不吃参考图，图片换 Qwen-Image-Edit，视频用 MiniMax-H3")
+
+
+def media_prompt_for_api(item: dict) -> str:
+    text = str(item.get("prompt") or "")
+    if not item.get("ref"):
+        return text
+    title = str(item.get("ref_title") or "").strip()
+    if title:
+        text = text.replace("@" + title, "参考图")
+    text = re.sub(r"@m\d{8,}[0-9a-f]*", "参考图", text)
+    return text.strip()
+
+
+def media_image_data_url(project: Path, item: dict) -> str:
+    hit = media_find_image(project, item.get("ref") or "")
+    if not hit:
+        raise RuntimeError("参考图不见了，重新选一张")
+    root = media_root(project).resolve()
+    path = (root / str(hit.get("file") or "")).resolve()
+    path.relative_to(root)
+    blob = path.read_bytes()
+    suffix = path.suffix.lower().lstrip(".")
+    mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}.get(suffix, "image/png")
+    return "data:" + mime + ";base64," + base64.b64encode(blob).decode("ascii")
+
+
 def media_new(project: Path, payload: dict) -> dict:
     kind = str(payload.get("kind") or "image").strip()
     if kind not in ("image", "video"):
         raise ValueError("类型只能是 image 或 video")
-    model = str(payload.get("model") or "").strip() or MEDIA_DEFAULT[kind]
+    model = str(payload.get("model") or "").strip()
+    ref_raw = str(payload.get("ref") or "").strip()
+    if not model:
+        model = MEDIA_DEFAULT_INPUT[kind] if ref_raw else MEDIA_DEFAULT[kind]
     spec = media_spec(model, kind)
     prompt = str(payload.get("prompt") or "").strip()
     if len(prompt) > MEDIA_MAX_PROMPT:
@@ -2105,8 +2206,11 @@ def media_new(project: Path, payload: dict) -> dict:
         "source": str(payload.get("source") or "")[:80],
         "note": str(payload.get("note") or "")[:200],
         "error": "",
+        "ref": "",
+        "ref_title": "",
     }
     media_fill_opts(item, spec, payload)
+    media_apply_ref(project, item, payload)
     with MEDIA_LOCK:
         data = media_load(project)
         data["items"].insert(0, item)
@@ -2139,6 +2243,7 @@ def media_update(project: Path, item_id: str, payload: dict) -> dict:
         if "negative" in payload:
             item["negative"] = str(payload.get("negative") or "").strip()[:MEDIA_MAX_NEGATIVE]
         media_fill_opts(item, spec, payload)
+        media_apply_ref(project, item, payload)
         if item.get("status") == "failed":
             item["status"] = "draft"
             item["error"] = ""
@@ -2157,6 +2262,7 @@ def media_start(project: Path, item_id: str) -> None:
             raise ValueError("这条已经在排队了")
         if not item.get("prompt"):
             raise ValueError("提示词还是空的")
+        media_check_input(project, item)
         item["status"] = "queued"
         item["error"] = ""
         item["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
@@ -2174,9 +2280,9 @@ def media_run_job(project: Path, item_id: str) -> None:
         started = time.time()
         try:
             if item["kind"] == "image":
-                blob, ext, extra = media_make_image(item)
+                blob, ext, extra = media_make_image(project, item)
             else:
-                blob, ext, extra = media_make_video(item)
+                blob, ext, extra = media_make_video(project, item)
             rel = ("images/" if item["kind"] == "image" else "videos/") + item["id"] + ext
             (media_root(project) / rel).write_bytes(blob)
             media_patch(
@@ -2235,11 +2341,13 @@ def media_download(url: str, limit: int = 80_000_000) -> bytes:
     return blob
 
 
-def media_make_image(item: dict) -> tuple[bytes, str, dict]:
-    body = {"model": item["model"], "prompt": item["prompt"], "image_size": item["size"]}
+def media_make_image(project: Path, item: dict) -> tuple[bytes, str, dict]:
+    body = {"model": item["model"], "prompt": media_prompt_for_api(item), "image_size": item["size"]}
     if item.get("negative"):
         body["negative_prompt"] = item["negative"]
-    data = media_post("/images/generations", body, timeout=300)
+    if item.get("ref"):
+        body["image"] = media_image_data_url(project, item)
+    data = media_post("/images/generations", body, timeout=420)
     images = data.get("images") if isinstance(data, dict) else None
     if not images:
         raise RuntimeError("接口没有返回图片")
@@ -2248,16 +2356,18 @@ def media_make_image(item: dict) -> tuple[bytes, str, dict]:
     return media_download(url), ext, {"seed": data.get("seed")}
 
 
-def media_make_video(item: dict) -> tuple[bytes, str, dict]:
+def media_make_video(project: Path, item: dict) -> tuple[bytes, str, dict]:
     body = {
         "model": item["model"],
-        "prompt": item["prompt"],
+        "prompt": media_prompt_for_api(item),
         "duration": item.get("duration") or 5,
         "resolution": item.get("resolution") or "768p",
         "ratio": item.get("ratio") or "16:9",
     }
     if item.get("negative"):
         body["negative_prompt"] = item["negative"]
+    if item.get("ref"):
+        body["images"] = [{"url": media_image_data_url(project, item), "role": "first_frame"}]
     started = media_post("/video/submit", body, timeout=90)
     request_id = str(started.get("requestId") or "")
     if not request_id:
@@ -2296,6 +2406,10 @@ def media_delete(project: Path, item_id: str) -> None:
         if not item:
             raise FileNotFoundError
         data["items"] = [it for it in data["items"] if it.get("id") != item_id]
+        for other in data["items"]:
+            if other.get("ref") == item_id:
+                other["ref"] = ""
+                other["ref_title"] = ""
         media_save(project, data)
     rel = str(item.get("file") or "")
     if not rel:
