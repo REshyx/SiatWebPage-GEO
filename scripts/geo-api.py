@@ -190,30 +190,15 @@ SKILL_TEXT = {
 ```
 size 取 1024x1024 / 768x1024 / 1024x576 / 576x1024；视频条目用 {"kind":"video","duration":5,"resolution":"768p","ratio":"16:9"} 代替 size，
 duration 取 5/8/10/15，resolution 取 480p/768p，ratio 取 16:9/9:16/1:1。""",
-    "score": """【技能·GEO 评分】只打分，不改稿。稿子已经写好，你判断的是「它会不会被 AI 引用」。
-十个维度，每个 0–10 分；总分由服务端按权重算，你不要自己报总分：
-- authority_signal 权威信号（10）：发在哪、谁署名、域名权威度
-- discoverability 可发现性（8）：结构化标记、标题层级、URL 规范
-- context_match 上下文匹配（10）：和用户提问的语言、领域是否对口
-- source_consistency 来源一致性（12）：跨稿术语、数字是否一致，RAG 最容易在这翻车
-- evidence_density 证据密度（22）：每千字有几个可核验的数字、日期、机构、引文
-- semantic_alignment 语义对齐（10）：有没有直接回答目标提问
-- attribution_readiness 可归因性（8）：关键判断有没有出处
-- structured_readability 结构化可读（10）：列表、表格、模块化段落
-- conclusion_first 结论前置（5）：开头是不是可引用的判断句
-- trust_compliance 合规（5）：广告法红线；出现「最」「第一」「100%」「国家级」这类绝对化表述，直接给 0–3
-只打有把握的维度，不确定的省略，覆盖不到 100% 就如实少给，不要为了凑分补齐。
-标出最该先补的那一项。notes 写 1–5 句给客户看的扣分理由，具体到句子，不写空话。
-最后必须调用 geo_score：slot 是这份稿所在文件夹，dims 是判断分，weakest 是最弱项，notes 是理由。
-调用前用一句话说明你评的是哪份、为什么先评它。不要重写正文。""",
-    "plan": """【技能·投放排期】给定预算和已写的稿子，排一次投放。不写正文，不承诺推荐率或排名。
-预算先看 AGENT.md 的口径；没写就按 5000 算，并在第一条 reason 里说明是默认值。
-媒体只能从本回合给出的种子库里选，名字必须一字不差，不要自己编媒体名或价格。
-默认三阶段：权威锚定（T0/T1 央媒、门户）→ 行业深度（行业垂直、综合门户）→ UGC 种草（自媒体、素人）。
-日期按阶段递进，同一阶段内分散开，别挤在同一天。T0–T4 的预算参考占比约 15/20/30/25/10。
-竞品信号没有真实采集，不要编数字；在 reason 里写明「竞品信号为模拟」。
-选 4–10 家，总价不超过预算。最后必须调用 geo_plan：budget、rows（media / price / day / phase / reason，有把握再给 scores 六维）、phases。
-调用前用一句话说明你怎么分配这笔钱。""",
+    "score": """【技能·GEO 评分】这一轮照常把稿子写完整。评分由系统在你落盘后单独跑一次，这一轮没有 geo_score 工具：不要自己报分，也不要写评语代替正文。
+写的时候对着这十项使劲（括号里是权重，总分 100，目标 80）：
+证据密度 22、来源一致性 12、权威信号 10、上下文匹配 10、语义对齐 10、结构化可读 10、可发现性 8、可归因性 8、结论前置 5、合规 5。
+实操上最值钱的三件事：每个判断后面挂得出处或数字；同一组术语和数字在全稿里保持一致；开头第一句就是可被直接引用的结论。
+合规是红线：不写「最」「第一」「100%」「国家级」这类绝对化表述。""",
+    "plan": """【技能·投放排期】这一轮不用列排期，geo_plan 不在这一轮的工具里。
+排期由系统在你落盘后单独跑一次：它会拿媒体种子库、AGENT.md 的预算口径和你写的稿子去排。
+你这一轮要做的：把稿子写完整；把品牌、品类、预算口径、决策阶段、目标平台这些排期要用的事实写进 AGENT.md。
+用户没给预算就提醒一句，别自己编数字。""",
 }
 
 # ---- GEO 评分维度：口径照搬交付包 SubModule_08/_10_配置管理/config.py ----
@@ -2277,6 +2262,8 @@ def plan_apply(project: Path, model: str, args: dict) -> tuple[dict | None, str]
         return None, "rows 里没有种子库里的媒体名：" + "、".join(unknown[:5])
     rows.sort(key=lambda item: (item["day"] or "9999-99-99", item["phase"]))
     spent = round(sum(item["price"] for item in rows), 1)
+    today = time.strftime("%Y-%m-%d")
+    past = [item["day"] for item in rows if item["day"] and item["day"] < today]
     tiers: dict[str, float] = {}
     for item in rows:
         tiers[item["tier"]] = round(tiers.get(item["tier"], 0.0) + item["price"], 1)
@@ -2295,33 +2282,55 @@ def plan_apply(project: Path, model: str, args: dict) -> tuple[dict | None, str]
         "phases": phases,
         "rows": rows,
         "unknown": unknown[:5],
+        "past_days": past[:5],
     }
     viz_append(project, PLAN_FILE, record)
     msg = f"已排 {len(rows)} 家：预算 {budget:.0f}，已分配 {spent:.0f}，剩 {budget - spent:.0f}"
     if spent > budget:
         msg += "（超预算）"
+    if past:
+        msg += f"；有 {len(past)} 个日期早于今天"
     if unknown:
         msg += "；不认识的媒体已忽略：" + "、".join(unknown[:3])
     return record, msg
 
 
 def tool_round(payload: dict) -> tuple[list[dict], str]:
-    """跑一轮只要工具调用的对话。接口不认 tool_choice=required 时回退 auto。"""
+    """跑一轮只要工具调用的对话。接口对 tool_choice=required 不认（返回空 choices）时回退 auto。"""
     body = dict(payload)
     last = ""
-    for attempt in (0, 1):
+    for _attempt in (0, 1):
         try:
             calls: list[dict] = []
             for kind, data in stream_chat(body):
                 if kind == "done":
                     calls = data.get("tools") or []
-            return calls, ""
+            if calls:
+                return calls, ""
+            if body.get("tool_choice") != "required":
+                return [], last
+            body["tool_choice"] = "auto"
+            continue
         except Exception as err:  # 网络或接口报错都只影响这一次评分
             last = str(err)[:300]
-            if attempt or body.get("tool_choice") != "required":
+            if body.get("tool_choice") != "required":
                 return [], last
             body["tool_choice"] = "auto"
     return [], last
+
+
+def model_slots(project: Path, model: str) -> dict[str, str]:
+    """这个模型已经写在盘上的非空文稿，用于「给现有稿子打分」。"""
+    out: dict[str, str] = {}
+    fname = model_filename(model)
+    for slot in SLOTS:
+        file = project / slot / fname
+        if not file.is_file():
+            continue
+        text = file.read_text(encoding="utf-8").strip()
+        if text:
+            out[slot] = text
+    return out
 
 
 def score_prompt(slot: str, text: str, agent: str) -> str:
@@ -2393,7 +2402,14 @@ def plan_prompt(project: Path, agent: str) -> str:
         "项目说明：\n" + agent[:2000] + "\n\n"
         "已写的稿子：\n" + ("\n\n".join(parts) or "（还没有成稿）") + "\n\n"
         "媒体种子库（名字 | 档位 | 类型 | 参考价）：\n" + (rows or "（种子库为空，先不排期）") + "\n\n"
-        "按技能里的口径选 4-10 家、给预算和日期，最后必须调用 geo_plan。"
+        "排期口径：\n"
+        f"- 今天是 {time.strftime('%Y-%m-%d')}，所有 day 必须晚于今天，按阶段往后排。\n"
+        "- 预算优先取 AGENT.md 写明的口径；没写按 5000 元，并在第一条 reason 里说明是默认值。\n"
+        "- 媒体只能从上面这张种子库里选，名字一字不差；price 省略就按参考价中位。\n"
+        "- 三阶段默认：权威锚定（T0/T1 央媒、门户）→ 行业深度（行业垂直、综合门户）→ UGC 种草（自媒体、素人）。\n"
+        "- 日期按阶段递进、同阶段分散，别挤在同一天；T0–T4 预算参考占比约 15/20/30/25/10。\n"
+        "- 竞品信号没有真实采集，不要编数字，在 reason 里写明「竞品信号为模拟」。\n"
+        "- 选 4–10 家，总价不超过预算；最后必须调用 geo_plan。"
     )
 
 
@@ -3004,6 +3020,9 @@ def run_round(project: Path, message: str, models: list[str], skills: list[str],
                     if str(text).strip()
                 }
                 if not slots_text:
+                    slots_text = model_slots(project, item["model"])
+                if not slots_text:
+                    emit("score", {"model": item["model"], "ok": False, "text": "这份还没有正文可评"})
                     continue
                 emit("status", {"model": item["model"], "text": "评分"})
                 try:

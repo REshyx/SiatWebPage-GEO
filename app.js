@@ -2041,6 +2041,16 @@
         var notes = (data.adjustments || []).map(function (a) { return a.slot + "：" + a.what; }).join("\n");
         box.meta.textContent = notes || data.result || "已汇总";
       }
+      if (event === "score") {
+        box.meta.textContent = data.ok
+          ? "评分 " + (typeof data.total === "number" ? data.total : "") + " · " + (data.text || "")
+          : "未评分 · " + (data.text || "");
+      }
+      if (event === "plan") {
+        box.meta.textContent = data.ok
+          ? "排期 " + (data.count || 0) + " 家 · " + (data.text || "")
+          : "未排期 · " + (data.text || "");
+      }
       if (event === "error") {
         box.body.classList.add("err");
         box.body.classList.remove("md");

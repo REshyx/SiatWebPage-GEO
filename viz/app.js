@@ -3,16 +3,17 @@
   var qs = new URLSearchParams(location.search);
   var project = qs.get("project") || "";
   var kind = qs.get("kind") || "files";
-  var page = "overview";
+  var page = qs.get("page") || "overview";
   var model = "";
   var slot = "信息收集";
   var board = null;
   var TITLES = { files: "展示", copy: "文案研判", selection: "选型研判" };
+  var SLOTS = ["信息收集", "立项方案", "洞察汇总"];
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>]/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c];
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
     });
   }
   if (window.marked && marked.setOptions) marked.setOptions({ gfm: true, breaks: true });
@@ -34,25 +35,135 @@
     });
     return '<div class="md">' + d.innerHTML + "</div>";
   }
+
   function files() { return (board && board.files) || []; }
   function models() {
     var set = {};
     files().forEach(function (f) { set[f.model] = 1; });
+    (board && board.plans || []).forEach(function (p) { set[p.model] = 1; });
     return Object.keys(set);
+  }
+  function dimMeta() { return (board && board.dim_meta) || []; }
+  function dimLabel(key) {
+    var hit = dimMeta().filter(function (d) { return d.key === key; })[0];
+    return hit ? hit.label : String(key || "");
+  }
+  function scores() { return (board && board.scores) || []; }
+  function scoreOf(m, s) {
+    return scores().filter(function (r) { return r.model === m && (!s || r.slot === s); })[0] || null;
+  }
+  function plans() { return (board && board.plans) || []; }
+  function planOf(m) {
+    return plans().filter(function (r) { return r.model === m; })[0] || plans()[0] || null;
+  }
+  function fmtTime(v) {
+    var s = String(v || "").replace("T", " ");
+    return s.slice(5, 16) || s;
+  }
+  function money(v) {
+    var n = Number(v || 0);
+    if (n >= 10000) return (n / 10000).toFixed(1) + "万";
+    return String(Math.round(n));
+  }
+  function one(m, s) {
+    return files().filter(function (f) { return f.model === m && f.slot === s; })[0] || null;
+  }
+
+  function scoreCard(rec) {
+    if (!rec) return "";
+    var total = Number(rec.total || 0);
+    var cov = Number(rec.coverage || 0);
+    var dims = rec.dims || {};
+    var points = rec.points || {};
+    var html = '<article class="score">';
+    html += '<div class="score-top"><div><h3>' + esc(rec.slot || "") + '</h3>';
+    html += '<p class="muted small">' + esc(rec.model || "") + ' · ' + esc(fmtTime(rec.at)) + '</p></div>';
+    html += '<div class="score-num">' + total.toFixed(1) + '<small>/100</small></div></div>';
+    html += '<p class="score-meta">覆盖 ' + Math.round(cov * 100) + '% · 最弱 ' + esc(dimLabel(rec.weakest));
+    if (rec.stale) html += ' <span class="badge warn">稿子改过，分数过期</span>';
+    html += '</p><div class="dims">';
+    dimMeta().forEach(function (d) {
+      if (!(d.key in dims)) return;
+      var p = Number(points[d.key] || 0);
+      var w = Number(d.weight || 1);
+      var width = Math.max(0, Math.min(100, (p / w) * 100)).toFixed(1);
+      html += '<div class="dim" title="' + esc(d.hint || "") + '">';
+      html += '<span class="dim-label">' + esc(d.label) + '</span>';
+      html += '<span class="bar"><i style="width:' + width + '%"></i></span>';
+      html += '<span class="val">' + Number(dims[d.key]).toFixed(1) + '</span></div>';
+    });
+    html += '</div>';
+    if ((rec.notes || []).length) {
+      html += '<ul class="notes">' + rec.notes.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + '</ul>';
+    }
+    if (cov < 0.999) {
+      html += '<p class="muted small">还有 ' + Math.round((1 - cov) * 100) + '% 权重的维度没评。</p>';
+    }
+    return html + "</article>";
+  }
+
+  function planCard(rec) {
+    if (!rec) return "";
+    var budget = Number(rec.budget || 0);
+    var spent = Number(rec.spent || 0);
+    var used = budget > 0 ? Math.min(100, (spent / budget) * 100) : 0;
+    var rows = rec.rows || [];
+    var html = '<article class="plan">';
+    html += '<div class="score-top"><div><h3>' + esc(rec.model || "") + '</h3>';
+    html += '<p class="muted small">' + esc(fmtTime(rec.at)) + ' · ' + rows.length + ' 家</p></div>';
+    html += '<div class="score-num">' + money(spent) + '<small>/' + money(budget) + '</small></div></div>';
+    html += '<div class="budget-bar' + (rec.over ? " over" : "") + '"><i style="width:' + used.toFixed(1) + '%"></i></div>';
+    html += '<p class="score-meta">剩 ' + money(rec.left);
+    if (rec.over) html += ' <span class="badge warn">超预算</span>';
+    if ((rec.past_days || []).length) html += ' <span class="badge warn">' + rec.past_days.length + ' 个日期早于今天</span>';
+    html += ' · 阶段 ' + (rec.phases || []).map(function (p) { return esc(p); }).join(" → ") + '</p>';
+    html += '<table class="plan-table"><thead><tr><th>日期</th><th>媒体</th><th>档位</th><th>阶段</th><th>价格</th></tr></thead><tbody>';
+    rows.forEach(function (r) {
+      html += "<tr><td>" + esc(r.day || "—") + "</td><td>" + esc(r.media) + "</td><td>" + esc(r.tier || "") +
+        "</td><td>" + esc(r.phase || "") + "</td><td>" + money(r.price) + "</td></tr>";
+    });
+    html += "</tbody></table>";
+    var reasons = rows.filter(function (r) { return r.reason; });
+    if (reasons.length) {
+      html += "<details><summary>为什么选这几家</summary><ul class=\"notes\">";
+      html += reasons.map(function (r) {
+        return "<li><b>" + esc(r.media) + "</b>：" + esc(r.reason) + "</li>";
+      }).join("");
+      html += "</ul></details>";
+    }
+    if ((rec.unknown || []).length) {
+      html += '<p class="muted small">种子库里没有这些名字，已忽略：' + esc(rec.unknown.join("、")) + '</p>';
+    }
+    return html + "</article>";
+  }
+
+  function tierBars(rec) {
+    var tiers = rec.tiers || {};
+    var budget = Number(rec.budget || 0) || 1;
+    var keys = Object.keys(tiers).sort();
+    if (!keys.length) return "";
+    return '<div class="dims">' + keys.map(function (k) {
+      var val = Number(tiers[k] || 0);
+      var width = Math.min(100, (val / budget) * 100).toFixed(1);
+      return '<div class="dim"><span class="dim-label">' + esc(k) + '</span><span class="bar"><i style="width:' +
+        width + '%"></i></span><span class="val">' + money(val) + "</span></div>";
+    }).join("") + "</div>";
   }
 
   function renderFilters() {
     var box = $("filters");
     if (page === "overview" || page === "cross" || !board) { box.innerHTML = ""; return; }
     var ms = models();
-    var slots = ["信息收集", "立项方案", "洞察汇总"];
-    var html = '<label>模型 <select id="pick-model">';
-    ms.forEach(function (m) { html += '<option' + (m === model ? " selected" : "") + '>' + esc(m) + '</option>'; });
-    html += '</select></label>';
-    if (page === "one") {
+    var html = "";
+    if (ms.length) {
+      html += '<label>模型 <select id="pick-model">';
+      ms.forEach(function (m) { html += '<option' + (m === model ? " selected" : "") + ">" + esc(m) + "</option>"; });
+      html += "</select></label>";
+    }
+    if (page === "one" && kind !== "selection") {
       html += '<label>文稿 <select id="pick-slot">';
-      slots.forEach(function (s) { html += '<option' + (s === slot ? " selected" : "") + '>' + esc(s) + '</option>'; });
-      html += '</select></label>';
+      SLOTS.forEach(function (s) { html += '<option' + (s === slot ? " selected" : "") + ">" + esc(s) + "</option>"; });
+      html += "</select></label>";
     }
     box.innerHTML = html;
     var pm = $("pick-model");
@@ -61,77 +172,151 @@
     if (ps) ps.addEventListener("change", function () { slot = ps.value; render(); });
   }
 
-  function one(m, s) {
-    return files().filter(function (f) { return f.model === m && f.slot === s; })[0] || null;
-  }
-
-  function overview() {
-    var focus = board.focus;
-    var html = "";
-    if (kind === "copy") html += '<p class="note">文案页看各模型的洞察汇总，并列出信息收集里的链接。页由当前 md 生成，不改那三份稿。</p>';
-    if (kind === "selection") html += '<p class="note">选型页看各模型的立项方案。竞品、预算和媒体若没写进稿里，这里就不会出现数字。</p>';
+  function overviewCopy() {
+    var html = '<p class="note">文案页看各模型的稿子和 GEO 评分。分数由「GEO 评分」技能写下来；没打分就只有正文。</p>';
     html += '<div class="grid">';
     models().forEach(function (m) {
-      html += '<article class="card"><h2>' + esc(m) + '</h2>';
-      ["信息收集", "立项方案", "洞察汇总"].forEach(function (s) {
+      html += '<article class="card"><h2>' + esc(m) + "</h2>";
+      SLOTS.forEach(function (s) {
         var f = one(m, s);
-        var mark = focus && focus === s ? " · 本页重点" : "";
-        html += '<p>' + esc(s + mark) + '<br><span class="muted">' + (f ? f.chars + " 字 · " + f.urls.length + " 条链接" : "空") + '</span></p>';
+        var sc = scoreOf(m, s);
+        var right = f ? f.chars + " 字" : "空";
+        if (sc) right += " · " + Number(sc.total).toFixed(1) + " 分";
+        html += "<p>" + esc(s) + ' <span class="muted">' + esc(right) + "</span></p>";
       });
-      html += '</article>';
+      html += "</article>";
     });
-    html += '</div>';
-    if (!models().length) html = '<p class="muted">还没有文稿。先在对话栏让模型写完，这一栏会按模型对照。</p>';
+    html += "</div>";
+    if (!models().length) {
+      html = '<p class="muted">还没有文稿。先在对话里让模型写完，这一栏会按模型对照。</p>';
+    }
+    if (scores().length) {
+      html += '<section class="section"><h2>评分</h2><div class="grid scores">';
+      scores().forEach(function (rec) { html += scoreCard(rec); });
+      html += "</div></section>";
+    } else {
+      html += '<p class="hint">对话里勾上「GEO 评分」再发一句话，就会给刚落盘的稿子打一次分。</p>';
+    }
     return html;
   }
 
-  function intra() {
+  function overviewSelection() {
+    var html = '<p class="note">选型页看投放排期：投哪几家、多少钱、什么时候发。竞品信号没有真实采集，页面上的相关说明按「模拟」看。</p>';
+    var seed = (board && board.seed) || {};
+    html += '<p class="hint">媒体种子库 ' + esc(seed.count || 0) + " 家";
+    var tiers = seed.tiers || {};
+    var bits = Object.keys(tiers).sort().map(function (k) { return k + " " + tiers[k]; });
+    if (bits.length) html += " · " + esc(bits.join(" / "));
+    html += "</p>";
+    if (!plans().length) {
+      html += '<p class="hint">还没有排期。对话里勾上「投放排期」再发一句话，模型会按预算从种子库里选媒体。</p>';
+      return html;
+    }
+    plans().forEach(function (rec) {
+      html += planCard(rec);
+      html += tierBars(rec);
+    });
+    return html;
+  }
+
+  function intraCopy() {
     if (!model) return '<p class="muted">没有模型</p>';
-    var html = '';
-    ["信息收集", "立项方案", "洞察汇总"].forEach(function (s) {
+    var html = "";
+    var sc = scoreOf(model, board.focus) || scoreOf(model);
+    if (sc) html += '<section class="section"><h2>评分</h2>' + scoreCard(sc) + "</section>";
+    SLOTS.forEach(function (s) {
       var f = one(model, s);
-      html += '<article class="doc"><h2>' + esc(s) + '</h2>';
+      html += '<article class="doc"><h2>' + esc(s) + "</h2>";
       if (!f || !f.excerpt) html += '<p class="muted">空</p>';
       else {
-        if (f.headings.length) html += '<p class="muted">' + esc(f.headings.join(" · ")) + '</p>';
+        if (f.headings.length) html += '<p class="muted">' + esc(f.headings.join(" · ")) + "</p>";
         html += md(f.excerpt);
       }
-      html += '</article>';
+      html += "</article>";
     });
     return html;
   }
 
-  function cross() {
-    var rows = board.shared_urls || [];
-    var html = '<p class="muted">多个模型写到同一个 URL 时列在这里，用来看交叉验证，不合并成一份稿。</p>';
-    if (!rows.length) return html + '<p>还没有重复出现的链接。</p>';
+  function intraSelection() {
+    var rec = planOf(model);
+    if (!rec) return '<p class="muted">没有排期</p>';
+    var html = planCard(rec) + tierBars(rec);
+    var byPhase = {};
+    (rec.rows || []).forEach(function (r) {
+      var key = r.phase || "未分阶段";
+      (byPhase[key] = byPhase[key] || []).push(r);
+    });
+    Object.keys(byPhase).forEach(function (phase) {
+      html += '<article class="doc"><h2>' + esc(phase) + "</h2><ul class=\"notes\">";
+      byPhase[phase].forEach(function (r) {
+        html += "<li><b>" + esc(r.media) + "</b>（" + esc(r.tier) + "，" + money(r.price) + " 元，" + esc(r.day || "日期待定") + "）<br>" +
+          esc(r.reason || "没有写理由") + "</li>";
+      });
+      html += "</ul></article>";
+    });
+    return html;
+  }
+
+  function crossCopy() {
+    var html = '<p class="muted">这里只做对照：跨模型的分数和重复引用。模型之间不合并成一份稿。</p>';
+    if (scores().length) {
+      html += '<table><thead><tr><th>模型</th><th>文稿</th><th>总分</th><th>覆盖</th><th>最弱</th></tr></thead><tbody>';
+      scores().slice().sort(function (a, b) { return Number(b.total) - Number(a.total); }).forEach(function (sc) {
+        html += "<tr><td>" + esc(sc.model) + "</td><td>" + esc(sc.slot) + "</td><td>" + Number(sc.total).toFixed(1) +
+          "</td><td>" + Math.round(Number(sc.coverage || 0) * 100) + "%</td><td>" + esc(dimLabel(sc.weakest)) + "</td></tr>";
+      });
+      html += "</tbody></table>";
+    } else {
+      html += '<p class="hint">还没有评分。</p>';
+    }
+    var rows = (board && board.shared_urls) || [];
+    if (!rows.length) return html + "<p>还没有多个模型写到同一个链接。</p>";
     html += '<table><thead><tr><th>链接</th><th>模型</th></tr></thead><tbody>';
     rows.forEach(function (row) {
-      html += '<tr><td><a href="' + esc(row.url) + '" target="_blank" rel="noreferrer">' + esc(row.url) + '</a></td><td>' + esc(row.models.join("、")) + '</td></tr>';
+      html += '<tr><td><a href="' + esc(row.url) + '" target="_blank" rel="noreferrer">' + esc(row.url) + "</a></td><td>" +
+        esc(row.models.join("、")) + "</td></tr>";
     });
-    html += '</tbody></table>';
+    return html + "</tbody></table>";
+  }
+
+  function crossSelection() {
+    var html = '<p class="muted">按档位看预算去向；同一家媒体的价格口径以种子库为准。</p>';
+    if (!plans().length) return html + '<p class="hint">还没有排期。</p>';
+    plans().forEach(function (rec) {
+      html += '<article class="doc"><h2>' + esc(rec.model) + " · 预算 " + money(rec.budget) + "</h2>" + tierBars(rec) +
+        '<p class="muted small">已分配 ' + money(rec.spent) + "，剩 " + money(rec.left) + "</p></article>";
+    });
     return html;
   }
 
   function single() {
+    if (kind === "selection") {
+      var rec = planOf(model);
+      if (!rec) return '<p class="muted">没有排期</p>';
+      return '<article class="doc"><h2>' + esc(rec.model) + '</h2>' + planCard(rec) + "</article>";
+    }
     var f = one(model, slot);
     if (!f) return '<p class="muted">这份是空的</p>';
-    return '<article class="doc"><h2>' + esc(model + " · " + slot) + '</h2>' + md(f.body || "") + '</article>';
+    var html = '<article class="doc"><h2>' + esc(model + " · " + slot) + "</h2>" + md(f.body || "") + "</article>";
+    var sc = scoreOf(model, slot);
+    if (sc) html += scoreCard(sc);
+    return html;
   }
 
   function render() {
-    if (!models().length && page !== "overview") {
-      $("main").innerHTML = '<p class="muted">没有可看的文稿</p>';
-      renderFilters();
-      return;
-    }
+    if (!board) { $("main").innerHTML = '<p class="muted">读取中…</p>'; return; }
     if (!model) model = models()[0] || "";
     renderFilters();
-    var html = page === "intra" ? intra() : page === "cross" ? cross() : page === "one" ? single() : overview();
+    var html = "";
+    if (page === "intra") html = kind === "selection" ? intraSelection() : intraCopy();
+    else if (page === "cross") html = kind === "selection" ? crossSelection() : crossCopy();
+    else if (page === "one") html = single();
+    else html = kind === "selection" ? overviewSelection() : overviewCopy();
     $("main").innerHTML = html;
   }
 
   document.querySelectorAll("#nav button").forEach(function (btn) {
+    btn.classList.toggle("on", btn.getAttribute("data-page") === page);
     btn.addEventListener("click", function () {
       document.querySelectorAll("#nav button").forEach(function (b) { b.classList.remove("on"); });
       btn.classList.add("on");
@@ -152,7 +337,7 @@
     .then(function (data) {
       if (!data.ok) throw new Error(data.error || "读取失败");
       if (data.ready === false) {
-        $("main").innerHTML = '<p class="note">还没有生成这一页。回到右侧点「生成文案页」或「生成选型页」。生成只读当前 md，不改三份文稿。</p>';
+        $("main").innerHTML = '<p class="note">还没有生成这一页。回到右侧点「生成文案研判」或「生成选型研判」；勾了评分或排期技能后也会自动生成。</p>';
         return;
       }
       board = data.board;
@@ -161,6 +346,6 @@
       render();
     })
     .catch(function (err) {
-      $("main").innerHTML = '<p class="note">' + esc(err.message) + '</p>';
+      $("main").innerHTML = '<p class="note">' + esc(err.message) + "</p>";
     });
 })();
