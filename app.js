@@ -1953,6 +1953,11 @@
   }
   $("btn-copy").addEventListener("click", function () { makeReport("copy"); });
   $("btn-sel").addEventListener("click", function () { makeReport("selection"); });
+  $("btn-pack").addEventListener("click", function () {
+    if (!state.project) { toast("先进入一个项目", true); return; }
+    location.href = "/geo/api/projects/" + encodeURIComponent(state.project) + "/export";
+    toast("正在打包：三个文件夹、AGENT.md、评分与排期");
+  });
 
   $("btn-media-refresh").addEventListener("click", function () { loadMedia(); });
   $("btn-media-image").addEventListener("click", function () { newMediaDraft("image"); });

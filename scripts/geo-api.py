@@ -2446,6 +2446,83 @@ def run_plan_pass(model: str, project: Path, effort: str, emit) -> dict | None:
     return record
 
 
+def export_readme(project: Path, board: dict, plans: list[dict]) -> str:
+    lines = [
+        f"# {project.name} · 交付包",
+        "",
+        f"生成时间：{time.strftime('%Y-%m-%d %H:%M')}",
+        "",
+        "## 文稿",
+        "",
+    ]
+    for slot in SLOTS:
+        files = [row for row in board.get("files") or [] if row["slot"] == slot and row["chars"]]
+        if not files:
+            continue
+        lines.append(f"### {slot}")
+        for row in files:
+            lines.append(f"- {row['model']}：{row['chars']} 字，{len(row['urls'])} 条链接")
+        lines.append("")
+    scores = board.get("scores") or []
+    lines += ["## GEO 评分", ""]
+    if scores:
+        lines.append("| 模型 | 文稿 | 总分 | 覆盖 | 最弱 |")
+        lines.append("|---|---|---:|---:|---|")
+        for rec in scores:
+            lines.append(
+                f"| {rec.get('model')} | {rec.get('slot')} | {rec.get('total')} | "
+                f"{round(float(rec.get('coverage') or 0) * 100)}% | {DIM_MAP.get(rec.get('weakest'), ('',))[0]} |"
+            )
+    else:
+        lines.append("还没有评分。")
+    lines += ["", "## 投放排期", ""]
+    if plans:
+        lines.append("| 模型 | 预算 | 已分配 | 家数 | 阶段 |")
+        lines.append("|---|---:|---:|---:|---|")
+        for rec in plans:
+            lines.append(
+                f"| {rec.get('model')} | {rec.get('budget')} | {rec.get('spent')} | "
+                f"{len(rec.get('rows') or [])} | {' → '.join(rec.get('phases') or [])} |"
+            )
+    else:
+        lines.append("还没有排期。")
+    lines += [
+        "",
+        "---",
+        "",
+        "竞品信号没有真实采集，排期里的竞品判断按模拟值看待；页面与 JSON 里的分数是判断分，不是实测引用率。",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def export_bundle(project: Path) -> bytes:
+    import io
+    import zipfile
+
+    board = build_board(project, "copy")
+    plans = plans_latest(project)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for slot in SLOTS:
+            folder = project / slot
+            if not folder.is_dir():
+                continue
+            for file in sorted(folder.glob("*.md")):
+                text = file.read_text(encoding="utf-8")
+                if text.strip():
+                    zf.writestr(f"{slot}/{file.name}", text)
+        agent = read_agent(project)
+        if agent.strip():
+            zf.writestr(AGENT_FILE, agent)
+        for name in (SCORE_FILE, PLAN_FILE, "copy.json", "selection.json"):
+            file = project / "viz" / name
+            if file.is_file():
+                zf.writestr(f"viz/{name}", file.read_text(encoding="utf-8"))
+        zf.writestr("README.md", export_readme(project, board, plans))
+    return buf.getvalue()
+
+
 def build_board(project: Path, kind: str) -> dict:
     ensure_layout(project)
     meta = read_meta(project)
@@ -3292,6 +3369,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_bytes(self, body: bytes, ctype: str, filename: str):
+        quoted = urllib.parse.quote(filename)
+        self.send_response(200)
+        self._cors({
+            "Content-Type": ctype,
+            "Content-Length": str(len(body)),
+            "Content-Disposition": "attachment; filename=\"geo-bundle.zip\"; filename*=UTF-8''" + quoted,
+            "Cache-Control": "no-store",
+        })
+        self.end_headers()
+        self.wfile.write(body)
+
     def _send_blob(self, path: Path):
         ctype = {
             ".png": "image/png",
@@ -3476,6 +3565,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
             except FileNotFoundError:
                 self._json(404, {"ok": False, "error": "没有这场对话"})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "export":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                blob = export_bundle(path)
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            self._send_bytes(blob, "application/zip", f"{path.name}-交付包-{time.strftime('%Y%m%d')}.zip")
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "board":
             try:
