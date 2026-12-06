@@ -30,6 +30,8 @@ SKILLS = {
     "brief": "立项",
     "insight": "洞察 / 汇总",
     "media": "媒体提示词",
+    "score": "GEO 评分",
+    "plan": "投放排期",
 }
 EFFORTS = ("low", "medium", "high", "xhigh")
 MAX_ROUNDS = 20
@@ -188,7 +190,75 @@ SKILL_TEXT = {
 ```
 size 取 1024x1024 / 768x1024 / 1024x576 / 576x1024；视频条目用 {"kind":"video","duration":5,"resolution":"768p","ratio":"16:9"} 代替 size，
 duration 取 5/8/10/15，resolution 取 480p/768p，ratio 取 16:9/9:16/1:1。""",
+    "score": """【技能·GEO 评分】只打分，不改稿。稿子已经写好，你判断的是「它会不会被 AI 引用」。
+十个维度，每个 0–10 分；总分由服务端按权重算，你不要自己报总分：
+- authority_signal 权威信号（10）：发在哪、谁署名、域名权威度
+- discoverability 可发现性（8）：结构化标记、标题层级、URL 规范
+- context_match 上下文匹配（10）：和用户提问的语言、领域是否对口
+- source_consistency 来源一致性（12）：跨稿术语、数字是否一致，RAG 最容易在这翻车
+- evidence_density 证据密度（22）：每千字有几个可核验的数字、日期、机构、引文
+- semantic_alignment 语义对齐（10）：有没有直接回答目标提问
+- attribution_readiness 可归因性（8）：关键判断有没有出处
+- structured_readability 结构化可读（10）：列表、表格、模块化段落
+- conclusion_first 结论前置（5）：开头是不是可引用的判断句
+- trust_compliance 合规（5）：广告法红线；出现「最」「第一」「100%」「国家级」这类绝对化表述，直接给 0–3
+只打有把握的维度，不确定的省略，覆盖不到 100% 就如实少给，不要为了凑分补齐。
+标出最该先补的那一项。notes 写 1–5 句给客户看的扣分理由，具体到句子，不写空话。
+最后必须调用 geo_score：slot 是这份稿所在文件夹，dims 是判断分，weakest 是最弱项，notes 是理由。
+调用前用一句话说明你评的是哪份、为什么先评它。不要重写正文。""",
+    "plan": """【技能·投放排期】给定预算和已写的稿子，排一次投放。不写正文，不承诺推荐率或排名。
+预算先看 AGENT.md 的口径；没写就按 5000 算，并在第一条 reason 里说明是默认值。
+媒体只能从本回合给出的种子库里选，名字必须一字不差，不要自己编媒体名或价格。
+默认三阶段：权威锚定（T0/T1 央媒、门户）→ 行业深度（行业垂直、综合门户）→ UGC 种草（自媒体、素人）。
+日期按阶段递进，同一阶段内分散开，别挤在同一天。T0–T4 的预算参考占比约 15/20/30/25/10。
+竞品信号没有真实采集，不要编数字；在 reason 里写明「竞品信号为模拟」。
+选 4–10 家，总价不超过预算。最后必须调用 geo_plan：budget、rows（media / price / day / phase / reason，有把握再给 scores 六维）、phases。
+调用前用一句话说明你怎么分配这笔钱。""",
 }
+
+# ---- GEO 评分维度：口径照搬交付包 SubModule_08/_10_配置管理/config.py ----
+GEO_DIMS = (
+    ("authority_signal", "权威信号", 10, "采信"),
+    ("discoverability", "可发现性", 8, "采信"),
+    ("context_match", "上下文匹配", 10, "采信"),
+    ("source_consistency", "来源一致性", 12, "采信"),
+    ("evidence_density", "证据密度", 22, "吸收"),
+    ("semantic_alignment", "语义对齐", 10, "吸收"),
+    ("attribution_readiness", "可归因性", 8, "吸收"),
+    ("structured_readability", "结构化可读", 10, "吸收"),
+    ("conclusion_first", "结论前置", 5, "吸收"),
+    ("trust_compliance", "合规", 5, "吸收"),
+)
+DIM_KEYS = tuple(row[0] for row in GEO_DIMS)
+DIM_MAP = {key: (label, weight, group) for key, label, weight, group in GEO_DIMS}
+DIM_HINTS = {
+    "authority_signal": "发在哪、谁署名、域名权威度",
+    "discoverability": "结构化标记、标题层级、URL 规范",
+    "context_match": "和用户提问的语言、领域是否对口",
+    "source_consistency": "跨稿术语与数字是否一致",
+    "evidence_density": "每千字有几个可核验的数字、日期、机构、引文",
+    "semantic_alignment": "有没有直接回答目标提问",
+    "attribution_readiness": "关键判断有没有出处",
+    "structured_readability": "列表、表格、模块化段落",
+    "conclusion_first": "开头是不是可引用的判断句",
+    "trust_compliance": "广告法红线与绝对化表述",
+}
+GEO_TARGET = 80
+SCORE_FILE = "scores.json"
+PLAN_FILE = "plans.json"
+PLAN_DIMS = ("geo_score", "scenario_match", "competitor_signal", "platform_weight", "entity_coverage", "budget_fit")
+PLAN_DIM_LABELS = {
+    "geo_score": "GEO 价值",
+    "scenario_match": "场景匹配",
+    "competitor_signal": "竞品信号",
+    "platform_weight": "平台权重",
+    "entity_coverage": "实体覆盖",
+    "budget_fit": "预算拟合",
+}
+DEFAULT_PHASES = ("权威锚定", "行业深度", "UGC 种草")
+VIZ_LOCK = threading.Lock()
+SEED_FILE = Path(os.environ.get("GEO_SEED_FILE") or (PROJECTS.parent / "media" / "seed.json"))
+_SEED_CACHE: dict = {"mtime": 0.0, "items": []}
 
 
 def setup_log() -> None:
@@ -638,6 +708,78 @@ COMMIT_TOOL = {
                 },
             },
             "required": ["files", "adjustments", "reply"],
+        },
+    },
+}
+
+
+SCORE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "geo_score",
+        "description": "给本项目的一份稿子打 GEO 分。只打有把握的维度，不确定的省略；总分由服务端按权重算，不要自己报总分。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "slot": {"type": "string", "enum": list(SLOTS), "description": "要评分的文稿文件夹"},
+                "dims": {
+                    "type": "object",
+                    "description": "维度 → 0-10 的判断分，键只能用列表里的",
+                    "properties": {key: {"type": "number", "minimum": 0, "maximum": 10} for key in DIM_KEYS},
+                    "additionalProperties": False,
+                },
+                "weakest": {"type": "string", "enum": list(DIM_KEYS), "description": "最该先修补的维度"},
+                "notes": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "给客户看的扣分理由，1-5 句，具体到句子",
+                },
+            },
+            "required": ["slot", "dims"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+PLAN_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "geo_plan",
+        "description": "排一次投放：给定预算和入选媒体，产出分阶段排期。媒体名必须来自本回合给出的种子库。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "budget": {"type": "number", "description": "总预算，元"},
+                "phases": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "阶段名，默认 权威锚定 / 行业深度 / UGC 种草",
+                },
+                "rows": {
+                    "type": "array",
+                    "description": "入选媒体，4-10 家，总价不超过预算",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "media": {"type": "string", "description": "种子库里的媒体名，一字不差"},
+                            "price": {"type": "number", "description": "这一篇的发布价，元；省略则取种子库中位价"},
+                            "day": {"type": "string", "description": "计划发布日期，YYYY-MM-DD"},
+                            "phase": {"type": "string", "description": "属于哪个阶段"},
+                            "reason": {"type": "string", "description": "为什么选它，含竞品信号为模拟的说明"},
+                            "scores": {
+                                "type": "object",
+                                "description": "六维判断分 0-10，有把握再给",
+                                "properties": {key: {"type": "number", "minimum": 0, "maximum": 10} for key in PLAN_DIMS},
+                                "additionalProperties": False,
+                            },
+                        },
+                        "required": ["media"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["budget", "rows"],
+            "additionalProperties": False,
         },
     },
 }
@@ -1948,6 +2090,346 @@ def urls_of(text: str) -> list[str]:
     return list(dict.fromkeys(re.findall(r"https?://[^\s)>\]]+", text)))[:40]
 
 
+def media_seed() -> list[dict]:
+    """共享只读媒体种子库，抽一次放 data/media/seed.json，页面和排期都读它。"""
+    try:
+        mtime = SEED_FILE.stat().st_mtime
+    except OSError:
+        return _SEED_CACHE["items"]
+    with VIZ_LOCK:
+        if _SEED_CACHE["mtime"] == mtime and _SEED_CACHE["items"]:
+            return _SEED_CACHE["items"]
+    try:
+        data = json.loads(SEED_FILE.read_text(encoding="utf-8"))
+        items = data.get("items") if isinstance(data, dict) else data
+        items = [row for row in (items or []) if isinstance(row, dict) and row.get("name")]
+    except (OSError, json.JSONDecodeError):
+        items = []
+    with VIZ_LOCK:
+        _SEED_CACHE["mtime"] = mtime
+        _SEED_CACHE["items"] = items
+    return items
+
+
+def seed_row(name: str) -> dict | None:
+    name = (name or "").strip()
+    if not name:
+        return None
+    for row in media_seed():
+        if row.get("name") == name:
+            return row
+    return None
+
+
+def sha1_text(text: str) -> str:
+    import hashlib
+
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+
+
+def viz_load(project: Path, name: str) -> dict:
+    file = project / "viz" / name
+    if not file.is_file():
+        return {"items": []}
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"items": []}
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        return {"items": []}
+    return data
+
+
+def viz_append(project: Path, name: str, record: dict) -> None:
+    root = project / "viz"
+    root.mkdir(parents=True, exist_ok=True)
+    with VIZ_LOCK:
+        data = viz_load(project, name)
+        items = [row for row in data.get("items") or [] if isinstance(row, dict)]
+        items.append(record)
+        data["items"] = items[-300:]
+        tmp = root / (name + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(root / name)
+
+
+def score_points(dims) -> tuple[float, dict, dict, float]:
+    """0-10 的判断分换成百分制：分 × 权重 / 10。只算给了的维度，覆盖度如实返回。"""
+    clean: dict[str, float] = {}
+    for key, val in (dims or {}).items():
+        if key not in DIM_MAP:
+            continue
+        try:
+            num = float(val)
+        except (TypeError, ValueError):
+            continue
+        clean[key] = round(max(0.0, min(10.0, num)), 1)
+    points = {key: round(val / 10 * DIM_MAP[key][1], 1) for key, val in clean.items()}
+    total = round(sum(points.values()), 1)
+    coverage = round(sum(DIM_MAP[key][1] for key in clean) / 100, 2)
+    return total, clean, points, coverage
+
+
+def scores_latest(project: Path, files: list[dict]) -> list[dict]:
+    hashes = {(row["model"], row["slot"]): sha1_text(row["body"]) for row in files}
+    latest: dict[tuple[str, str], dict] = {}
+    for rec in viz_load(project, SCORE_FILE).get("items") or []:
+        if not isinstance(rec, dict) or not rec.get("model") or not rec.get("slot"):
+            continue
+        latest[(str(rec["model"]), str(rec["slot"]))] = rec
+    out = []
+    for key, rec in latest.items():
+        row = dict(rec)
+        row["stale"] = bool(hashes.get(key) and hashes[key] != rec.get("hash"))
+        out.append(row)
+    out.sort(key=lambda row: (row.get("model") or "", row.get("slot") or ""))
+    return out
+
+
+def plans_latest(project: Path) -> list[dict]:
+    latest: dict[str, dict] = {}
+    for rec in viz_load(project, PLAN_FILE).get("items") or []:
+        if not isinstance(rec, dict) or not rec.get("model"):
+            continue
+        latest[str(rec["model"])] = rec
+    return [latest[key] for key in sorted(latest)]
+
+
+def score_apply(project: Path, model: str, args: dict) -> tuple[dict | None, str]:
+    slot = str(args.get("slot") or "").strip()
+    if slot not in SLOTS:
+        return None, "slot 只能是 " + "、".join(SLOTS)
+    file = project / slot / model_filename(model)
+    if not file.is_file():
+        return None, f"还没有 {slot}/{model_filename(model)}，先写稿再评分"
+    text = file.read_text(encoding="utf-8")
+    if not text.strip():
+        return None, f"{slot} 那份还是空的，没有可评的内容"
+    total, dims, points, coverage = score_points(args.get("dims"))
+    if not dims:
+        return None, "dims 里没有可识别的维度，按给定列表重来"
+    weakest = str(args.get("weakest") or "")
+    if weakest not in dims:
+        weakest = min(dims, key=lambda key: dims[key])
+    notes = [str(note).strip()[:240] for note in (args.get("notes") or []) if str(note).strip()][:5]
+    record = {
+        "id": "s-%d" % int(time.time() * 1000),
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "model": model,
+        "slot": slot,
+        "file": f"{slot}/{model_filename(model)}",
+        "hash": sha1_text(text),
+        "total": total,
+        "coverage": coverage,
+        "dims": dims,
+        "points": points,
+        "weakest": weakest,
+        "notes": notes,
+        "target": GEO_TARGET,
+    }
+    viz_append(project, SCORE_FILE, record)
+    weak_label = DIM_MAP[weakest][0]
+    msg = f"已写入 {slot}：总分 {total:.1f}，覆盖 {coverage * 100:.0f}%，最弱 {weak_label} {dims[weakest]:.1f}（目标 {GEO_TARGET}）"
+    return record, msg
+
+
+def plan_apply(project: Path, model: str, args: dict) -> tuple[dict | None, str]:
+    try:
+        budget = float(args.get("budget") or 0)
+    except (TypeError, ValueError):
+        budget = 0.0
+    if not 0 < budget <= 10_000_000:
+        return None, "budget 无效，给一个正数（元）"
+    rows: list[dict] = []
+    unknown: list[str] = []
+    for raw in (args.get("rows") or [])[:20]:
+        if not isinstance(raw, dict):
+            continue
+        name = str(raw.get("media") or "").strip()
+        row = seed_row(name)
+        if row is None:
+            unknown.append(name or "(空)")
+            continue
+        try:
+            price = float(raw.get("price"))
+        except (TypeError, ValueError):
+            price = (float(row.get("price_min") or 0) + float(row.get("price_max") or 0)) / 2
+        price = round(max(0.0, min(price, 200000.0)), 1)
+        scores = {}
+        for key, val in (raw.get("scores") or {}).items():
+            if key not in PLAN_DIMS:
+                continue
+            try:
+                scores[key] = round(max(0.0, min(10.0, float(val))), 1)
+            except (TypeError, ValueError):
+                continue
+        rows.append({
+            "media": name,
+            "category": row.get("category") or "",
+            "tier": row.get("tier") or "",
+            "price": price,
+            "day": str(raw.get("day") or "")[:10],
+            "phase": str(raw.get("phase") or "")[:20],
+            "reason": str(raw.get("reason") or "")[:300],
+            "scores": scores,
+        })
+    if not rows:
+        return None, "rows 里没有种子库里的媒体名：" + "、".join(unknown[:5])
+    rows.sort(key=lambda item: (item["day"] or "9999-99-99", item["phase"]))
+    spent = round(sum(item["price"] for item in rows), 1)
+    tiers: dict[str, float] = {}
+    for item in rows:
+        tiers[item["tier"]] = round(tiers.get(item["tier"], 0.0) + item["price"], 1)
+    shares = {key: round(val / budget, 3) for key, val in tiers.items()}
+    phases = [str(name).strip()[:20] for name in (args.get("phases") or []) if str(name).strip()][:6] or list(DEFAULT_PHASES)
+    record = {
+        "id": "p-%d" % int(time.time() * 1000),
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "model": model,
+        "budget": round(budget, 1),
+        "spent": spent,
+        "left": round(budget - spent, 1),
+        "over": spent > budget,
+        "tiers": tiers,
+        "shares": shares,
+        "phases": phases,
+        "rows": rows,
+        "unknown": unknown[:5],
+    }
+    viz_append(project, PLAN_FILE, record)
+    msg = f"已排 {len(rows)} 家：预算 {budget:.0f}，已分配 {spent:.0f}，剩 {budget - spent:.0f}"
+    if spent > budget:
+        msg += "（超预算）"
+    if unknown:
+        msg += "；不认识的媒体已忽略：" + "、".join(unknown[:3])
+    return record, msg
+
+
+def tool_round(payload: dict) -> tuple[list[dict], str]:
+    """跑一轮只要工具调用的对话。接口不认 tool_choice=required 时回退 auto。"""
+    body = dict(payload)
+    last = ""
+    for attempt in (0, 1):
+        try:
+            calls: list[dict] = []
+            for kind, data in stream_chat(body):
+                if kind == "done":
+                    calls = data.get("tools") or []
+            return calls, ""
+        except Exception as err:  # 网络或接口报错都只影响这一次评分
+            last = str(err)[:300]
+            if attempt or body.get("tool_choice") != "required":
+                return [], last
+            body["tool_choice"] = "auto"
+    return [], last
+
+
+def score_prompt(slot: str, text: str, agent: str) -> str:
+    rows = "\n".join(
+        f"- {key} {label}（权重 {weight}，{DIM_HINTS.get(key, '')}）" for key, label, weight, _ in GEO_DIMS
+    )
+    return (
+        "下面是这个项目的一份稿子。按十维给判断分，只给有把握的维度。\n\n"
+        f"{rows}\n\n"
+        "合规是红线：出现「最」「第一」「100%」「国家级」这类绝对化表述，trust_compliance 给 0-3。\n"
+        f"这份稿在「{slot}」文件夹，评分时 slot 就填它。最后必须调用 geo_score。\n\n"
+        f"项目说明：\n{agent[:2000]}\n\n稿子全文：\n{text[:12000]}"
+    )
+
+
+def run_score_pass(model: str, project: Path, slots: dict[str, str], effort: str, emit) -> dict | None:
+    if not llm_available() or not slots:
+        return None
+    slot, text = max(slots.items(), key=lambda kv: len(kv[1]))
+    if not text.strip():
+        return None
+    payload = {
+        "model": model,
+        "temperature": 0.2,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": "你是 GEO 评分员。只打分，不改稿；分数要进客户报告，宁可少给也不要编。"},
+            {"role": "user", "content": score_prompt(slot, text, read_agent(project))},
+        ],
+        "tools": [SCORE_TOOL],
+        "tool_choice": "required",
+        "reasoning_effort": effort,
+    }
+    calls, err = tool_round(payload)
+    call = next((item for item in calls if item.get("name") == "geo_score"), None)
+    if not call:
+        emit("score", {"model": model, "ok": False, "text": err or "模型没有调用评分工具"})
+        return None
+    record, msg = score_apply(project, model, parse_args(call.get("arguments") or ""))
+    emit("score", {
+        "model": model,
+        "ok": bool(record),
+        "slot": slot,
+        "total": (record or {}).get("total"),
+        "coverage": (record or {}).get("coverage"),
+        "weakest": (record or {}).get("weakest"),
+        "text": msg,
+    })
+    return record
+
+
+def plan_prompt(project: Path, agent: str) -> str:
+    seed = media_seed()
+    rows = "\n".join(
+        f"- {row.get('name')} | {row.get('tier') or ''} | {row.get('category') or ''} | "
+        f"{row.get('price_min') or 0}-{row.get('price_max') or 0}"
+        for row in seed[:120]
+    )
+    parts: list[str] = []
+    for slot in ("洞察汇总", "立项方案"):
+        folder = project / slot
+        if not folder.is_dir():
+            continue
+        for file in sorted(folder.glob("*.md"))[:2]:
+            text = file.read_text(encoding="utf-8").strip()
+            if text:
+                parts.append(f"【{slot}/{file.name}】\n{text[:2500]}")
+    return (
+        "项目说明：\n" + agent[:2000] + "\n\n"
+        "已写的稿子：\n" + ("\n\n".join(parts) or "（还没有成稿）") + "\n\n"
+        "媒体种子库（名字 | 档位 | 类型 | 参考价）：\n" + (rows or "（种子库为空，先不排期）") + "\n\n"
+        "按技能里的口径选 4-10 家、给预算和日期，最后必须调用 geo_plan。"
+    )
+
+
+def run_plan_pass(model: str, project: Path, effort: str, emit) -> dict | None:
+    if not llm_available() or not media_seed():
+        emit("plan", {"model": model, "ok": False, "text": "媒体种子库还没生成"})
+        return None
+    payload = {
+        "model": model,
+        "temperature": 0.2,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": "你是 GEO 投放排期员。只用给定的媒体种子库，不编媒体、不编价格、不承诺排名。"},
+            {"role": "user", "content": plan_prompt(project, read_agent(project))},
+        ],
+        "tools": [PLAN_TOOL],
+        "tool_choice": "required",
+        "reasoning_effort": effort,
+    }
+    calls, err = tool_round(payload)
+    call = next((item for item in calls if item.get("name") == "geo_plan"), None)
+    if not call:
+        emit("plan", {"model": model, "ok": False, "text": err or "模型没有调用排期工具"})
+        return None
+    record, msg = plan_apply(project, model, parse_args(call.get("arguments") or ""))
+    emit("plan", {
+        "model": model,
+        "ok": bool(record),
+        "budget": (record or {}).get("budget"),
+        "spent": (record or {}).get("spent"),
+        "count": len((record or {}).get("rows") or []),
+        "text": msg,
+    })
+    return record
+
+
 def build_board(project: Path, kind: str) -> dict:
     ensure_layout(project)
     meta = read_meta(project)
@@ -1980,6 +2462,12 @@ def build_board(project: Path, kind: str) -> dict:
             if rec["model"] not in owners:
                 owners.append(rec["model"])
     shared = [{"url": u, "models": ms} for u, ms in url_owner.items() if len(ms) > 1]
+    seed = media_seed()
+    tiers: dict[str, int] = {}
+    for row in seed:
+        tier = str(row.get("tier") or "")
+        if tier:
+            tiers[tier] = tiers.get(tier, 0) + 1
     return {
         "kind": kind,
         "project": project.name,
@@ -1990,6 +2478,15 @@ def build_board(project: Path, kind: str) -> dict:
         "shared_urls": shared[:30],
         "agent": read_agent(project),
         "sources": list_sources(project),
+        "scores": scores_latest(project, files),
+        "plans": plans_latest(project),
+        "target": GEO_TARGET,
+        "dim_meta": [
+            {"key": key, "label": label, "weight": weight, "group": group, "hint": DIM_HINTS.get(key, "")}
+            for key, label, weight, group in GEO_DIMS
+        ],
+        "plan_dims": [{"key": key, "label": PLAN_DIM_LABELS.get(key, key)} for key in PLAN_DIMS],
+        "seed": {"count": len(seed), "tiers": tiers},
     }
 
 
@@ -2498,6 +2995,39 @@ def run_round(project: Path, message: str, models: list[str], skills: list[str],
         apply_pending(project, results)
         saved = append_chat(project, chat_id, message, results)
         save_thread(project, message, skills, effort, results)
+        if "score" in skills:
+            scored = False
+            for item in results:
+                slots_text = {
+                    slot: str(text)
+                    for slot, text in (item.get("pending") or {}).items()
+                    if str(text).strip()
+                }
+                if not slots_text:
+                    continue
+                emit("status", {"model": item["model"], "text": "评分"})
+                try:
+                    scored = bool(run_score_pass(item["model"], project, slots_text, effort, emit)) or scored
+                except Exception as err:
+                    emit("score", {"model": item["model"], "ok": False, "text": str(err)[:200]})
+            if scored:
+                try:
+                    publish_report(project, "copy")
+                except OSError:
+                    pass
+        if "plan" in skills:
+            planned = False
+            for item in results:
+                emit("status", {"model": item["model"], "text": "排期"})
+                try:
+                    planned = bool(run_plan_pass(item["model"], project, effort, emit)) or planned
+                except Exception as err:
+                    emit("plan", {"model": item["model"], "ok": False, "text": str(err)[:200]})
+            if planned:
+                try:
+                    publish_report(project, "selection")
+                except OSError:
+                    pass
         emit("done", {"models": [r["model"] for r in results], "chat": saved["id"], "title": saved["title"]})
     finally:
         handle.close()
@@ -2604,6 +3134,31 @@ def self_test() -> None:
     board = publish_report(path, "copy")
     assert board["focus"] == "洞察汇总"
     assert (path / "viz" / "copy.json").is_file()
+    # 评分：加权、截断、覆盖度、落盘、版本哈希
+    total, clean, points, coverage = score_points({"evidence_density": 10, "trust_compliance": 5, "nope": 9})
+    assert total == 24.5 and coverage == 0.27 and "nope" not in clean, (total, coverage, clean)
+    assert score_points({"evidence_density": 99})[0] == 22.0
+    assert score_points({})[0] == 0.0
+    (path / "信息收集" / model_filename("model-a")).write_text("正文", encoding="utf-8")
+    rec, msg = score_apply(path, "model-a", {"slot": "信息收集", "dims": {"evidence_density": 8}, "notes": ["缺日期"]})
+    assert rec and rec["total"] == 17.6 and rec["coverage"] == 0.22, (rec, msg)
+    assert (path / "viz" / SCORE_FILE).is_file()
+    board = build_board(path, "copy")
+    assert board["scores"] and board["scores"][0]["hash"] == rec["hash"], board["scores"]
+    assert board["dim_meta"] and board["target"] == GEO_TARGET
+    # 排期：种子库校验、价格中位、预算合计、不认识的媒体
+    saved_seed = (_SEED_CACHE["mtime"], list(_SEED_CACHE["items"]))
+    _SEED_CACHE["mtime"] = -1.0
+    _SEED_CACHE["items"] = [{"name": "人民网", "category": "央媒", "tier": "T0", "price_min": 500, "price_max": 2000}]
+    plan, plan_msg = plan_apply(path, "model-a", {"budget": 5000, "rows": [
+        {"media": "人民网", "day": "2026-12-10", "phase": "权威锚定", "reason": "竞品信号为模拟"},
+        {"media": "不存在的媒体", "price": 100},
+    ]})
+    assert plan and plan["spent"] == 1250.0 and len(plan["rows"]) == 1 and plan["unknown"], (plan, plan_msg)
+    assert plan["left"] == 3750.0 and plan["over"] is False
+    assert plan_apply(path, "model-a", {"budget": 0, "rows": [{"media": "人民网"}]})[0] is None
+    _SEED_CACHE["mtime"], _SEED_CACHE["items"] = saved_seed
+    assert build_board(path, "selection")["plans"], "排期没有并进研判数据"
     assert "不能读" in fetch_url("http://127.0.0.1/")
     # 检索：解析、编号、预算、引用校验，全部离线
     markup = (
