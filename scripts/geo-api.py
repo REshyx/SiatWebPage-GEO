@@ -3431,10 +3431,18 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def _chunk(self, payload: bytes):
+        if getattr(self, "_gone", False):
+            return
         lock = getattr(self, "_write_lock", None)
+
         def write():
-            self.wfile.write(f"{len(payload):X}\r\n".encode("ascii") + payload + b"\r\n")
-            self.wfile.flush()
+            try:
+                self.wfile.write(f"{len(payload):X}\r\n".encode("ascii") + payload + b"\r\n")
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                # 浏览器关掉页面也把这一轮跑完：评分和排期已经落盘，丢了太可惜
+                self._gone = True
+
         if lock:
             with lock:
                 write()
@@ -3460,6 +3468,8 @@ class Handler(BaseHTTPRequestHandler):
         self._chunk(b": stream-open\n\n")
 
     def _sse(self, event, data):
+        if getattr(self, "_gone", False):
+            return
         blob = f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode("utf-8")
         self._chunk(blob)
 
