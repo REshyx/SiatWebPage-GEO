@@ -231,6 +231,8 @@ DIM_HINTS = {
 GEO_TARGET = 80
 SCORE_FILE = "scores.json"
 PLAN_FILE = "plans.json"
+REPAIR_FILE = "repairs.json"
+VERSIONS_DIR = "versions"
 PLAN_DIMS = ("geo_score", "scenario_match", "competitor_signal", "platform_weight", "entity_coverage", "budget_fit")
 PLAN_DIM_LABELS = {
     "geo_score": "GEO 价值",
@@ -764,6 +766,24 @@ PLAN_TOOL = {
                 },
             },
             "required": ["budget", "rows"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+REPAIR_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "geo_repair",
+        "description": "提交修补后的全文（不是 diff）。只针对评分指出的短板改，保留已有事实与出处，不新增编造的数字。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "slot": {"type": "string", "enum": list(SLOTS), "description": "修补的是哪份稿"},
+                "text": {"type": "string", "description": "修补后的完整正文"},
+                "summary": {"type": "string", "description": "一句话说明改了什么"},
+            },
+            "required": ["slot", "text"],
             "additionalProperties": False,
         },
     },
@@ -2125,17 +2145,36 @@ def viz_load(project: Path, name: str) -> dict:
     return data
 
 
-def viz_append(project: Path, name: str, record: dict) -> None:
+def _viz_write(project: Path, name: str, items: list[dict]) -> None:
     root = project / "viz"
     root.mkdir(parents=True, exist_ok=True)
+    tmp = root / (name + ".tmp")
+    tmp.write_text(
+        json.dumps({"items": items[-300:]}, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+    tmp.replace(root / name)
+
+
+def viz_append(project: Path, name: str, record: dict) -> None:
     with VIZ_LOCK:
         data = viz_load(project, name)
         items = [row for row in data.get("items") or [] if isinstance(row, dict)]
         items.append(record)
-        data["items"] = items[-300:]
-        tmp = root / (name + ".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(root / name)
+        _viz_write(project, name, items)
+
+
+def viz_patch(project: Path, name: str, rec_id: str, **fields) -> dict | None:
+    with VIZ_LOCK:
+        data = viz_load(project, name)
+        items = [row for row in data.get("items") or [] if isinstance(row, dict)]
+        hit = None
+        for row in items:
+            if row.get("id") == rec_id:
+                row.update(fields)
+                hit = dict(row)
+        if hit:
+            _viz_write(project, name, items)
+        return hit
 
 
 def score_points(dims) -> tuple[float, dict, dict, float]:
@@ -2180,7 +2219,7 @@ def plans_latest(project: Path) -> list[dict]:
     return [latest[key] for key in sorted(latest)]
 
 
-def score_apply(project: Path, model: str, args: dict) -> tuple[dict | None, str]:
+def score_apply(project: Path, model: str, args: dict, repair_id: str = "") -> tuple[dict | None, str]:
     slot = str(args.get("slot") or "").strip()
     if slot not in SLOTS:
         return None, "slot 只能是 " + "、".join(SLOTS)
@@ -2212,6 +2251,8 @@ def score_apply(project: Path, model: str, args: dict) -> tuple[dict | None, str
         "notes": notes,
         "target": GEO_TARGET,
     }
+    if repair_id:
+        record["repair"] = repair_id
     viz_append(project, SCORE_FILE, record)
     weak_label = DIM_MAP[weakest][0]
     msg = f"已写入 {slot}：总分 {total:.1f}，覆盖 {coverage * 100:.0f}%，最弱 {weak_label} {dims[weakest]:.1f}（目标 {GEO_TARGET}）"
@@ -2346,7 +2387,7 @@ def score_prompt(slot: str, text: str, agent: str) -> str:
     )
 
 
-def run_score_pass(model: str, project: Path, slots: dict[str, str], effort: str, emit) -> dict | None:
+def run_score_pass(model: str, project: Path, slots: dict[str, str], effort: str, emit, repair_id: str = "") -> dict | None:
     if not llm_available() or not slots:
         return None
     slot, text = max(slots.items(), key=lambda kv: len(kv[1]))
@@ -2369,7 +2410,7 @@ def run_score_pass(model: str, project: Path, slots: dict[str, str], effort: str
     if not call:
         emit("score", {"model": model, "ok": False, "text": err or "模型没有调用评分工具"})
         return None
-    record, msg = score_apply(project, model, parse_args(call.get("arguments") or ""))
+    record, msg = score_apply(project, model, parse_args(call.get("arguments") or ""), repair_id=repair_id)
     emit("score", {
         "model": model,
         "ok": bool(record),
@@ -2446,6 +2487,224 @@ def run_plan_pass(model: str, project: Path, effort: str, emit) -> dict | None:
     return record
 
 
+def repairs_tail(project: Path, limit: int = 20) -> list[dict]:
+    items = [row for row in viz_load(project, REPAIR_FILE).get("items") or [] if isinstance(row, dict)]
+    return items[-limit:]
+
+
+def repairs_latest(project: Path) -> list[dict]:
+    latest: dict[tuple[str, str], dict] = {}
+    for rec in repairs_tail(project, 200):
+        if rec.get("model") and rec.get("slot"):
+            latest[(str(rec["model"]), str(rec["slot"]))] = rec
+    return [latest[key] for key in sorted(latest)]
+
+
+def latest_score(project: Path, model: str, slot: str) -> dict | None:
+    hit = None
+    for rec in viz_load(project, SCORE_FILE).get("items") or []:
+        if isinstance(rec, dict) and rec.get("model") == model and rec.get("slot") == slot:
+            hit = rec
+    return hit
+
+
+def repair_prompt(draft: str, score: dict) -> str:
+    dims = score.get("dims") or {}
+    lines = [
+        f"- {label}（权重 {weight}）：{float(dims[key]):.1f}/10"
+        for key, label, weight, _ in GEO_DIMS
+        if key in dims
+    ]
+    notes = "\n".join("- " + str(note) for note in (score.get("notes") or [])) or "（这次没有给理由）"
+    weak_label = DIM_MAP.get(str(score.get("weakest")), ("最弱项",))[0]
+    return (
+        f"这是「{score.get('slot')}」现在这一版，刚打完分：总分 {score.get('total')}/100，"
+        f"覆盖 {round(float(score.get('coverage') or 0) * 100)}%，最弱是「{weak_label}」。\n\n"
+        "各维分数：\n" + "\n".join(lines) + "\n\n扣分理由：\n" + notes + "\n\n"
+        "请只针对这些短板改一版，然后调用 geo_repair 提交全文。硬性要求：\n"
+        "1) 不删已有事实和出处，不新增编造的数字、日期、机构或案例；\n"
+        "2) 撑不住的判断标成「待核」，或直接删掉，不要留着当结论；\n"
+        "3) 结论前置，术语和数字全稿一致，别改品牌和品类的基本事实；\n"
+        f"4) 篇幅在原文的七成到一倍半之间（原文 {len(draft)} 字），保持原来的结构。\n\n"
+        f"原文：\n{draft[:12000]}"
+    )
+
+
+def repair_write(project: Path, model: str, slot: str, text: str, summary: str, score: dict) -> tuple[str, str]:
+    """把修补稿写回原文件，旧版留一份备份。返回 (备份相对路径, 错误)。"""
+    file = project / slot / model_filename(model)
+    old = file.read_text(encoding="utf-8") if file.is_file() else ""
+    new = str(text or "").strip()
+    if not new:
+        return "", "修补稿是空的，先不落盘"
+    if old and len(new) < len(old) * 0.5:
+        return "", f"修补稿比原文短太多（{len(new)} 字 vs {len(old)} 字），先不落盘"
+    if old and len(new) > len(old) * 2:
+        return "", f"修补稿比原文长了一倍多（{len(new)} 字 vs {len(old)} 字），先不落盘"
+    if len(new) > MAX_COMMIT:
+        return "", "修补稿过长"
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    slug = model_filename(model).rsplit(".", 1)[0]
+    versions = project / "viz" / VERSIONS_DIR
+    versions.mkdir(parents=True, exist_ok=True)
+    backup = versions / f"{stamp}-{slug}-{slot}.md"
+    kept = bool(old.strip())
+    if kept:
+        backup.write_text(old, encoding="utf-8")
+    weak_label = DIM_MAP.get(str(score.get("weakest")), ("最弱项",))[0]
+    note = summary or f"针对{weak_label}修补"
+    file.write_text(new.rstrip() + f"\n\n---\n本轮修补：{note}\n", encoding="utf-8")
+    return (str(backup.relative_to(project)) if kept else ""), ""
+
+
+def restore_version(project: Path, model: str, slot: str, backup: str) -> str:
+    src = project / backup if backup else None
+    if not src or not src.is_file():
+        return ""
+    text = src.read_text(encoding="utf-8")
+    (project / slot / model_filename(model)).write_text(text, encoding="utf-8")
+    return text
+
+
+def rollback_repair(project: Path, model: str, slot: str, backup: str, score: dict, rid: str,
+                    after_total, reason: str) -> None:
+    """修补没让分数变好（或重评失败）就退回原稿，并把原分数重新记为当前版本。"""
+    restored = restore_version(project, model, slot, backup)
+    if restored:
+        rec = dict(score)
+        rec["id"] = "s-%d" % int(time.time() * 1000)
+        rec["at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        rec["hash"] = sha1_text(restored)
+        rec["repair"] = rid
+        rec["rolled_back"] = True
+        viz_append(project, SCORE_FILE, rec)
+    viz_patch(
+        project, REPAIR_FILE, rid,
+        status="rolled_back", after_total=after_total, kept=False, error=reason,
+    )
+    try:
+        publish_report(project, "copy")
+    except OSError:
+        pass
+
+
+def run_repair_job(project: Path, rid: str, model: str, slot: str, effort: str) -> None:
+    handle = lock_project(project)
+    try:
+        score = latest_score(project, model, slot)
+        if not score:
+            viz_patch(project, REPAIR_FILE, rid, status="failed", error="这份还没有评分，先打分再修补")
+            return
+        file = project / slot / model_filename(model)
+        if not file.is_file() or not file.read_text(encoding="utf-8").strip():
+            viz_patch(project, REPAIR_FILE, rid, status="failed", error="这份是空的，没有可修补的正文")
+            return
+        draft = file.read_text(encoding="utf-8")
+        payload = {
+            "model": model,
+            "temperature": 0.2,
+            "stream": False,
+            "messages": [
+                {"role": "system", "content": "你是 GEO 改稿员。只按评分短板修，不重写无关段落，不编造事实。"},
+                {"role": "user", "content": repair_prompt(draft, score)},
+            ],
+            "tools": [REPAIR_TOOL],
+            "tool_choice": "required",
+            "reasoning_effort": effort,
+        }
+        calls, err = tool_round(payload)
+        call = next((item for item in calls if item.get("name") == "geo_repair"), None)
+        if not call:
+            viz_patch(project, REPAIR_FILE, rid, status="failed", error=err or "模型没有提交修补稿")
+            return
+        args = parse_args(call.get("arguments") or "")
+        summary = str(args.get("summary") or "")[:200]
+        backup, bad = repair_write(project, model, slot, args.get("text"), summary, score)
+        if bad:
+            viz_patch(project, REPAIR_FILE, rid, status="failed", error=bad)
+            return
+        new_text = file.read_text(encoding="utf-8")
+        new_hash = sha1_text(new_text)
+        viz_patch(
+            project, REPAIR_FILE, rid,
+            status="scored", backup=backup, summary=summary, after_hash=new_hash,
+        )
+        run_score_pass(model, project, {slot: new_text}, effort, lambda event, data: None, repair_id=rid)
+        after = latest_score(project, model, slot) or {}
+        before_total = score.get("total")
+        after_total = after.get("total")
+        if after.get("hash") != new_hash:
+            rollback_repair(project, model, slot, backup, score, rid, after_total, "重新评分没成功，已退回原稿")
+            return
+        if before_total is not None and after_total is not None and float(after_total) < float(before_total):
+            rollback_repair(
+                project, model, slot, backup, score, rid, after_total,
+                f"修补后 {float(after_total):.1f} 低于原来的 {float(before_total):.1f}，已退回原稿",
+            )
+            return
+        viz_patch(
+            project, REPAIR_FILE, rid,
+            status="done", after_total=after_total, after_score_id=after.get("id"), kept=True,
+        )
+        try:
+            publish_report(project, "copy")
+        except OSError:
+            pass
+    except Exception as err:  # 修补失败只影响这一条记录
+        viz_patch(project, REPAIR_FILE, rid, status="failed", error=str(err)[:300])
+    finally:
+        handle.close()
+
+
+def repair_start(project: Path, model: str, slot: str, effort: str) -> dict:
+    if slot not in SLOTS:
+        raise ValueError("slot 无效")
+    if model not in model_ids():
+        raise ValueError("未配置的模型")
+    if not llm_available():
+        raise ValueError("还没有配置大模型接口")
+    score = latest_score(project, model, slot)
+    if not score:
+        raise ValueError("这份还没有评分，先打分再修补")
+    rid = "r-%d" % int(time.time() * 1000)
+    rec = {
+        "id": rid,
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "model": model,
+        "slot": slot,
+        "status": "running",
+        "before_total": score.get("total"),
+        "weakest": score.get("weakest"),
+    }
+    viz_append(project, REPAIR_FILE, rec)
+    threading.Thread(
+        target=run_repair_job, args=(project, rid, model, slot, effort), daemon=True
+    ).start()
+    return rec
+
+
+def repair_recover() -> None:
+    """服务重启后把卡在 running 的记录标成失败，别让页面一直转。"""
+    for file in PROJECTS.glob("*/viz/" + REPAIR_FILE):
+        project = file.parent.parent
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        items = [row for row in (data.get("items") or []) if isinstance(row, dict)]
+        changed = False
+        for row in items:
+            if row.get("status") == "running":
+                row["status"] = "failed"
+                row["error"] = "服务重启，本轮修补中断"
+                changed = True
+        if changed:
+            try:
+                _viz_write(project, REPAIR_FILE, items)
+            except OSError:
+                pass
+
+
 def export_readme(project: Path, board: dict, plans: list[dict]) -> str:
     lines = [
         f"# {project.name} · 交付包",
@@ -2515,10 +2774,14 @@ def export_bundle(project: Path) -> bytes:
         agent = read_agent(project)
         if agent.strip():
             zf.writestr(AGENT_FILE, agent)
-        for name in (SCORE_FILE, PLAN_FILE, "copy.json", "selection.json"):
+        for name in (SCORE_FILE, PLAN_FILE, REPAIR_FILE, "copy.json", "selection.json"):
             file = project / "viz" / name
             if file.is_file():
                 zf.writestr(f"viz/{name}", file.read_text(encoding="utf-8"))
+        versions = project / "viz" / VERSIONS_DIR
+        if versions.is_dir():
+            for file in sorted(versions.glob("*.md"))[-30:]:
+                zf.writestr(f"历史版本/{file.name}", file.read_text(encoding="utf-8"))
         zf.writestr("README.md", export_readme(project, board, plans))
     return buf.getvalue()
 
@@ -2573,6 +2836,7 @@ def build_board(project: Path, kind: str) -> dict:
         "sources": list_sources(project),
         "scores": scores_latest(project, files),
         "plans": plans_latest(project),
+        "repairs": repairs_latest(project),
         "target": GEO_TARGET,
         "dim_meta": [
             {"key": key, "label": label, "weight": weight, "group": group, "hint": DIM_HINTS.get(key, "")}
@@ -3255,6 +3519,31 @@ def self_test() -> None:
     assert plan_apply(path, "model-a", {"budget": 0, "rows": [{"media": "人民网"}]})[0] is None
     _SEED_CACHE["mtime"], _SEED_CACHE["items"] = saved_seed
     assert build_board(path, "selection")["plans"], "排期没有并进研判数据"
+    # 修补：短稿拒收、备份落地、改完分数过期、状态可查
+    (path / "信息收集" / model_filename("model-a")).write_text("甲" * 200, encoding="utf-8")
+    backup, bad = repair_write(path, "model-a", "信息收集", "乙" * 50, "", {"weakest": "evidence_density"})
+    assert backup == "" and "短太多" in bad, (backup, bad)
+    long_bad = repair_write(path, "model-a", "信息收集", "丁" * 500, "", {"weakest": "evidence_density"})
+    assert long_bad[0] == "" and "长了一倍多" in long_bad[1], long_bad
+    backup, bad = repair_write(path, "model-a", "信息收集", "丙" * 200, "补证据", {"weakest": "evidence_density"})
+    assert backup and not bad and (path / backup).is_file(), (backup, bad)
+    assert "本轮修补：补证据" in (path / "信息收集" / model_filename("model-a")).read_text(encoding="utf-8")
+    assert build_board(path, "copy")["scores"][0]["stale"] is True, "改完稿子分数应当过期"
+    viz_append(path, REPAIR_FILE, {"id": "r-test", "model": "model-a", "slot": "信息收集", "status": "running"})
+    viz_patch(path, REPAIR_FILE, "r-test", status="done", after_total=55.0)
+    assert repairs_latest(path)[0]["status"] == "done"
+    assert any(row["id"] == "r-test" for row in build_board(path, "copy")["repairs"])
+    # 修补掉分：退回原稿，并把原分数记成当前版本
+    viz_append(path, REPAIR_FILE, {"id": "r-roll", "model": "model-a", "slot": "信息收集", "status": "scored"})
+    prev_score = {
+        "id": "s-old", "model": "model-a", "slot": "信息收集", "total": 60.0, "coverage": 1.0,
+        "dims": {}, "points": {}, "notes": [], "weakest": "evidence_density", "hash": "",
+    }
+    rollback_repair(path, "model-a", "信息收集", backup, prev_score, "r-roll", 42.0, "掉了")
+    assert "甲" * 200 in (path / "信息收集" / model_filename("model-a")).read_text(encoding="utf-8")
+    assert latest_score(path, "model-a", "信息收集")["total"] == 60.0
+    rolled = [row for row in repairs_latest(path) if row["id"] == "r-roll"][0]
+    assert rolled["status"] == "rolled_back" and rolled["kept"] is False, rolled
     assert "不能读" in fetch_url("http://127.0.0.1/")
     # 检索：解析、编号、预算、引用校验，全部离线
     markup = (
@@ -3590,6 +3879,19 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send_bytes(blob, "application/zip", f"{path.name}-交付包-{time.strftime('%Y%m%d')}.zip")
             return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "repairs":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "repairs": repairs_tail(path, 40)})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "board":
             try:
                 path = project_dir(parts[1])
@@ -3683,6 +3985,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True, "board": {"kind": data["kind"], "generated": data["generated"], "models": data["models"]}})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "repair":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                rec = repair_start(
+                    path,
+                    str(payload.get("model") or "").strip(),
+                    str(payload.get("slot") or "").strip(),
+                    str(payload.get("effort") or "high"),
+                )
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "repair": rec})
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "agent":
             try:
@@ -3862,6 +4183,7 @@ def main() -> None:
     setup_log()
     PROJECTS.mkdir(parents=True, exist_ok=True)
     media_recover()
+    repair_recover()
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     log.info("geo workspace %s:%s projects=%s llm=%s", HOST, PORT, PROJECTS, llm_available())
     httpd.serve_forever()

@@ -56,6 +56,9 @@
   function planOf(m) {
     return plans().filter(function (r) { return r.model === m; })[0] || plans()[0] || null;
   }
+  function repairOf(m, s) {
+    return ((board && board.repairs) || []).filter(function (r) { return r.model === m && r.slot === s; })[0] || null;
+  }
   function fmtTime(v) {
     var s = String(v || "").replace("T", " ");
     return s.slice(5, 16) || s;
@@ -99,6 +102,27 @@
     if (cov < 0.999) {
       html += '<p class="muted small">还有 ' + Math.round((1 - cov) * 100) + '% 权重的维度没评。</p>';
     }
+    var rep = repairOf(rec.model, rec.slot);
+    html += '<div class="fix-row">';
+    if (rep) {
+      if (rep.status === "running") html += '<span class="badge">修补中…</span>';
+      else if (rep.status === "failed") html += '<span class="badge warn">上次修补失败：' + esc(rep.error || "") + '</span>';
+      else if (rep.status === "rolled_back") {
+        html += '<span class="badge warn">' + esc(rep.error || "修补后分数没变好，已退回原稿") + '</span>';
+      } else if (rep.status === "done") {
+        html += '<span class="badge ok">上次修补 ' + Number(rep.before_total || 0).toFixed(1) +
+          " → " + Number(rep.after_total || 0).toFixed(1) + '</span>';
+      }
+    }
+    if (rec.stale) {
+      html += '<span class="muted small">稿子改过了，先重新打分再修补</span>';
+    } else if (rep && rep.status === "running") {
+      html += '<span class="muted small">修补完会自动刷新</span>';
+    } else {
+      html += '<button type="button" class="fix" data-model="' + esc(rec.model) + '" data-slot="' +
+        esc(rec.slot) + '">按最弱项修补</button>';
+    }
+    html += "</div>";
     return html + "</article>";
   }
 
@@ -173,7 +197,7 @@
   }
 
   function overviewCopy() {
-    var html = '<p class="note">文案页看各模型的稿子和 GEO 评分。分数由「GEO 评分」技能写下来；没打分就只有正文。</p>';
+    var html = '<p class="note">文案页看各模型的稿子和 GEO 评分。分数由「GEO 评分」技能写下来；没打分就只有正文。分数卡下方「按最弱项修补」会让模型针对短板改一版，旧版留在 viz/versions。</p>';
     html += '<div class="grid">';
     models().forEach(function (m) {
       html += '<article class="card"><h2>' + esc(m) + "</h2>";
@@ -303,6 +327,44 @@
     return html;
   }
 
+  function bindFix() {
+    document.querySelectorAll("button.fix").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var m = btn.getAttribute("data-model");
+        var s = btn.getAttribute("data-slot");
+        btn.disabled = true;
+        btn.textContent = "修补中…";
+        fetch("/geo/api/projects/" + encodeURIComponent(project) + "/repair", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: m, slot: s }),
+        }).then(function (res) { return res.json(); }).then(function (data) {
+          if (!data.ok) throw new Error(data.error || "修补没开始");
+          pollRepair(data.repair.id, 0);
+        }).catch(function (err) {
+          btn.disabled = false;
+          btn.textContent = "按最弱项修补";
+          alert(err.message);
+        });
+      });
+    });
+  }
+
+  function pollRepair(id, n) {
+    if (n > 80) { location.reload(); return; }
+    setTimeout(function () {
+      fetch("/geo/api/projects/" + encodeURIComponent(project) + "/repairs")
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+          var list = data.repairs || [];
+          var hit = list.filter(function (r) { return r.id === id; })[0];
+          if (hit && hit.status !== "running") { location.reload(); return; }
+          pollRepair(id, n + 1);
+        })
+        .catch(function () { pollRepair(id, n + 1); });
+    }, 3000);
+  }
+
   function render() {
     if (!board) { $("main").innerHTML = '<p class="muted">读取中…</p>'; return; }
     if (!model) model = models()[0] || "";
@@ -313,6 +375,7 @@
     else if (page === "one") html = single();
     else html = kind === "selection" ? overviewSelection() : overviewCopy();
     $("main").innerHTML = html;
+    bindFix();
   }
 
   document.querySelectorAll("#nav button").forEach(function (btn) {

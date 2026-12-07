@@ -189,9 +189,23 @@ main { padding: 16px 20px 40px; }
 .budget-bar > i { display: block; height: 100%; border-radius: 999px; background: var(--ok); }
 .budget-bar.over > i { background: var(--warn); }
 
-.notes { margin: 10px 0 0; padding-left: 1.2em; color: var(--ink-2); font-size: 13px; }
-.notes li { margin: 0 0 5px; }
+.notes { margin: 10px 0 0; padding-left: 1.2em; color: var(--ink-2); font-size: 13px; }.notes li { margin: 0 0 5px; }
 .notes b { color: var(--ink); }
+
+.fix-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.fix {
+  font: inherit;
+  font-size: 12.5px;
+  padding: 5px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--accent);
+  cursor: pointer;
+}
+.fix:hover { background: var(--paper-2); }
+.fix:disabled { color: var(--muted); cursor: default; }
+.badge.ok { border-color: #bfe3d3; background: #f0faf5; color: var(--ok); }
 
 .plan-table { margin-top: 12px; }.plan-table th, .plan-table td { padding: 6px 9px; font-size: 12.5px; }
 .plan-table td:last-child, .plan-table th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
