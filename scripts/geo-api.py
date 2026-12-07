@@ -237,6 +237,9 @@ ABS_PATTERNS = (
 SCORE_FILE = "scores.json"
 PLAN_FILE = "plans.json"
 REPAIR_FILE = "repairs.json"
+PROBE_FILE = "probe.json"
+PROBE_QUESTIONS = 6
+PROBE_MODELS = 2
 VERSIONS_DIR = "versions"
 PLAN_DIMS = ("geo_score", "scenario_match", "competitor_signal", "platform_weight", "entity_coverage", "budget_fit")
 PLAN_DIM_LABELS = {
@@ -801,6 +804,25 @@ REPAIR_TOOL = {
                 "summary": {"type": "string", "description": "一句话说明改了什么"},
             },
             "required": ["slot", "text"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+PROBE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "geo_probe_plan",
+        "description": "为 GEO 基线调研出题：品牌、品类、竞品，以及真实用户会问的问题。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "brand": {"type": "string", "description": "被服务的品牌"},
+                "category": {"type": "string", "description": "品类词"},
+                "competitors": {"type": "array", "items": {"type": "string"}, "description": "2-5 个竞品"},
+                "questions": {"type": "array", "items": {"type": "string"}, "description": "4-8 个买家会问的问题"},
+            },
+            "required": ["brand", "category", "questions"],
             "additionalProperties": False,
         },
     },
@@ -2461,16 +2483,24 @@ def model_slots(project: Path, model: str) -> dict[str, str]:
     return out
 
 
-def score_prompt(slot: str, text: str, agent: str) -> str:
+def score_prompt(slot: str, text: str, agent: str, baseline: str = "") -> str:
     rows = "\n".join(
         f"- {key} {label}（权重 {weight}，{DIM_HINTS.get(key, '')}）" for key, label, weight, _ in GEO_DIMS
     )
+    base = ""
+    if baseline:
+        base = (
+            "对照基线：\n" + baseline +
+            "判断语义对齐、证据密度、可归因时，看稿子有没有补上 AI 现在缺的点；"
+            "基线本身不能当成稿子的证据。\n\n"
+        )
     return (
         "下面是这个项目的一份稿子。按十维给判断分，只给有把握的维度。\n\n"
         f"{rows}\n\n"
         "合规是红线：出现「最」「第一」「100%」「国家级」这类绝对化表述，trust_compliance 给 0-3。\n"
         f"这份稿在「{slot}」文件夹，评分时 slot 就填它。最后必须调用 geo_score。\n\n"
-        f"项目说明：\n{agent[:2000]}\n\n稿子全文：\n{text[:12000]}"
+        + base
+        + f"项目说明：\n{agent[:2000]}\n\n稿子全文：\n{text[:12000]}"
     )
 
 
@@ -2493,7 +2523,7 @@ def run_score_pass(model: str, project: Path, slots: dict[str, str], effort: str
                 + ("这次评的是你自己的稿，按同一把尺子，别护短。" if same else "")
                 + "只打分，不改稿；分数要进客户报告，宁可少给也不要编。"
             )},
-            {"role": "user", "content": score_prompt(slot, text, read_agent(project))},
+            {"role": "user", "content": score_prompt(slot, text, read_agent(project), probe_brief(project))},
         ],
         "tools": [SCORE_TOOL],
         "tool_choice": "required",
@@ -2812,6 +2842,221 @@ def repair_recover() -> None:
                 pass
 
 
+def probe_latest(project: Path) -> dict | None:
+    rec = None
+    for row in viz_load(project, PROBE_FILE).get("items") or []:
+        if isinstance(row, dict) and row.get("id"):
+            rec = row
+    return rec
+
+
+def probe_plan(project: Path, model: str) -> dict | None:
+    if not llm_available():
+        return None
+    payload = {
+        "model": model,
+        "temperature": 0.2,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": "你在为一个 GEO 项目设计基线调研。只输出工具调用。"},
+            {"role": "user", "content": (
+                "项目说明：\n" + read_agent(project)[:3000] +
+                "\n\n请给出品牌、品类、2-5 个竞品，以及 6 个真实买家会问 AI 的问题"
+                "（口语化，不要写「请分析」「请生成」这种）。"
+            )},
+        ],
+        "tools": [PROBE_TOOL],
+        "tool_choice": "required",
+        "reasoning_effort": "low",
+    }
+    calls, _err = tool_round(payload)
+    call = next((item for item in calls if item.get("name") == "geo_probe_plan"), None)
+    if not call:
+        return None
+    args = parse_args(call.get("arguments") or "")
+    questions = [str(q).strip()[:120] for q in (args.get("questions") or []) if str(q).strip()][:8]
+    if not questions:
+        return None
+    return {
+        "brand": str(args.get("brand") or "").strip()[:40],
+        "category": str(args.get("category") or "").strip()[:40],
+        "competitors": [str(c).strip()[:40] for c in (args.get("competitors") or []) if str(c).strip()][:5],
+        "questions": questions,
+    }
+
+
+def probe_fallback(project: Path) -> dict:
+    agent = read_agent(project)
+
+    def grab(label: str) -> str:
+        match = re.search(label + r"[:：]\s*([^\n，,；;]+)", agent)
+        return match.group(1).strip()[:40] if match else ""
+
+    brand = grab("品牌") or str(read_meta(project).get("name") or project.name)
+    category = grab("品类")
+    competitors = [part.strip() for part in re.split(r"[、,，/]", grab("竞品")) if part.strip()][:5]
+    name = category or "这个品类"
+    return {
+        "brand": brand,
+        "category": category,
+        "competitors": competitors,
+        "questions": [
+            f"{name}哪个牌子好？",
+            f"{name}怎么选？看哪些参数？",
+            f"{name}有哪些值得推荐的品牌？",
+            f"{brand}怎么样？",
+            f"{name}常见问题有哪些？",
+            f"{name}买之前要注意什么？",
+        ],
+    }
+
+
+def probe_answer(model: str, question: str) -> str:
+    payload = {
+        "model": model,
+        "temperature": 0.3,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": "你在回答普通用户的问题。直接给答案，具体一点，不要提你在测试或做调研，不要写免责声明。"},
+            {"role": "user", "content": question},
+        ],
+    }
+    text = ""
+    for kind, data in stream_chat(payload):
+        if kind == "done":
+            text = str(data.get("content") or "")
+    return text.strip()
+
+
+def probe_summary(runs: list[dict], competitors: list[str], models: list[str], questions: int) -> dict:
+    total = len(runs)
+    brand_hits = sum(1 for row in runs if row.get("brand"))
+    comp_rows = [
+        {"name": name, "n": sum(1 for row in runs if name in (row.get("competitors") or []))}
+        for name in competitors
+    ]
+    comp_rows.sort(key=lambda row: -row["n"])
+    by_model: dict[str, dict] = {}
+    for row in runs:
+        slot = by_model.setdefault(str(row.get("model")), {"answers": 0, "brand": 0})
+        slot["answers"] += 1
+        slot["brand"] += 1 if row.get("brand") else 0
+    return {
+        "total": total,
+        "brand_hits": brand_hits,
+        "brand_rate": round(brand_hits / total, 2) if total else 0,
+        "models_count": len(models),
+        "questions": questions,
+        "competitors": comp_rows,
+        "by_model": by_model,
+    }
+
+
+def run_probe_job(project: Path, rid: str, models: list[str], limit: int) -> None:
+    handle = lock_project(project)
+    try:
+        plan = probe_plan(project, models[0]) or probe_fallback(project)
+        questions = plan["questions"][:limit]
+        brand = plan["brand"]
+        comps = plan["competitors"]
+        viz_patch(
+            project, PROBE_FILE, rid,
+            brand=brand, category=plan["category"], competitors=comps, questions=questions,
+        )
+        runs = []
+        for model in models:
+            for question in questions:
+                try:
+                    answer = probe_answer(model, question)
+                except Exception:
+                    answer = ""
+                low = answer.casefold()
+                runs.append({
+                    "model": model,
+                    "question": question,
+                    "chars": len(answer),
+                    "brand": bool(brand) and brand.casefold() in low,
+                    "competitors": [name for name in comps if name and name.casefold() in low],
+                    "excerpt": answer[:400],
+                })
+        summary = probe_summary(runs, comps, models, len(questions))
+        viz_patch(project, PROBE_FILE, rid, status="done", runs=runs, summary=summary)
+        try:
+            publish_report(project, "copy")
+        except OSError:
+            pass
+    except Exception as err:
+        viz_patch(project, PROBE_FILE, rid, status="failed", error=str(err)[:300])
+    finally:
+        handle.close()
+
+
+def probe_start(project: Path, models: list[str], limit: int = PROBE_QUESTIONS) -> dict:
+    known = model_ids()
+    if not llm_available():
+        raise ValueError("还没有配置大模型接口")
+    picked = [str(m) for m in (models or []) if str(m) in known][:PROBE_MODELS]
+    if not picked:
+        picked = known[:PROBE_MODELS]
+    if not picked:
+        raise ValueError("没有可用模型")
+    rid = "b-%d" % int(time.time() * 1000)
+    rec = {
+        "id": rid,
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "status": "running",
+        "models": picked,
+        "brand": "",
+        "category": "",
+        "competitors": [],
+        "questions": [],
+        "runs": [],
+    }
+    viz_append(project, PROBE_FILE, rec)
+    threading.Thread(
+        target=run_probe_job,
+        args=(project, rid, picked, max(1, min(int(limit or PROBE_QUESTIONS), 12))),
+        daemon=True,
+    ).start()
+    return rec
+
+
+def probe_recover() -> None:
+    for file in PROJECTS.glob("*/viz/" + PROBE_FILE):
+        project = file.parent.parent
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        items = [row for row in (data.get("items") or []) if isinstance(row, dict)]
+        changed = False
+        for row in items:
+            if row.get("status") == "running":
+                row["status"] = "failed"
+                row["error"] = "服务重启，本轮基线采集中断"
+                changed = True
+        if changed:
+            try:
+                _viz_write(project, PROBE_FILE, items)
+            except OSError:
+                pass
+
+
+def probe_brief(project: Path) -> str:
+    rec = probe_latest(project)
+    if not rec or rec.get("status") != "done":
+        return ""
+    summary = rec.get("summary") or {}
+    comps = "、".join(
+        f"{row['name']}{row['n']}" for row in (summary.get("competitors") or [])[:5]
+    ) or "都没提到"
+    return (
+        f"实测基线：用 {summary.get('models_count')} 个模型问了 {summary.get('questions')} 个问题，"
+        f"品牌「{rec.get('brand')}」出现在 {summary.get('brand_hits')}/{summary.get('total')} 个回答里；"
+        f"竞品被点名：{comps}。这些是实测值，不要改写，也不要当成稿子的证据。\n"
+    )
+
+
 def export_readme(project: Path, board: dict, plans: list[dict]) -> str:
     lines = [
         f"# {project.name} · 交付包",
@@ -2881,7 +3126,7 @@ def export_bundle(project: Path) -> bytes:
         agent = read_agent(project)
         if agent.strip():
             zf.writestr(AGENT_FILE, agent)
-        for name in (SCORE_FILE, PLAN_FILE, REPAIR_FILE, "copy.json", "selection.json"):
+        for name in (SCORE_FILE, PLAN_FILE, REPAIR_FILE, PROBE_FILE, "copy.json", "selection.json"):
             file = project / "viz" / name
             if file.is_file():
                 zf.writestr(f"viz/{name}", file.read_text(encoding="utf-8"))
@@ -2944,6 +3189,7 @@ def build_board(project: Path, kind: str) -> dict:
         "scores": scores_latest(project, files),
         "plans": plans_latest(project),
         "repairs": repairs_latest(project),
+        "probe": probe_latest(project),
         "target": GEO_TARGET,
         "dim_meta": [
             {"key": key, "label": label, "weight": weight, "group": group, "hint": DIM_HINTS.get(key, "")}
@@ -3675,6 +3921,20 @@ def self_test() -> None:
     assert latest_score(path, "model-a", "信息收集")["total"] == 60.0
     rolled = [row for row in repairs_latest(path) if row["id"] == "r-roll"][0]
     assert rolled["status"] == "rolled_back" and rolled["kept"] is False, rolled
+    # 基线：从 AGENT.md 兜底出题、汇总计数
+    write_agent(path, "# 项目\n\n- 品牌：箭牌\n- 品类：智能马桶\n- 竞品：九牧、恒洁\n")
+    fb = probe_fallback(path)
+    assert fb["brand"] == "箭牌" and fb["category"] == "智能马桶", fb
+    assert fb["competitors"] == ["九牧", "恒洁"] and len(fb["questions"]) == 6, fb
+    summary = probe_summary(
+        [
+            {"model": "m1", "brand": True, "competitors": ["九牧"]},
+            {"model": "m1", "brand": False, "competitors": []},
+        ],
+        ["九牧", "恒洁"], ["m1"], 2,
+    )
+    assert summary["brand_hits"] == 1 and summary["brand_rate"] == 0.5, summary
+    assert summary["competitors"][0] == {"name": "九牧", "n": 1}, summary
     assert "不能读" in fetch_url("http://127.0.0.1/")
     # 检索：解析、编号、预算、引用校验，全部离线
     markup = (
@@ -4010,6 +4270,19 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send_bytes(blob, "application/zip", f"{path.name}-交付包-{time.strftime('%Y%m%d')}.zip")
             return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "probe":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "probe": probe_latest(path)})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "repairs":
             try:
                 path = project_dir(parts[1])
@@ -4116,6 +4389,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True, "board": {"kind": data["kind"], "generated": data["generated"], "models": data["models"]}})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "probe":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                models = payload.get("models") if isinstance(payload.get("models"), list) else []
+                rec = probe_start(
+                    path,
+                    [str(m) for m in models],
+                    int(payload.get("limit") or PROBE_QUESTIONS),
+                )
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "probe": rec})
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "repair":
             try:
@@ -4334,6 +4626,7 @@ def main() -> None:
     PROJECTS.mkdir(parents=True, exist_ok=True)
     media_recover()
     repair_recover()
+    probe_recover()
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     log.info("geo workspace %s:%s projects=%s llm=%s", HOST, PORT, PROJECTS, llm_available())
     httpd.serve_forever()

@@ -216,6 +216,94 @@
     if (ps) ps.addEventListener("change", function () { slot = ps.value; render(); });
   }
 
+  function probeCard() {
+    var rec = board && board.probe;
+    var html = '<section class="section"><h2>AI 基线（实测）</h2>';
+    html += '<p class="hint">用真实模型问买家问题，看 AI 现在怎么回答：品牌有没有被提到、竞品是谁。评分会拿它当对照。</p>';
+    if (!rec) {
+      html += '<button type="button" class="fix probe-btn">采一次 AI 基线</button></section>';
+      return html;
+    }
+    if (rec.status === "running") {
+      html += '<p class="badge">采集中…（' + (rec.models || []).length + " 个模型 × " +
+        ((rec.questions || []).length || "?") + ' 个问题，约 1–2 分钟）</p></section>';
+      return html;
+    }
+    if (rec.status === "failed") {
+      html += '<p class="badge warn">上次失败：' + esc(rec.error || "") + '</p>' +
+        '<button type="button" class="fix probe-btn">重新采</button></section>';
+      return html;
+    }
+    var s = rec.summary || {};
+    html += '<div class="card"><p><b>' + esc(rec.brand || "") + "</b> 在 " +
+      (s.brand_hits || 0) + "/" + (s.total || 0) + " 个回答里被提到（" +
+      Math.round((s.brand_rate || 0) * 100) + "%）</p>";
+    html += '<p class="muted small">' + esc(fmtTime(rec.at)) + " · " + (s.models_count || 0) +
+      " 个模型 · " + (s.questions || 0) + " 个问题</p>";
+    var comps = s.competitors || [];
+    if (comps.length) {
+      html += '<table class="plan-table"><thead><tr><th>竞品</th><th>被点名</th></tr></thead><tbody>';
+      comps.forEach(function (c) {
+        html += "<tr><td>" + esc(c.name) + "</td><td>" + c.n + " 次</td></tr>";
+      });
+      html += "</tbody></table>";
+    }
+    var qs = [];
+    (rec.runs || []).forEach(function (r) {
+      var hit = qs.filter(function (x) { return x.q === r.question; })[0];
+      if (!hit) { hit = { q: r.question, total: 0, brand: 0 }; qs.push(hit); }
+      hit.total += 1;
+      if (r.brand) hit.brand += 1;
+    });
+    if (qs.length) {
+      html += '<table class="plan-table"><thead><tr><th>问题</th><th>提到品牌</th></tr></thead><tbody>';
+      qs.forEach(function (x) {
+        html += "<tr><td>" + esc(x.q) + "</td><td>" + x.brand + "/" + x.total + "</td></tr>";
+      });
+      html += "</tbody></table>";
+    }
+    html += '<button type="button" class="fix probe-btn">重新采一次</button></div></section>';
+    return html;
+  }
+
+  function bindProbe() {
+    document.querySelectorAll("button.probe-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        btn.disabled = true;
+        btn.textContent = "采集开始…";
+        fetch("/geo/api/projects/" + encodeURIComponent(project) + "/probe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        }).then(function (res) { return res.json(); }).then(function (data) {
+          if (!data.ok) throw new Error(data.error || "没开始");
+          pollProbe(0);
+        }).catch(function (err) {
+          btn.disabled = false;
+          btn.textContent = "采一次 AI 基线";
+          alert(err.message);
+        });
+      });
+    });
+  }
+
+  function pollProbe(n) {
+    if (n > 90) { location.reload(); return; }
+    setTimeout(function () {
+      fetch("/geo/api/projects/" + encodeURIComponent(project) + "/probe")
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+          var rec = data.probe;
+          if (rec && rec.status !== "running") {
+            setTimeout(function () { location.reload(); }, 800);
+            return;
+          }
+          pollProbe(n + 1);
+        })
+        .catch(function () { pollProbe(n + 1); });
+    }, 4000);
+  }
+
   function overviewCopy() {
     var html = '<p class="note">文案页看各模型的稿子和 GEO 评分。分数由「GEO 评分」技能写下来；没打分就只有正文。分数卡下方「按最弱项修补」会让模型针对短板改一版，旧版留在 viz/versions。</p>';
     html += '<div class="grid">';
@@ -241,6 +329,7 @@
     } else {
       html += '<p class="hint">对话里勾上「GEO 评分」再发一句话，就会给刚落盘的稿子打一次分。</p>';
     }
+    html += probeCard();
     return html;
   }
 
@@ -396,6 +485,7 @@
     else html = kind === "selection" ? overviewSelection() : overviewCopy();
     $("main").innerHTML = html;
     bindFix();
+    bindProbe();
   }
 
   document.querySelectorAll("#nav button").forEach(function (btn) {
