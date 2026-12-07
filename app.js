@@ -351,6 +351,20 @@
     return cut >= 0 ? text.slice(cut + 1) : text;
   }
 
+  function fillJudge(models) {
+    var sel = $("judge-select");
+    if (!sel) return;
+    var keep = sel.value;
+    sel.innerHTML = '<option value="">自动（换一个模型）</option>';
+    (models || []).forEach(function (m) {
+      var opt = document.createElement("option");
+      opt.value = m;
+      opt.textContent = shortModel(m);
+      sel.appendChild(opt);
+    });
+    sel.value = keep;
+  }
+
   function agentCard(text) {
     var card = document.createElement("section");
     card.className = "agent-card";
@@ -866,6 +880,7 @@
       $("desk").hidden = false;
       $("proj-title").textContent = data.project.name || data.project.id;
       document.title = $("proj-title").textContent + " · GEO";
+      if ($("judge-select")) $("judge-select").value = data.project.judge || "";
       $("judge-empty").hidden = false;
       $("viz-judge").hidden = true;
       state.chatId = "";
@@ -1101,6 +1116,7 @@
       state.models = data.models || [];
       state.models.forEach(function (m) { state.pickedModels[m] = true; });
       chipBox("models", state.models.map(function (m) { return { id: m, label: shortModel(m) }; }), state.pickedModels, "label", "id");
+      fillJudge(state.models);
       if (data.default_effort) $("effort").value = data.default_effort;
     }).catch(function (err) {
       toast(err.message, true);
@@ -1957,6 +1973,19 @@
     if (!state.project) { toast("先进入一个项目", true); return; }
     location.href = "/geo/api/projects/" + encodeURIComponent(state.project) + "/export";
     toast("正在打包：三个文件夹、AGENT.md、评分与排期");
+  });
+  $("judge-select").addEventListener("change", function () {
+    if (!state.project) return;
+    var sel = $("judge-select");
+    api("projects/" + encodeURIComponent(state.project) + "/judge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: sel.value })
+    }).then(function (data) {
+      toast(data.judge ? "评分裁判：换一个模型会自动挑一个非作者的" : "评分裁判：自动");
+    }).catch(function (err) {
+      toast(err.message, true);
+    });
   });
 
   $("btn-media-refresh").addEventListener("click", function () { loadMedia(); });

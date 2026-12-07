@@ -267,6 +267,18 @@ def model_ids() -> list[str]:
     return [DEFAULT_MODEL] if DEFAULT_MODEL else []
 
 
+def resolve_judge(project: Path, writer: str) -> str:
+    """评分员优先用项目里指定的；没指定就换一个模型，只有一个模型时只能自评。"""
+    known = model_ids()
+    wanted = str(read_meta(project).get("judge") or "").strip()
+    if wanted:
+        return wanted if wanted in known else (known[0] if known else writer)
+    for model in known:
+        if model != writer:
+            return model
+    return writer
+
+
 def model_filename(model: str) -> str:
     slug = re.sub(r"[^A-Za-z0-9._+-]+", "_", model).strip("._")[:64]
     if not slug:
@@ -2219,7 +2231,7 @@ def plans_latest(project: Path) -> list[dict]:
     return [latest[key] for key in sorted(latest)]
 
 
-def score_apply(project: Path, model: str, args: dict, repair_id: str = "") -> tuple[dict | None, str]:
+def score_apply(project: Path, model: str, args: dict, repair_id: str = "", judge: str = "") -> tuple[dict | None, str]:
     slot = str(args.get("slot") or "").strip()
     if slot not in SLOTS:
         return None, "slot 只能是 " + "、".join(SLOTS)
@@ -2240,6 +2252,8 @@ def score_apply(project: Path, model: str, args: dict, repair_id: str = "") -> t
         "id": "s-%d" % int(time.time() * 1000),
         "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "model": model,
+        "judge": judge or model,
+        "self_judged": (judge or model) == model,
         "slot": slot,
         "file": f"{slot}/{model_filename(model)}",
         "hash": sha1_text(text),
@@ -2387,18 +2401,25 @@ def score_prompt(slot: str, text: str, agent: str) -> str:
     )
 
 
-def run_score_pass(model: str, project: Path, slots: dict[str, str], effort: str, emit, repair_id: str = "") -> dict | None:
+def run_score_pass(model: str, project: Path, slots: dict[str, str], effort: str, emit,
+                   repair_id: str = "", judge: str = "") -> dict | None:
     if not llm_available() or not slots:
         return None
     slot, text = max(slots.items(), key=lambda kv: len(kv[1]))
     if not text.strip():
         return None
+    judge_model = judge or resolve_judge(project, model)
+    same = judge_model == model
     payload = {
-        "model": model,
+        "model": judge_model,
         "temperature": 0.2,
         "stream": False,
         "messages": [
-            {"role": "system", "content": "你是 GEO 评分员。只打分，不改稿；分数要进客户报告，宁可少给也不要编。"},
+            {"role": "system", "content": (
+                f"你是 GEO 评分员，评的是模型「{model}」写的稿。"
+                + ("这次评的是你自己的稿，按同一把尺子，别护短。" if same else "")
+                + "只打分，不改稿；分数要进客户报告，宁可少给也不要编。"
+            )},
             {"role": "user", "content": score_prompt(slot, text, read_agent(project))},
         ],
         "tools": [SCORE_TOOL],
@@ -2408,11 +2429,14 @@ def run_score_pass(model: str, project: Path, slots: dict[str, str], effort: str
     calls, err = tool_round(payload)
     call = next((item for item in calls if item.get("name") == "geo_score"), None)
     if not call:
-        emit("score", {"model": model, "ok": False, "text": err or "模型没有调用评分工具"})
+        emit("score", {"model": model, "judge": judge_model, "ok": False, "text": err or "模型没有调用评分工具"})
         return None
-    record, msg = score_apply(project, model, parse_args(call.get("arguments") or ""), repair_id=repair_id)
+    record, msg = score_apply(
+        project, model, parse_args(call.get("arguments") or ""), repair_id=repair_id, judge=judge_model
+    )
     emit("score", {
         "model": model,
+        "judge": judge_model,
         "ok": bool(record),
         "slot": slot,
         "total": (record or {}).get("total"),
@@ -3400,6 +3424,18 @@ def self_test() -> None:
     PROJECTS = tmp
     meta = create_project("客户甲")
     path = project_dir(meta["id"])
+    saved_models = os.environ.get("GEO_MODELS")
+    os.environ["GEO_MODELS"] = "m1,m2"
+    assert resolve_judge(path, "m1") == "m2"
+    write_meta(path, {**read_meta(path), "judge": "m2"})
+    assert resolve_judge(path, "m2") == "m2"
+    write_meta(path, {**read_meta(path), "judge": ""})
+    os.environ["GEO_MODELS"] = "m1"
+    assert resolve_judge(path, "m1") == "m1"
+    if saved_models is None:
+        os.environ.pop("GEO_MODELS", None)
+    else:
+        os.environ["GEO_MODELS"] = saved_models
     ensure_model_files(path, "model-a")
     ensure_model_files(path, "model-b")
     (path / "信息收集" / model_filename("model-b")).write_text("他人信源 https://example.com/b\n", encoding="utf-8")
@@ -4004,6 +4040,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True, "repair": rec})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "judge":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                wanted = str(payload.get("model") or "").strip()
+                if wanted and wanted not in model_ids():
+                    raise ValueError("未配置的模型")
+                meta = read_meta(path)
+                meta["judge"] = wanted
+                write_meta(path, meta)
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "judge": wanted})
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "agent":
             try:

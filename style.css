@@ -1513,3 +1513,6 @@ button svg { flex: 0 0 auto; }
     scroll-behavior: auto !important;
   }
 }
+
+.judge-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.judge-pick select { font: inherit; padding: 4px 8px; border: 1px solid var(--line-2); border-radius: 7px; background: #fff; color: var(--ink); }
