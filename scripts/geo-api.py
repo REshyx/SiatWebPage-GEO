@@ -229,6 +229,11 @@ DIM_HINTS = {
     "trust_compliance": "广告法红线与绝对化表述",
 }
 GEO_TARGET = 80
+ABS_PATTERNS = (
+    "最好", "最佳", "最强", "最高级", "国家级", "顶级", "极致", "绝对", "100%", "永久",
+    "唯一", "独家", "第一品牌", "行业第一", "销量第一", "秒杀", "必看", "仅此一次",
+    "治疗", "疗效", "药用", "医疗",
+)
 SCORE_FILE = "scores.json"
 PLAN_FILE = "plans.json"
 REPAIR_FILE = "repairs.json"
@@ -2231,6 +2236,69 @@ def plans_latest(project: Path) -> list[dict]:
     return [latest[key] for key in sorted(latest)]
 
 
+def claimed_hits(text: str, word: str) -> int:
+    """把「不写『最』这类」这种讨论红线的句子排除掉，只数真的当主张用的词。"""
+    hits = 0
+    for match in re.finditer(re.escape(word), text):
+        before = text[max(0, match.start() - 16):match.start()]
+        after = text[match.end():match.end() + 12]
+        if word == "绝对" and after.startswith("化"):
+            continue
+        if any(mark in before for mark in (
+            "禁止", "避免", "不得", "不写", "不要", "不用", "不能", "禁用", "红线",
+            "无", "不出现", "不含", "去掉", "删掉",
+        )):
+            continue
+        if any(mark in after for mark in (
+            "这类", "等词", "等表述", "等字", "禁用", "红线", "字样", "化表述",
+        )):
+            continue
+        hits += 1
+    return hits
+
+
+def hard_checks(text: str, dims: dict) -> dict:
+    """数得出来的指标，用来和模型分对照。只对能数的三项下结论，其余只报计数。"""
+    text = str(text or "")
+    chars = len(text)
+    urls = len(re.findall(r"https?://[^\s)>\]]+", text))
+    cites = len(re.findall(r"\[S\d+\]", text))
+    dates = len(re.findall(r"\d{4}\s*年|\d{4}-\d{2}-\d{2}", text))
+    numbers = len(re.findall(r"\d+(?:\.\d+)?\s*(?:%|％|万|亿|元|台|家|个|篇|条|人|次|天|个月)", text))
+    sourced = len(re.findall(r"来源|出处", text))
+    headings = len(re.findall(r"(?m)^#{1,6}\s", text))
+    lists = len(re.findall(r"(?m)^\s*(?:[-*+]|\d+[.、])\s", text))
+    tables = len(re.findall(r"(?m)^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$", text))
+    paragraphs = len([part for part in re.split(r"\n\s*\n", text) if part.strip()])
+    absolutes = []
+    for word in ABS_PATTERNS:
+        count = claimed_hits(text, word)
+        if count:
+            absolutes.append({"word": word, "n": count})
+    claimed = sum(item["n"] for item in absolutes)
+    hard = {
+        "trust_compliance": 10.0 if not claimed else (5.0 if claimed == 1 else 2.0),
+        "structured_readability": min(10.0, round(headings * 1.2 + lists * 0.35 + tables * 2.0, 1)),
+        "attribution_readiness": min(10.0, round((urls + cites) / max(1, paragraphs) * 10, 1)),
+    }
+    checks = []
+    for key, value in hard.items():
+        model = dims.get(key)
+        if model is None:
+            continue
+        gap = round(float(model) - value, 1)
+        verdict = "一致" if abs(gap) < 2 else ("模型偏高" if gap > 0 else "模型偏低")
+        checks.append({"key": key, "model": float(model), "hard": value, "gap": gap, "verdict": verdict})
+    return {
+        "stats": {
+            "chars": chars, "urls": urls, "cites": cites, "dates": dates, "numbers": numbers,
+            "sourced": sourced, "headings": headings, "lists": lists, "tables": tables,
+            "paragraphs": paragraphs, "absolutes": absolutes,
+        },
+        "checks": checks,
+    }
+
+
 def score_apply(project: Path, model: str, args: dict, repair_id: str = "", judge: str = "") -> tuple[dict | None, str]:
     slot = str(args.get("slot") or "").strip()
     if slot not in SLOTS:
@@ -2248,6 +2316,7 @@ def score_apply(project: Path, model: str, args: dict, repair_id: str = "", judg
     if weakest not in dims:
         weakest = min(dims, key=lambda key: dims[key])
     notes = [str(note).strip()[:240] for note in (args.get("notes") or []) if str(note).strip()][:5]
+    hard = hard_checks(text, dims)
     record = {
         "id": "s-%d" % int(time.time() * 1000),
         "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -2263,6 +2332,7 @@ def score_apply(project: Path, model: str, args: dict, repair_id: str = "", judg
         "points": points,
         "weakest": weakest,
         "notes": notes,
+        "hard": hard,
         "target": GEO_TARGET,
     }
     if repair_id:
@@ -2270,6 +2340,9 @@ def score_apply(project: Path, model: str, args: dict, repair_id: str = "", judg
     viz_append(project, SCORE_FILE, record)
     weak_label = DIM_MAP[weakest][0]
     msg = f"已写入 {slot}：总分 {total:.1f}，覆盖 {coverage * 100:.0f}%，最弱 {weak_label} {dims[weakest]:.1f}（目标 {GEO_TARGET}）"
+    off = [row for row in hard["checks"] if row["verdict"] != "一致"]
+    if off:
+        msg += f"；硬指标有 {len(off)} 项与模型分不一致"
     return record, msg
 
 
@@ -2541,10 +2614,20 @@ def repair_prompt(draft: str, score: dict) -> str:
     ]
     notes = "\n".join("- " + str(note) for note in (score.get("notes") or [])) or "（这次没有给理由）"
     weak_label = DIM_MAP.get(str(score.get("weakest")), ("最弱项",))[0]
+    stats = (score.get("hard") or {}).get("stats") or {}
+    hard_line = ""
+    if stats:
+        absolutes = sum(item.get("n", 0) for item in stats.get("absolutes") or [])
+        hard_line = (
+            f"服务端数出来的硬指标：{stats.get('chars', 0)} 字、链接 {stats.get('urls', 0)}、"
+            f"[S] 引用 {stats.get('cites', 0)}、数字 {stats.get('numbers', 0)}、"
+            f"日期 {stats.get('dates', 0)}、出处词 {stats.get('sourced', 0)}、绝对化词 {absolutes}。\n"
+            "模型分和硬指标不一致的项，优先往硬指标那边靠：数不出来的证据不要硬编。\n\n"
+        )
     return (
         f"这是「{score.get('slot')}」现在这一版，刚打完分：总分 {score.get('total')}/100，"
         f"覆盖 {round(float(score.get('coverage') or 0) * 100)}%，最弱是「{weak_label}」。\n\n"
-        "各维分数：\n" + "\n".join(lines) + "\n\n扣分理由：\n" + notes + "\n\n"
+        "各维分数：\n" + "\n".join(lines) + "\n\n扣分理由：\n" + notes + "\n\n" + hard_line +
         "请只针对这些短板改一版，然后调用 geo_repair 提交全文。硬性要求：\n"
         "1) 不删已有事实和出处，不新增编造的数字、日期、机构或案例；\n"
         "2) 撑不住的判断标成「待核」，或直接删掉，不要留着当结论；\n"
@@ -3534,6 +3617,18 @@ def self_test() -> None:
     total, clean, points, coverage = score_points({"evidence_density": 10, "trust_compliance": 5, "nope": 9})
     assert total == 24.5 and coverage == 0.27 and "nope" not in clean, (total, coverage, clean)
     assert score_points({"evidence_density": 99})[0] == 22.0
+    sample = (
+        "# 标题\n\n2025年销量 100 万台（来源：某报告），见 https://example.com/a 和 [S1]。\n\n"
+        "- 第二点 30% 增长\n\n这款最好用。\n"
+    )
+    hard = hard_checks(sample, {"evidence_density": 8, "trust_compliance": 2, "structured_readability": 6})
+    assert hard["stats"]["urls"] == 1 and hard["stats"]["cites"] == 1, hard["stats"]
+    assert hard["stats"]["absolutes"] and hard["stats"]["absolutes"][0]["word"] == "最好", hard["stats"]
+    trust = [row for row in hard["checks"] if row["key"] == "trust_compliance"][0]
+    assert trust["hard"] == 5.0 and trust["verdict"] == "模型偏低", trust
+    assert claimed_hits("这款最好用。", "最好") == 1
+    assert claimed_hits("不要写「最好」这类绝对化词", "最好") == 0
+    assert all("hard" in row for row in hard["checks"])
     assert score_points({})[0] == 0.0
     (path / "信息收集" / model_filename("model-a")).write_text("正文", encoding="utf-8")
     rec, msg = score_apply(path, "model-a", {"slot": "信息收集", "dims": {"evidence_density": 8}, "notes": ["缺日期"]})

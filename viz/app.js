@@ -83,6 +83,8 @@
     html += '<p class="muted small">' + esc(rec.model || "") + ' · ' + esc(fmtTime(rec.at)) + '</p></div>';
     html += '<div class="score-num">' + total.toFixed(1) + '<small>/100</small></div></div>';
     html += '<p class="score-meta">覆盖 ' + Math.round(cov * 100) + '% · 最弱 ' + esc(dimLabel(rec.weakest));
+    if (rec.judge && rec.judge !== rec.model) html += ' · 裁判 ' + esc(rec.judge);
+    else html += ' · 自评';
     if (rec.stale) html += ' <span class="badge warn">稿子改过，分数过期</span>';
     html += '</p><div class="dims">';
     dimMeta().forEach(function (d) {
@@ -98,6 +100,24 @@
     html += '</div>';
     if ((rec.notes || []).length) {
       html += '<ul class="notes">' + rec.notes.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + '</ul>';
+    }
+    var hard = rec.hard && (rec.hard.checks || []).length ? rec.hard : null;
+    if (hard) {
+      var off = hard.checks.filter(function (c) { return c.verdict !== "一致"; }).length;
+      html += '<details class="hard"' + (off ? " open" : "") + '><summary>硬指标对照 · ' +
+        (off ? off + " 项不一致" : "全部一致") + "</summary>";
+      hard.checks.forEach(function (c) {
+        var width = Math.max(0, Math.min(100, (Number(c.hard) / 10) * 100)).toFixed(1);
+        html += '<div class="hard-row"><span class="dim-label">' + esc(dimLabel(c.key)) + "</span>" +
+          '<span class="bar hardbar"><i style="width:' + width + '%"></i></span>' +
+          '<span class="val">硬 ' + Number(c.hard).toFixed(1) + " / 模 " + Number(c.model).toFixed(1) + "</span>" +
+          '<span class="badge' + (c.verdict === "一致" ? "" : " warn") + '">' + esc(c.verdict) + "</span></div>";
+      });
+      var st = hard.stats || {};
+      var abs = (st.absolutes || []).reduce(function (acc, item) { return acc + (item.n || 0); }, 0);
+      html += '<p class="muted small">数出来：' + (st.chars || 0) + " 字 · 链接 " + (st.urls || 0) +
+        " · [S] " + (st.cites || 0) + " · 数字 " + (st.numbers || 0) + " · 日期 " + (st.dates || 0) +
+        " · 出处词 " + (st.sourced || 0) + " · 绝对化 " + abs + "</p></details>";
     }
     if (cov < 0.999) {
       html += '<p class="muted small">还有 ' + Math.round((1 - cov) * 100) + '% 权重的维度没评。</p>';
