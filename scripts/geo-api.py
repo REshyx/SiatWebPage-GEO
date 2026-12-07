@@ -3057,6 +3057,187 @@ def probe_brief(project: Path) -> str:
     )
 
 
+def gold_dir() -> Path:
+    raw = os.environ.get("GEO_GOLD_DIR")
+    return Path(raw) if raw else (PROJECTS.parent / "goldenset")
+
+
+GOLD_LOCK = threading.Lock()
+
+
+def gold_cases() -> list[dict]:
+    file = gold_dir() / "cases.json"
+    if not file.is_file():
+        return []
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    items = data.get("items") if isinstance(data, dict) else data
+    return [row for row in (items or []) if isinstance(row, dict) and row.get("id")]
+
+
+def gold_save_cases(items: list[dict]) -> None:
+    root = gold_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = root / "cases.json.tmp"
+    tmp.write_text(json.dumps({"items": items[-200:]}, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(root / "cases.json")
+
+
+def gold_report() -> dict:
+    file = gold_dir() / "report.json"
+    if not file.is_file():
+        return {}
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def gold_save_report(rec: dict) -> None:
+    root = gold_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = root / "report.json.tmp"
+    tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(root / "report.json")
+
+
+def gold_add(title: str, text: str, expect, note: str = "") -> dict:
+    body = str(text or "").strip()
+    if len(body) < 200:
+        raise ValueError("样本至少 200 字，太短没法定标")
+    if len(body) > 20000:
+        raise ValueError("样本太长了，先截到 2 万字以内")
+    try:
+        want = float(expect)
+    except (TypeError, ValueError):
+        raise ValueError("期望总分要给 0-100 的数字") from None
+    if not 0 <= want <= 100:
+        raise ValueError("期望总分要在 0-100 之间")
+    case = {
+        "id": "g-%d" % int(time.time() * 1000),
+        "title": str(title or "").strip()[:40] or "未命名样本",
+        "text": body,
+        "expect": round(want, 1),
+        "note": str(note or "").strip()[:200],
+        "added": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    with GOLD_LOCK:
+        items = gold_cases()
+        items.append(case)
+        gold_save_cases(items)
+    return case
+
+
+def gold_delete(case_id: str) -> bool:
+    with GOLD_LOCK:
+        items = gold_cases()
+        kept = [row for row in items if row.get("id") != case_id]
+        if len(kept) == len(items):
+            return False
+        gold_save_cases(kept)
+    return True
+
+
+def score_text(judge: str, text: str, slot: str = "黄金样本", agent: str = "") -> dict:
+    """不落盘地给一段文本打分，用于校准。"""
+    payload = {
+        "model": judge,
+        "temperature": 0.2,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": "你是 GEO 评分员。只打分，不改稿；这是人工标注的校准样本，按同一把尺子给分。"},
+            {"role": "user", "content": score_prompt(slot, text, agent)},
+        ],
+        "tools": [SCORE_TOOL],
+        "tool_choice": "required",
+        "reasoning_effort": "low",
+    }
+    calls, err = tool_round(payload)
+    call = next((item for item in calls if item.get("name") == "geo_score"), None)
+    if not call:
+        raise RuntimeError(err or "模型没有调用评分工具")
+    args = parse_args(call.get("arguments") or "")
+    total, dims, points, coverage = score_points(args.get("dims"))
+    if not dims:
+        raise RuntimeError("没有识别出维度")
+    weakest = str(args.get("weakest") or "")
+    if weakest not in dims:
+        weakest = min(dims, key=lambda key: dims[key])
+    return {
+        "total": total,
+        "coverage": coverage,
+        "dims": dims,
+        "points": points,
+        "weakest": weakest,
+        "notes": [str(note).strip()[:200] for note in (args.get("notes") or []) if str(note).strip()][:5],
+    }
+
+
+def run_gold_job(judge: str) -> None:
+    try:
+        cases = gold_cases()
+        rows = []
+        for case in cases:
+            row = {
+                "id": case.get("id"),
+                "title": case.get("title"),
+                "expect": case.get("expect"),
+                "chars": len(str(case.get("text") or "")),
+            }
+            try:
+                got = score_text(judge, str(case.get("text") or ""))
+                row["total"] = got["total"]
+                row["diff"] = round(got["total"] - float(case.get("expect") or 0), 1)
+                row["weakest"] = got["weakest"]
+                row["coverage"] = got["coverage"]
+            except Exception as err:  # 单条失败不影响整轮
+                row["error"] = str(err)[:200]
+            rows.append(row)
+        ok = [row for row in rows if "total" in row]
+        mae = round(sum(abs(row["diff"]) for row in ok) / len(ok), 1) if ok else None
+        bias = round(sum(row["diff"] for row in ok) / len(ok), 1) if ok else None
+        gold_save_report({
+            "status": "done",
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "judge": judge,
+            "count": len(rows),
+            "mae": mae,
+            "bias": bias,
+            "rows": rows,
+        })
+    except Exception as err:
+        gold_save_report({
+            "status": "failed",
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "judge": judge,
+            "error": str(err)[:300],
+            "rows": [],
+        })
+
+
+def gold_start(judge: str = "") -> dict:
+    known = model_ids()
+    pick = judge if judge in known else (known[0] if known else "")
+    if not pick:
+        raise ValueError("没有可用模型")
+    if not gold_cases():
+        raise ValueError("黄金集是空的，先加一篇带人工分的样本")
+    if gold_report().get("status") == "running":
+        raise ValueError("上一轮校准还在跑")
+    gold_save_report({
+        "status": "running",
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "judge": pick,
+        "count": len(gold_cases()),
+        "rows": [],
+    })
+    threading.Thread(target=run_gold_job, args=(pick,), daemon=True).start()
+    return gold_report()
+
+
 def export_readme(project: Path, board: dict, plans: list[dict]) -> str:
     lines = [
         f"# {project.name} · 交付包",
@@ -3935,6 +4116,28 @@ def self_test() -> None:
     )
     assert summary["brand_hits"] == 1 and summary["brand_rate"] == 0.5, summary
     assert summary["competitors"][0] == {"name": "九牧", "n": 1}, summary
+    # 黄金集：增删与校验（打分要联网，离线只测存取）
+    saved_gold = os.environ.get("GEO_GOLD_DIR")
+    os.environ["GEO_GOLD_DIR"] = tempfile.mkdtemp(prefix="geo-gold-")
+    try:
+        with_case = gold_add("样例", "甲" * 300, 62, "人工标 62")
+        assert len(gold_cases()) == 1 and gold_cases()[0]["expect"] == 62.0
+        assert gold_delete(with_case["id"]) is True and gold_cases() == []
+        try:
+            gold_add("太短", "甲" * 50, 60)
+            raise SystemExit("短样本未被拒")
+        except ValueError:
+            pass
+        try:
+            gold_add("分数越界", "甲" * 300, 120)
+            raise SystemExit("越界分数未被拒")
+        except ValueError:
+            pass
+    finally:
+        if saved_gold is None:
+            os.environ.pop("GEO_GOLD_DIR", None)
+        else:
+            os.environ["GEO_GOLD_DIR"] = saved_gold
     assert "不能读" in fetch_url("http://127.0.0.1/")
     # 检索：解析、编号、预算、引用校验，全部离线
     markup = (
@@ -4168,6 +4371,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parts, qs = self._parts()
+        if parts == ["goldenset"]:
+            cases = gold_cases()
+            slim = [
+                {
+                    "id": case.get("id"),
+                    "title": case.get("title"),
+                    "expect": case.get("expect"),
+                    "note": case.get("note"),
+                    "chars": len(str(case.get("text") or "")),
+                    "added": case.get("added"),
+                }
+                for case in cases
+            ]
+            self._json(200, {"ok": True, "cases": slim, "report": gold_report()})
+            return
         if parts == ["health"]:
             self._json(200, {
                 "ok": True,
@@ -4324,6 +4542,45 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parts, _qs = self._parts()
+        if parts == ["goldenset"]:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0 or length > 1_500_000:
+                self._json(400, {"ok": False, "error": "请求体无效"})
+                return
+            try:
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._json(400, {"ok": False, "error": "JSON 无效"})
+                return
+            try:
+                case = gold_add(
+                    str(payload.get("title") or ""),
+                    str(payload.get("text") or ""),
+                    payload.get("expect"),
+                    str(payload.get("note") or ""),
+                )
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "case": {
+                "id": case["id"], "title": case["title"], "expect": case["expect"],
+            }})
+            return
+        if parts == ["goldenset", "calibrate"]:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = {}
+            if length > 0:
+                try:
+                    payload = json.loads(self.rfile.read(length).decode("utf-8")) or {}
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    payload = {}
+            try:
+                report = gold_start(str(payload.get("judge") or ""))
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "report": report})
+            return
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > 1_500_000:
             self._json(400, {"ok": False, "error": "请求体无效"})
@@ -4570,6 +4827,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         parts, _qs = self._parts()
+        if len(parts) == 2 and parts[0] == "goldenset":
+            if not gold_delete(parts[1]):
+                self._json(404, {"ok": False, "error": "没有这条样本"})
+                return
+            self._json(200, {"ok": True})
+            return
         if len(parts) == 2 and parts[0] == "projects":
             try:
                 delete_project(parts[1])

@@ -365,6 +365,38 @@
     sel.value = keep;
   }
 
+  function goldStatus(data) {
+    var report = data.report || {};
+    var count = (data.cases || []).length;
+    if (report.status === "running") return "校准中…（" + (report.count || count) + " 篇）";
+    if (report.status === "failed") return "上次失败：" + (report.error || "");
+    if (report.status === "done" && report.mae != null) {
+      var bias = Number(report.bias || 0);
+      var dir = bias > 0 ? "偏松" : bias < 0 ? "偏紧" : "不偏";
+      return "MAE " + report.mae + " · " + dir + " " + Math.abs(bias) + " · " + report.count +
+        " 篇 · 裁判 " + shortModel(report.judge) + " · 样本 " + count + " 篇";
+    }
+    return "样本 " + count + " 篇，还没跑过校准";
+  }
+
+  function loadGold() {
+    api("goldenset").then(function (data) {
+      $("cal-status").textContent = goldStatus(data);
+    }).catch(function () {
+      $("cal-status").textContent = "读取校准状态失败";
+    });
+  }
+
+  function pollGold(n) {
+    if (n > 120) return;
+    setTimeout(function () {
+      api("goldenset").then(function (data) {
+        $("cal-status").textContent = goldStatus(data);
+        if ((data.report || {}).status === "running") pollGold(n + 1);
+      }).catch(function () { pollGold(n + 1); });
+    }, 4000);
+  }
+
   function agentCard(text) {
     var card = document.createElement("section");
     card.className = "agent-card";
@@ -898,6 +930,7 @@
       }
       showPanel("chat");
       showBoards();
+      loadGold();
       return loadChats().then(function () {
         if (state.chats.length) return openChat(state.chats[0].id);
         renderHistory();
@@ -1973,6 +2006,36 @@
     if (!state.project) { toast("先进入一个项目", true); return; }
     location.href = "/geo/api/projects/" + encodeURIComponent(state.project) + "/export";
     toast("正在打包：三个文件夹、AGENT.md、评分与排期");
+  });
+  $("btn-cal").addEventListener("click", function () {
+    api("goldenset/calibrate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({})
+    }).then(function () {
+      $("cal-status").textContent = "校准中…";
+      toast("校准开始：每篇一次评分，跑完状态会更新");
+      pollGold(0);
+    }).catch(function (err) { toast(err.message, true); });
+  });
+  $("btn-cal-add").addEventListener("click", function () {
+    var text = $("cal-text").value.trim();
+    if (!text) { toast("先粘贴一篇稿子", true); return; }
+    api("goldenset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: $("cal-title").value,
+        text: text,
+        expect: Number($("cal-expect").value)
+      })
+    }).then(function () {
+      toast("已加入黄金集");
+      $("cal-title").value = "";
+      $("cal-text").value = "";
+      $("cal-expect").value = "";
+      loadGold();
+    }).catch(function (err) { toast(err.message, true); });
   });
   $("judge-select").addEventListener("change", function () {
     if (!state.project) return;

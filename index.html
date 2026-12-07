@@ -140,6 +140,23 @@
           </label>
         </div>
       </header>
+      <section class="cal-box">
+        <div class="row">
+          <button type="button" id="btn-cal">跑评分校准</button>
+          <span id="cal-status" class="hint">还没有样本</span>
+        </div>
+        <details>
+          <summary>加一篇带人工分的样本</summary>
+          <div class="cal-form">
+            <input id="cal-title" placeholder="样本标题" maxlength="40" aria-label="样本标题">
+            <textarea id="cal-text" rows="4" placeholder="粘贴一篇稿子全文（至少 200 字）" aria-label="样本正文"></textarea>
+            <div class="row">
+              <input id="cal-expect" type="number" min="0" max="100" step="0.1" placeholder="你给的总分 0-100" aria-label="期望总分">
+              <button type="button" id="btn-cal-add">加入黄金集</button>
+            </div>
+          </div>
+        </details>
+      </section>
       <div id="judge-empty" class="empty-state judge-empty">
         <div class="empty-icon">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5h14M5 12h9M5 19h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m17 16 2.5 2.5L17 21" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
