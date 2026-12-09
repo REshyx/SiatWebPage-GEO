@@ -464,10 +464,84 @@
     return card;
   }
 
+  function benchmarkCard(profiles) {
+    var card = document.createElement("section");
+    card.className = "pre-model bm-card";
+    var head = document.createElement("div");
+    head.className = "pre-model-head";
+    var h3 = document.createElement("h3");
+    h3.textContent = "标杆配方";
+    var badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = profiles.length + " 份";
+    head.appendChild(h3);
+    head.appendChild(badge);
+    card.appendChild(head);
+    profiles.forEach(function (row) { card.appendChild(benchmarkItem(row)); });
+    return card;
+  }
+
+  function benchmarkItem(profile) {
+    var item = document.createElement("article");
+    item.className = "bm-item";
+
+    var top = document.createElement("div");
+    top.className = "bm-top";
+    var name = document.createElement("strong");
+    name.textContent = profile.name || "未命名标杆";
+    var meta = document.createElement("span");
+    meta.className = "hint";
+    var beats = profile.beats || [];
+    var bits = [beats.length + " 段节拍"];
+    if ((profile.hooks || []).length) bits.push((profile.hooks || []).length + " 条钩子");
+    if (profile.created) bits.push(relTime(profile.created));
+    meta.textContent = bits.join(" · ");
+    var del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "删除";
+    del.addEventListener("click", function () {
+      if (!window.confirm("删除「" + name.textContent + "」这份标杆配方？")) return;
+      api("projects/" + encodeURIComponent(state.project) + "/benchmark/" + encodeURIComponent(profile.id), {
+        method: "DELETE"
+      }).then(function () { loadPrelim(); })
+        .catch(function (err) { toast(err.message, true); });
+    });
+    top.appendChild(name);
+    top.appendChild(meta);
+    top.appendChild(del);
+    item.appendChild(top);
+
+    if (beats.length) {
+      var chain = document.createElement("p");
+      chain.className = "bm-beats";
+      chain.textContent = beats.map(function (b) { return b.beat; }).join(" → ");
+      item.appendChild(chain);
+    }
+    if (profile.theme) {
+      var theme = document.createElement("p");
+      theme.className = "bm-line";
+      theme.textContent = "主题：" + profile.theme;
+      item.appendChild(theme);
+    }
+    if ((profile.hooks || []).length) {
+      var hook = document.createElement("p");
+      hook.className = "bm-line";
+      hook.textContent = "钩子：" + profile.hooks[0];
+      item.appendChild(hook);
+    }
+    return item;
+  }
+
   function loadPrelim() {
     var box = $("prelim");
     if (!state.project || state.agentEditing) return;
-    api("projects/" + encodeURIComponent(state.project) + "/board?kind=files").then(function (data) {
+    var board = api("projects/" + encodeURIComponent(state.project) + "/board?kind=files");
+    var bench = api("projects/" + encodeURIComponent(state.project) + "/benchmark").catch(function () {
+      return { profiles: [] };
+    });
+    Promise.all([board, bench]).then(function (res) {
+      var data = res[0] || {};
+      var profiles = ((res[1] || {}).profiles) || [];
       if (state.agentEditing) return;
       var files = (data.board && data.board.files) || [];
       var models = [];
@@ -476,6 +550,7 @@
       });
       box.innerHTML = "";
       box.appendChild(agentCard((data.board && data.board.agent) || ""));
+      if (profiles.length) box.appendChild(benchmarkCard(profiles));
       if (!models.length) {
         box.appendChild(emptyState({
           icon: "inbox",

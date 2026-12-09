@@ -32,6 +32,7 @@ SKILLS = {
     "media": "媒体提示词",
     "score": "GEO 评分",
     "plan": "投放排期",
+    "benchmark": "标杆拆解",
 }
 EFFORTS = ("low", "medium", "high", "xhigh")
 MAX_ROUNDS = 20
@@ -142,6 +143,12 @@ MEDIA_JOBS = threading.Semaphore(2)
 MEDIA_LOCK = threading.Lock()
 
 # 联网检索：链路按顺序降级，缺密钥的引擎自动跳过
+BENCHMARK_DIR = "标杆"
+BENCHMARK_INDEX = "index.json"
+BENCHMARK_BEATS = ("hook", "setup", "value", "proof", "payoff", "cta", "unknown")
+BENCHMARK_LOCK = threading.Lock()
+BENCHMARK_CONTEXT_MAX = 1400
+
 BANK_DIR = "信源库"
 SEARCH_MAX_TOTAL = int(os.environ.get("GEO_SEARCH_MAX", "24"))
 SEARCH_MAX_MODEL = int(os.environ.get("GEO_SEARCH_PER_MODEL", "8"))
@@ -211,6 +218,10 @@ duration 取 5/8/10/15，resolution 取 480p/768p，ratio 取 16:9/9:16/1:1。""
 排期由系统在你落盘后单独跑一次：它会拿媒体种子库、AGENT.md 的预算口径和你写的稿子去排。
 你这一轮要做的：把稿子写完整；把品牌、品类、预算口径、决策阶段、目标平台这些排期要用的事实写进 AGENT.md。
 用户没给预算就提醒一句，别自己编数字。""",
+    "benchmark": """【技能·标杆拆解】用户贴来一段口播文案时，把它拆成能复用的配方，不要写成文章。
+拆这九项：主题（一句话）、受众（年龄/性别/痛点/兴趣）、语气、内容支柱（3-6 条选题方向）、节拍序列（hook/setup/value/proof/payoff/cta，每段给开始和结束的百分比，按时间顺序，至少 3 段）、钩子库（原文里的开场句，1-3 条）、CTA 库（原文里的行动号召，1-3 条）、画面（景别/运镜/布光/布局，按文案推断，标「推断」）、风险（绝对化用语、无出处数字之类，没有就留空）。
+拆完调一次 geo_benchmark 存进项目，再写一句不超过 5 行的摘要给用户，不要重复全文。
+配方是结构参考，不是事实来源：文案里没有的事实不要补，也不要把推断写成实测。""",
 }
 
 # ---- GEO 评分维度：口径照搬交付包 SubModule_08/_10_配置管理/config.py ----
@@ -346,6 +357,7 @@ def ensure_layout(path: Path) -> None:
     for slot in SLOTS:
         (path / slot).mkdir(parents=True, exist_ok=True)
     (path / SOURCE_DIR).mkdir(parents=True, exist_ok=True)
+    (path / BENCHMARK_DIR).mkdir(parents=True, exist_ok=True)
     (path / MEDIA_DIR / "images").mkdir(parents=True, exist_ok=True)
     (path / MEDIA_DIR / "videos").mkdir(parents=True, exist_ok=True)
     (path / "viz").mkdir(parents=True, exist_ok=True)
@@ -417,6 +429,271 @@ def delete_source(project: Path, name: str) -> None:
     dest = source_file(project, name)
     if dest.is_file():
         dest.unlink()
+
+
+def benchmark_root(project: Path) -> Path:
+    root = project / BENCHMARK_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def benchmark_items(project: Path) -> list[dict]:
+    file = benchmark_root(project) / BENCHMARK_INDEX
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return []
+    return [row for row in items if isinstance(row, dict) and row.get("id")]
+
+
+def benchmark_write_items(project: Path, items: list[dict]) -> None:
+    file = benchmark_root(project) / BENCHMARK_INDEX
+    body = json.dumps({"items": items}, ensure_ascii=False, indent=2)
+    tmp = file.with_name(BENCHMARK_INDEX + ".tmp")
+    tmp.write_text(body, encoding="utf-8")
+    tmp.replace(file)
+
+
+def benchmark_load(project: Path, bid: str) -> dict | None:
+    if not project_id_ok(bid):
+        return None
+    file = benchmark_root(project) / bid / "profile.json"
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def benchmark_latest(project: Path) -> dict | None:
+    for row in benchmark_items(project):
+        record = benchmark_load(project, str(row.get("id") or ""))
+        if record:
+            return record
+    return None
+
+
+def _bm_text(value, limit: int) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
+
+
+def _bm_list(value, limit: int, item_limit: int) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for item in value:
+        text = _bm_text(item, item_limit)
+        if text and text not in out:
+            out.append(text)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _bm_num(value, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _bm_beats(value) -> list[dict]:
+    beats: list[dict] = []
+    for raw in value or []:
+        if not isinstance(raw, dict):
+            continue
+        beat = str(raw.get("beat") or "").strip().lower()
+        if beat not in BENCHMARK_BEATS:
+            beat = "unknown"
+        start = max(0.0, min(100.0, _bm_num(raw.get("start_pct"))))
+        end = max(start, min(100.0, _bm_num(raw.get("end_pct"), start)))
+        beats.append({
+            "beat": beat,
+            "start_pct": round(start, 1),
+            "end_pct": round(end, 1),
+            "function": _bm_text(raw.get("function"), 80),
+        })
+        if len(beats) >= 24:
+            break
+    beats.sort(key=lambda row: row["start_pct"])
+    return beats
+
+
+def benchmark_normalize(args: dict, model: str = "") -> dict:
+    beats = _bm_beats(args.get("beats"))
+    if len(beats) < 3:
+        raise ValueError("节拍至少 3 段，每段要有 beat、start_pct、end_pct")
+    hooks = _bm_list(args.get("hooks"), 6, 120)
+    ctas = _bm_list(args.get("ctas"), 6, 160)
+    if not hooks:
+        raise ValueError("至少要给 1 条钩子")
+    if not ctas:
+        raise ValueError("至少要给 1 条 CTA")
+    audience = args.get("audience") if isinstance(args.get("audience"), dict) else {}
+    visual = args.get("visual") if isinstance(args.get("visual"), dict) else {}
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    record = {
+        "id": "bm_" + sha1_text(f"{args.get('name')}|{now}|{time.time()}")[:10],
+        "name": _bm_text(args.get("name"), 40) or "未命名标杆",
+        "source": _bm_text(args.get("source"), 160) or "用户提供的口播文案",
+        "theme": _bm_text(args.get("theme"), 200),
+        "audience": {
+            "age": _bm_text(audience.get("age"), 40),
+            "gender": _bm_text(audience.get("gender"), 40),
+            "pain_points": _bm_list(audience.get("pain_points"), 6, 60),
+            "interests": _bm_list(audience.get("interests"), 6, 40),
+        },
+        "tone": _bm_text(args.get("tone"), 300),
+        "pillars": _bm_list(args.get("pillars"), 8, 60),
+        "beats": beats,
+        "hooks": hooks,
+        "ctas": ctas,
+        "visual": {
+            key: _bm_text(visual.get(key), 120)
+            for key in ("shot_mix", "camera", "lighting", "layout", "subtitle")
+            if _bm_text(visual.get(key), 120)
+        },
+        "risks": _bm_list(args.get("risks"), 6, 100),
+        "tags": _bm_list(args.get("tags"), 8, 24),
+        "model": _bm_text(model, 80),
+        "created": now,
+    }
+    return record
+
+
+def benchmark_markdown(record: dict) -> str:
+    lines = [f"# 标杆配方：{record.get('name')}", ""]
+    lines.append(f"- 来源：{record.get('source')}")
+    lines.append(f"- 生成：{record.get('created')} · {record.get('model') or '未知模型'}")
+    lines.append("- 节拍：" + " → ".join(row["beat"] for row in record.get("beats") or []))
+    lines.append("")
+    if record.get("theme"):
+        lines += ["## 主题", "", record["theme"], ""]
+    audience = record.get("audience") or {}
+    if any(audience.values()):
+        lines += ["## 受众", ""]
+        if audience.get("age"):
+            lines.append(f"- 年龄：{audience['age']}")
+        if audience.get("gender"):
+            lines.append(f"- 性别：{audience['gender']}")
+        if audience.get("pain_points"):
+            lines.append("- 痛点：" + "、".join(audience["pain_points"]))
+        if audience.get("interests"):
+            lines.append("- 兴趣：" + "、".join(audience["interests"]))
+        lines.append("")
+    if record.get("tone"):
+        lines += ["## 语气", "", record["tone"], ""]
+    if record.get("pillars"):
+        lines += ["## 内容支柱", ""]
+        lines += [f"- {item}" for item in record["pillars"]]
+        lines.append("")
+    if record.get("beats"):
+        lines += ["## 节拍表", "", "| # | 节拍 | 区间 | 作用 |", "|---:|---|---|---|"]
+        for index, row in enumerate(record["beats"], 1):
+            lines.append(
+                f"| {index} | {row['beat']} | {row['start_pct']:g}%-{row['end_pct']:g}% | {row['function']} |"
+            )
+        lines.append("")
+    if record.get("hooks"):
+        lines += ["## 钩子", ""]
+        lines += [f"- {item}" for item in record["hooks"]]
+        lines.append("")
+    if record.get("ctas"):
+        lines += ["## CTA", ""]
+        lines += [f"- {item}" for item in record["ctas"]]
+        lines.append("")
+    visual = record.get("visual") or {}
+    if visual:
+        lines += ["## 画面（推断）", ""]
+        labels = {
+            "shot_mix": "景别", "camera": "运镜", "lighting": "布光",
+            "layout": "布局", "subtitle": "字幕",
+        }
+        lines += [f"- {labels.get(key, key)}：{val}" for key, val in visual.items()]
+        lines.append("")
+    if record.get("risks"):
+        lines += ["## 风险提示", ""]
+        lines += [f"- {item}" for item in record["risks"]]
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def benchmark_save(project: Path, args: dict, model: str = "") -> dict:
+    ensure_layout(project)
+    record = benchmark_normalize(args, model)
+    with BENCHMARK_LOCK:
+        items = benchmark_items(project)
+        same = next((row for row in items if row.get("name") == record["name"]), None)
+        if same:
+            record["id"] = str(same.get("id"))
+            record["created"] = str(same.get("created") or record["created"])
+        folder = benchmark_root(project) / record["id"]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "profile.json").write_text(
+            json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+        (folder / "profile.md").write_text(benchmark_markdown(record), encoding="utf-8")
+        row = {
+            "id": record["id"],
+            "name": record["name"],
+            "source": record["source"],
+            "theme": record["theme"],
+            "created": record["created"],
+            "model": record["model"],
+            "beats": len(record["beats"]),
+            "hooks": len(record["hooks"]),
+            "ctas": len(record["ctas"]),
+        }
+        items = [row2 for row2 in items if row2.get("id") != record["id"]]
+        items.insert(0, row)
+        benchmark_write_items(project, items)
+    return record
+
+
+def benchmark_delete(project: Path, bid: str) -> bool:
+    if not project_id_ok(bid):
+        return False
+    with BENCHMARK_LOCK:
+        items = benchmark_items(project)
+        kept = [row for row in items if row.get("id") != bid]
+        if len(kept) == len(items):
+            return False
+        benchmark_write_items(project, kept)
+        folder = benchmark_root(project) / bid
+        if folder.is_dir():
+            shutil.rmtree(folder, ignore_errors=True)
+    return True
+
+
+def benchmark_context(project: Path) -> str:
+    record = benchmark_latest(project)
+    if not record:
+        return ""
+    lines = [f"【本项目标杆配方：{record.get('name')}】"]
+    beats = record.get("beats") or []
+    if beats:
+        lines.append("节拍：" + " → ".join(
+            f"{row['beat']}({row['start_pct']:g}-{row['end_pct']:g}%)" for row in beats[:12]))
+    if record.get("hooks"):
+        lines.append("钩子：" + " / ".join(record["hooks"][:2]))
+    if record.get("ctas"):
+        lines.append("CTA：" + " / ".join(record["ctas"][:2]))
+    audience = record.get("audience") or {}
+    bits = []
+    if audience.get("age"):
+        bits.append(f"年龄 {audience['age']}")
+    if audience.get("pain_points"):
+        bits.append("痛点 " + "、".join(audience["pain_points"][:3]))
+    if bits:
+        lines.append("受众：" + "；".join(bits))
+    if record.get("tone"):
+        lines.append("语气：" + record["tone"])
+    if record.get("pillars"):
+        lines.append("支柱：" + "、".join(record["pillars"][:5]))
+    lines.append("写稿可以按这个节拍和语气组织；配方只是结构参考，不是事实来源，事实仍要来自资料和检索。")
+    return "\n".join(lines)[:BENCHMARK_CONTEXT_MAX]
 
 
 def merge_agent(base: str, updates: list[str]) -> str:
@@ -548,15 +825,37 @@ def file_model(meta: dict, fname: str) -> str:
 
 
 class ProjectTools:
-    def __init__(self, snap: dict[tuple[str, str], str], meta: dict, bank=None):
+    def __init__(self, snap: dict[tuple[str, str], str], meta: dict, bank=None,
+                 project: Path | None = None, model: str = ""):
         self.snap = snap
         self.meta = meta
         self.bank = bank
+        self.project = project
+        self.model = model
         self.pending: dict[str, str] = {}
         self.adjustments: list[dict] = []
         self.reply = ""
         self.agent_text = ""
         self.committed = False
+        self.saved_benchmark = ""
+
+    def save_benchmark(self, args: dict) -> str:
+        if self.project is None:
+            return "这个回合不能写标杆配方"
+        if self.saved_benchmark:
+            return f"本轮已经存过「{self.saved_benchmark}」，一条对话只存一份配方；要改就下一轮再说"
+        try:
+            record = benchmark_save(self.project, args, self.model)
+        except ValueError as err:
+            return f"配方没存下来：{err}"
+        except OSError as err:
+            return f"配方没存下来：{err}"
+        self.saved_benchmark = record["name"]
+        return (
+            f"已存为标杆配方「{record['name']}」（{record['id']}），"
+            f"节拍 {len(record['beats'])} 段、钩子 {len(record['hooks'])} 条、CTA {len(record['ctas'])} 条。"
+            "下一轮写稿会自动带上这份配方。"
+        )
 
     def list_md(self) -> str:
         rows = []
@@ -727,6 +1026,85 @@ COMMIT_TOOL = {
                 },
             },
             "required": ["files", "adjustments", "reply"],
+        },
+    },
+}
+
+
+BENCHMARK_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "geo_benchmark",
+        "description": "把一段标杆口播文案拆成可复用的内容配方，存进本项目的「标杆」文件夹。同名的配方会被覆盖更新。存完之后下一轮写稿会自动带上它。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "配方名称，40 字内，如「面粉厂B2B口播标杆」"},
+                "source": {"type": "string", "description": "来源说明，如「用户提供的口播文案（512 字）」"},
+                "theme": {"type": "string", "description": "一句话主题"},
+                "audience": {
+                    "type": "object",
+                    "description": "受众画像；不确定的字段省略，不要编",
+                    "properties": {
+                        "age": {"type": "string"},
+                        "gender": {"type": "string"},
+                        "pain_points": {"type": "array", "items": {"type": "string"}},
+                        "interests": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "additionalProperties": False,
+                },
+                "tone": {"type": "string", "description": "语气风格，一句话"},
+                "pillars": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "内容支柱：这条内容能延展出的 3-6 个选题方向",
+                },
+                "beats": {
+                    "type": "array",
+                    "description": "节拍序列，按时间顺序，至少 3 段，区间是占全片时长的百分比 0-100",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "beat": {"type": "string", "enum": list(BENCHMARK_BEATS)},
+                            "start_pct": {"type": "number", "minimum": 0, "maximum": 100},
+                            "end_pct": {"type": "number", "minimum": 0, "maximum": 100},
+                            "function": {"type": "string", "description": "这一段干什么，一句话"},
+                        },
+                        "required": ["beat", "start_pct", "end_pct"],
+                        "additionalProperties": False,
+                    },
+                },
+                "hooks": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "钩子库：原文里的开场句，1-3 条",
+                },
+                "ctas": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "CTA 库：原文里的行动号召，1-3 条",
+                },
+                "visual": {
+                    "type": "object",
+                    "description": "画面配方，按文案推断，不确定就省略",
+                    "properties": {
+                        "shot_mix": {"type": "string", "description": "景别组合，如「近景为主 + 特写强调数字」"},
+                        "camera": {"type": "string", "description": "运镜"},
+                        "lighting": {"type": "string", "description": "布光"},
+                        "layout": {"type": "string", "description": "画面布局"},
+                        "subtitle": {"type": "string", "description": "字幕样式"},
+                    },
+                    "additionalProperties": False,
+                },
+                "risks": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "合规风险：绝对化用语、无出处数字等；没有就留空数组",
+                },
+                "tags": {"type": "array", "items": {"type": "string"}, "description": "标签，方便以后筛"},
+            },
+            "required": ["name", "theme", "beats", "hooks", "ctas"],
+            "additionalProperties": False,
         },
     },
 }
@@ -1659,6 +2037,10 @@ def run_tool(tools: ProjectTools, name: str, args: dict, allow_commit: bool, ses
                 str(args.get("reply") or ""),
                 str(args.get("agent") or ""),
             )
+        if name == "geo_benchmark":
+            if emit:
+                emit("benchmark", {"model": model, "name": str(args.get("name") or "")})
+            return tools.save_benchmark(args)
         return f"没有这个工具: {name}"
     except Exception as err:
         return f"工具失败: {err}"
@@ -1677,6 +2059,7 @@ def system_prompt(model: str, fname: str, skills: list[str]) -> str:
         "流程没有先后：用户从哪件事说起都可以，技能只是补全提示，不是步骤开关。",
         "快照在本轮开始时冻结。其他模型正在写的内容要等用户下一句才看得见。",
         "对话记录不是事实来源。事实写进 md，并注明出处。",
+        "系统拆出来的「标杆」配方放在项目的标杆文件夹，只作结构参考：写稿可以按它的节拍和语气组织，但它不是事实来源。",
         "进行完整推理。不要把推理过程写进给用户的正文。",
     ]
     for sid in skills:
@@ -1703,10 +2086,13 @@ def prior_messages(history: list[dict], model: str) -> list[dict]:
 def run_model(model: str, project: Path, snap: dict, user_text: str, skills: list[str], effort: str, history: list[dict], emit, session=None) -> dict:
     fname = model_filename(model)
     meta = read_meta(project)
-    tools = ProjectTools(snap, meta, session.bank if session else None)
+    tools = ProjectTools(snap, meta, session.bank if session else None, project, model)
     msgs: list[dict] = [{"role": "system", "content": system_prompt(model, fname, skills)}]
     msgs.extend(prior_messages(history, model))
     context = _project_context(snap)
+    benchmark = benchmark_context(project)
+    if benchmark:
+        context = context + "\n\n" + benchmark
     msgs.append({"role": "user", "content": user_text + context})
     visible: list[str] = []
     think_parts: list[str] = []
@@ -1727,12 +2113,15 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
         for rnd in range(MAX_ROUNDS):
             rounds = rnd + 1
             emit("status", {"model": model, "text": f"第 {rounds} 轮"})
+            offered = list(READ_TOOLS)
+            if "benchmark" in skills:
+                offered.append(BENCHMARK_TOOL)
             payload = {
                 "model": model,
                 "temperature": 0.3,
                 "stream": True,
                 "messages": msgs,
-                "tools": READ_TOOLS,
+                "tools": offered,
                 "tool_choice": "auto",
                 "reasoning_effort": effort,
             }
@@ -3327,6 +3716,18 @@ def export_bundle(project: Path) -> bytes:
         if versions.is_dir():
             for file in sorted(versions.glob("*.md"))[-30:]:
                 zf.writestr(f"历史版本/{file.name}", file.read_text(encoding="utf-8"))
+        bench = project / BENCHMARK_DIR
+        if bench.is_dir():
+            index = bench / BENCHMARK_INDEX
+            if index.is_file():
+                zf.writestr(f"{BENCHMARK_DIR}/{BENCHMARK_INDEX}", index.read_text(encoding="utf-8"))
+            for folder in sorted(bench.iterdir()):
+                if not folder.is_dir():
+                    continue
+                for name in ("profile.md", "profile.json"):
+                    file = folder / name
+                    if file.is_file():
+                        zf.writestr(f"{BENCHMARK_DIR}/{folder.name}/{name}", file.read_text(encoding="utf-8"))
         zf.writestr("README.md", export_readme(project, board, plans))
     return buf.getvalue()
 
@@ -4461,6 +4862,24 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send_blob(file)
             return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "benchmark":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                items = benchmark_items(path)
+                profiles = [benchmark_load(path, str(row.get("id") or "")) for row in items]
+                self._json(200, {
+                    "ok": True,
+                    "items": items,
+                    "profiles": [row for row in profiles if row],
+                    "latest": benchmark_latest(path),
+                })
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "chats":
             try:
                 path = project_dir(parts[1])
@@ -4679,6 +5098,23 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "probe": rec})
             return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "benchmark":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                record = benchmark_save(path, payload, str(payload.get("model") or ""))
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except OSError as err:
+                self._json(500, {"ok": False, "error": f"写入失败: {err}"})
+                return
+            self._json(200, {"ok": True, "profile": record})
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "repair":
             try:
                 path = project_dir(parts[1])
@@ -4854,6 +5290,24 @@ class Handler(BaseHTTPRequestHandler):
                 return
             except FileNotFoundError:
                 self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except OSError as err:
+                self._json(500, {"ok": False, "error": f"删除失败: {err}"})
+                return
+            self._json(200, {"ok": True})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "benchmark":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                if not benchmark_delete(path, parts[3]):
+                    raise FileNotFoundError
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这份配方"})
                 return
             except OSError as err:
                 self._json(500, {"ok": False, "error": f"删除失败: {err}"})

@@ -1000,6 +1000,25 @@ button svg { flex: 0 0 auto; }
   overflow-wrap: anywhere;
 }
 
+.bm-card { display: grid; gap: 10px; }
+.bm-item {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper-2);
+}
+.bm-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.bm-top strong { font-size: 13.5px; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+.bm-top .hint { flex: 1 1 auto; }
+.bm-top button { padding: 3px 9px; font-size: 12px; }
+.bm-beats {
+  margin: 0 0 4px;
+  font: 12.5px/1.6 var(--mono);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.bm-line { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .trio article {
   min-width: 0;
