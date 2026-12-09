@@ -2002,6 +2002,15 @@
   }
   $("btn-copy").addEventListener("click", function () { makeReport("copy"); });
   $("btn-sel").addEventListener("click", function () { makeReport("selection"); });
+  $("btn-report").addEventListener("click", function () {
+    if (!state.project) { toast("先进入一个项目", true); return; }
+    var win = window.open(
+      "viz/report.html?project=" + encodeURIComponent(state.project) + "&t=" + Date.now(),
+      "_blank"
+    );
+    if (!win) toast("浏览器拦了新窗口，允许弹窗后再点一次", true);
+    else toast("报告在新窗口打开，点「打印 / 另存为 PDF」");
+  });
   $("btn-pack").addEventListener("click", function () {
     if (!state.project) { toast("先进入一个项目", true); return; }
     location.href = "/geo/api/projects/" + encodeURIComponent(state.project) + "/export";

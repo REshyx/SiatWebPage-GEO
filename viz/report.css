@@ -1,0 +1,404 @@
+/* 项目研究报告 —— 打印用版式，参照交付级报告的排版口径
+   A4 / 仿宋正文 12.1pt / 黑体章节题 13.8pt / 楷体通俗解释 10.8pt
+   屏幕上是预览稿纸，打印时由 @page 接管边距与页脚页码 */
+
+:root {
+  --ink: #1a1a1a;
+  --navy: #1a365d;
+  --navy-2: #2c5282;
+  --muted: #5a6573;
+  --faint: #666666;
+  --rule: #c9d6e5;
+  --card: #fbfbfd;
+  --line: #e2e8f0;
+  --head: #eaf1f9;
+  --serif: "FangSong", "仿宋", "FangSong_GB2312", "STFangsong", serif;
+  --hei: "SimHei", "黑体", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --kai: "KaiTi", "楷体", "KaiTi_GB2312", "STKaiti", serif;
+  --song: "STZhongsong", "华文中宋", "SimSun", "宋体", serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 12.1pt;
+  line-height: 1.95;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* ---------- 屏幕上的工具条 ---------- */
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 20px;
+  background: #1d4e89;
+  color: #fff;
+  font-family: var(--hei);
+  font-size: 13px;
+}
+.tb-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.toolbar button {
+  font: 600 13px/1 var(--hei);
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+  color: #1d4e89;
+  cursor: pointer;
+}
+.toolbar button:hover { background: #eaf1f9; }
+.tb-hint { color: #cfe0f3; font-size: 12px; }
+.tb-back { color: #cfe0f3; text-decoration: none; font-size: 12px; }
+.tb-back:hover { color: #fff; text-decoration: underline; }
+
+/* ---------- 屏幕预览：一页稿纸 ---------- */
+@media screen {
+  body { background: #e8ecf1; padding: 24px 12px 60px; }
+  .doc {
+    width: 210mm;
+    min-height: 297mm;
+    margin: 0 auto;
+    padding: 34mm 26mm 30mm 28mm;
+    background: #fff;
+    box-shadow: 0 10px 34px rgba(20, 40, 70, .16);
+  }
+}
+
+/* ---------- 打印：边距与页码 ---------- */
+@page {
+  size: A4;
+  margin: 34mm 26mm 30mm 28mm;
+  @bottom-center {
+    content: "第 " counter(page) " 页 / 共 " counter(pages) " 页";
+    font-family: "FangSong", "仿宋", serif;
+    font-size: 10pt;
+    color: #666;
+  }
+}
+
+@media print {
+  body { background: #fff; padding: 0; }
+  .toolbar { display: none !important; }
+  .doc {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+    background: #fff;
+  }
+}
+
+.loading { color: var(--muted); }
+
+/* ---------- 封面 ---------- */
+.cover {
+  text-align: center;
+  padding-top: 26mm;
+  break-after: page;
+  page-break-after: always;
+}
+.cover .eyebrow {
+  margin: 0;
+  font-family: var(--song);
+  font-size: 13.8pt;
+  letter-spacing: .38em;
+  color: var(--navy-2);
+  text-indent: .38em;
+}
+.cover h1 {
+  margin: 16pt 0 6pt;
+  font-family: var(--song);
+  font-size: 26pt;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: var(--navy);
+  line-height: 1.4;
+}
+.cover .sub {
+  margin: 0;
+  font-family: var(--song);
+  font-size: 13pt;
+  letter-spacing: .22em;
+  color: var(--navy);
+  text-indent: .22em;
+}
+.cover .rule {
+  width: 58mm;
+  margin: 18pt auto 22pt;
+  border: 0;
+  border-top: 1pt solid #b9cde4;
+}
+.cover .party {
+  margin: 0 0 10pt;
+  font-family: var(--hei);
+  font-size: 12pt;
+  font-weight: 700;
+  color: var(--navy);
+}
+.cover .src {
+  margin: 0 auto 8pt;
+  max-width: 132mm;
+  font-size: 10.4pt;
+  line-height: 1.85;
+  color: #444;
+  text-align: center;
+}
+.cover .src.small { color: var(--faint); font-size: 10pt; }
+.cover .sign {
+  margin-top: 42mm;
+  font-family: var(--hei);
+  font-size: 12pt;
+  font-weight: 700;
+  color: var(--navy);
+  letter-spacing: .1em;
+}
+.cover .date {
+  margin-top: 6pt;
+  font-size: 10.4pt;
+  letter-spacing: .12em;
+  color: var(--faint);
+}
+
+/* ---------- 目录 ---------- */
+.toc-page { break-after: page; page-break-after: always; }
+.toc-h {
+  margin: 0 0 18pt;
+  font-family: var(--hei);
+  font-size: 13.8pt;
+  font-weight: 700;
+  letter-spacing: .6em;
+  color: var(--navy);
+  text-indent: .6em;
+  text-align: center;
+}
+.toc { margin: 0; padding: 0; list-style: none; counter-reset: toc; }
+.toc li {
+  margin: 0 0 9pt;
+  padding-left: 2.2em;
+  text-indent: -2.2em;
+  font-size: 11pt;
+  line-height: 1.8;
+  color: var(--ink);
+}
+.toc li .n { color: var(--navy-2); font-family: var(--hei); font-size: 10.5pt; }
+
+/* ---------- 章节：连续排版，像正式报告那样接排 ---------- */
+.chapter { margin-top: 26pt; }
+.chapter:first-of-type { margin-top: 0; }
+.chapter + .chapter { break-before: auto; page-break-before: auto; }
+
+h2.chapter-title {
+  margin: 0 0 15pt;
+  padding-bottom: 7pt;
+  border-bottom: .6pt solid var(--rule);
+  font-family: var(--hei);
+  font-size: 13.8pt;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--navy);
+  break-after: avoid;
+  page-break-after: avoid;
+}
+h3.sec {
+  margin: 18pt 0 7pt;
+  font-family: var(--hei);
+  font-size: 11.4pt;
+  font-weight: 700;
+  color: var(--navy);
+}
+p { margin: 0 0 8pt; text-indent: 2em; }
+p.no-indent, .no-indent { text-indent: 0; }
+strong { color: var(--navy); font-weight: 700; }
+
+/* ---------- 通俗解释 ---------- */
+.plain {
+  margin: 16pt 0 0;
+  padding: 9pt 14pt 9pt 14pt;
+  border-left: 3pt solid var(--navy-2);
+  background: #f2f6fb;
+  font-family: var(--kai);
+  font-size: 10.8pt;
+  line-height: 1.9;
+  color: var(--muted);
+  text-indent: 0;
+  break-inside: avoid;
+}
+.plain b { font-family: var(--hei); color: var(--navy-2); }
+
+/* ---------- 图表卡 ---------- */
+.figure {
+  margin: 16pt 0;
+  padding: 13pt 15pt 12pt;
+  border: .6pt solid var(--line);
+  border-radius: 6pt;
+  background: var(--card);
+  break-inside: avoid;
+}
+.fig-title {
+  margin: 0 0 10pt;
+  text-align: center;
+  font-family: var(--hei);
+  font-size: 9.6pt;
+  font-weight: 700;
+  color: var(--navy);
+  text-indent: 0;
+}
+.cap {
+  margin: 9pt 0 0;
+  font-size: 9.1pt;
+  line-height: 1.7;
+  color: var(--muted);
+  text-indent: 0;
+}
+.cap b { color: var(--navy); }
+
+/* 条形图 */
+.bars { display: flex; flex-direction: column; gap: 7pt; }
+.bar-row { display: flex; align-items: center; gap: 8pt; font-size: 9.2pt; }
+.bar-name {
+  flex: 0 0 118pt;
+  color: var(--muted);
+  text-align: right;
+  font-size: 8.6pt;
+  line-height: 1.35;
+  overflow: hidden;
+  word-break: break-all;
+}
+.bar-name em { font-style: normal; color: #8a97a8; font-size: 8pt; }
+.bar-track { position: relative; flex: 1 1 auto; height: 11pt; background: #eef2f7; border-radius: 3pt; }
+.bar-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3pt; background: #2c5282; }
+.bar-fill.low { background: #9bb3cc; }
+.bar-fill.warn { background: #b06a2c; }
+.bar-val { flex: 0 0 40pt; color: var(--navy); font-weight: 700; white-space: nowrap; }
+.bar-goal { position: absolute; top: -2pt; bottom: -2pt; width: 1pt; background: #b06a2c; }
+.bar-goal span { position: absolute; top: -10pt; left: -10pt; font-size: 7.5pt; color: #b06a2c; }
+
+/* 环形图 */
+.donut-wrap { display: flex; align-items: center; gap: 20pt; justify-content: center; }
+.donut {
+  position: relative;
+  width: 108pt; height: 108pt;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+.donut::after {
+  content: "";
+  position: absolute; inset: 27pt;
+  border-radius: 50%;
+  background: var(--card);
+}
+.donut-center {
+  position: absolute; inset: 27pt;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  font-family: var(--hei);
+  z-index: 2;
+}
+.donut-center b { font-size: 15pt; color: var(--navy); line-height: 1.2; }
+.donut-center span { font-size: 7.6pt; color: var(--muted); }
+.legend { display: flex; flex-direction: column; gap: 5pt; font-size: 9.2pt; }
+.legend div { display: flex; align-items: center; gap: 6pt; color: var(--muted); }
+.legend i { width: 8pt; height: 8pt; border-radius: 2pt; display: inline-block; flex: 0 0 auto; }
+.legend b { color: var(--navy); font-weight: 700; }
+
+/* ---------- 表格 ---------- */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10pt 0;
+  font-size: 9.6pt;
+  line-height: 1.65;
+  break-inside: auto;
+}
+thead th {
+  background: var(--head);
+  color: var(--navy);
+  font-family: var(--hei);
+  font-size: 9.4pt;
+  font-weight: 700;
+  text-align: left;
+  padding: 5pt 7pt;
+  border: .5pt solid #d5dfeb;
+  white-space: nowrap;
+}
+tbody td {
+  padding: 5pt 7pt;
+  border: .5pt solid var(--line);
+  vertical-align: top;
+  text-indent: 0;
+}
+tbody tr:nth-child(even) td { background: #fafcfd; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.key { white-space: nowrap; }
+tr { break-inside: avoid; }
+
+/* ---------- 徽标 ---------- */
+.tag {
+  display: inline-block;
+  padding: 0 5pt;
+  border-radius: 3pt;
+  font-family: var(--hei);
+  font-size: 8.4pt;
+  line-height: 1.55;
+  border: .5pt solid currentColor;
+}
+.tag.ok { color: #0f7a5a; }
+.tag.warn { color: #a35a06; }
+.tag.plain2 { color: var(--muted); }
+
+/* ---------- 嵌入的 Markdown ---------- */
+.md { font-size: 11.6pt; line-height: 1.92; }
+.md h1, .md h2, .md h3 {
+  font-family: var(--hei);
+  color: var(--navy);
+  line-height: 1.6;
+  margin: 16pt 0 7pt;
+  text-indent: 0;
+}
+.md h1 { font-size: 12.4pt; }
+.md h2 { font-size: 11.6pt; }
+.md h3 { font-size: 10.8pt; }
+.md p { margin: 0 0 7pt; text-indent: 2em; }
+.md ul, .md ol { margin: 6pt 0 9pt; padding-left: 2.4em; }
+.md li { margin: 0 0 5pt; line-height: 1.85; }
+.md strong { color: var(--navy); }
+.md blockquote {
+  margin: 10pt 0; padding: 6pt 12pt;
+  border-left: 3pt solid var(--rule);
+  color: var(--muted);
+  background: #f7f9fc;
+}
+.md blockquote p { text-indent: 0; }
+.md table { margin: 8pt 0; font-size: 9.2pt; }
+.md table th { white-space: nowrap; }
+.md table td:first-child { white-space: nowrap; }
+.md code { font-family: "Courier New", monospace; font-size: 10pt; }
+.md hr { border: 0; border-top: .6pt solid var(--line); margin: 14pt 0; }
+
+/* ---------- 附录 ---------- */
+.appendix { break-before: page; page-break-before: always; }
+
+.muted { color: var(--muted); }
+.small { font-size: 9.6pt; }
+.note-box {
+  margin: 12pt 0;
+  padding: 10pt 14pt;
+  border: .6pt dashed var(--rule);
+  border-radius: 5pt;
+  background: #fcfdfe;
+  font-size: 10.4pt;
+  line-height: 1.85;
+  color: var(--muted);
+  text-indent: 0;
+}

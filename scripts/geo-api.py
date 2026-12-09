@@ -4534,8 +4534,9 @@ class Handler(BaseHTTPRequestHandler):
                 kind = (qs.get("kind") or ["files"])[0]
                 if kind not in ("files", "copy", "selection"):
                     raise ValueError("类型无效")
-                if kind == "files":
-                    data = build_board(path, "files")
+                fresh = (qs.get("fresh") or [""])[0] in ("1", "true")
+                if kind == "files" or fresh:
+                    data = build_board(path, kind)
                 else:
                     file = path / "viz" / f"{kind}.json"
                     if not file.is_file():
