@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import html
+import http.client
 import ipaddress
 import json
 import logging
@@ -23,6 +24,8 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SLOTS = ("信息收集", "立项方案", "洞察汇总")
+COMMIT_PLACEHOLDERS = {"全文", "（全文）", "(全文)", "略", "...", "…", "同上"}
+MIN_COMMIT_CHARS = 120
 AGENT_FILE = "AGENT.md"
 SOURCE_DIR = "资料"
 SKILLS = {
@@ -252,6 +255,11 @@ DIM_HINTS = {
     "trust_compliance": "广告法红线与绝对化表述",
 }
 GEO_TARGET = 80
+
+
+def cn_today() -> str:
+    """服务器是 UTC；排期按中国日期判断「早于今天」，避免 16:00 后差一天。"""
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() + 8 * 3600))
 ABS_PATTERNS = (
     "最好", "最佳", "最强", "最高级", "国家级", "顶级", "极致", "绝对", "100%", "永久",
     "唯一", "独家", "第一品牌", "行业第一", "销量第一", "秒杀", "必看", "仅此一次",
@@ -916,6 +924,13 @@ class ProjectTools:
             text = str(body)
             if len(text) > MAX_COMMIT:
                 return "单份文稿过长"
+            probe = text.strip()
+            if len(probe) < MIN_COMMIT_CHARS or probe in COMMIT_PLACEHOLDERS:
+                return (
+                    f"「{slot}」只收到 {len(probe)} 字，像是占位符。"
+                    f"files.{slot} 里要放这份文稿的完整正文（Markdown 全文），不能只写「全文」两个字；"
+                    "如果你还没写完整，先补完再提交。"
+                )
             if not notes[slot]:
                 return f"改了「{slot}」就要说明改了什么"
             text, dropped = clean_citations(text, self.bank)
@@ -923,6 +938,9 @@ class ProjectTools:
             footer = "\n\n---\n本轮调整：" + "；".join(notes[slot]) + "\n"
             pending[slot] = text.rstrip() + footer
         agent_text = str(agent or "").strip()
+        if agent_text and (len(agent_text) < 80 or agent_text in COMMIT_PLACEHOLDERS or "#" not in agent_text[:40]):
+            # 模型偶尔把「更新 AGENT.md」也写成「...」；这种占位符绝不能覆盖共享底稿。
+            agent_text = ""
         if len(agent_text) > MAX_COMMIT:
             return "AGENT.md 过长"
         self.pending = pending
@@ -1005,7 +1023,7 @@ COMMIT_TOOL = {
                 "reply": {"type": "string", "description": "给用户看的本轮说明"},
                 "files": {
                     "type": "object",
-                    "description": "只包含有修改的文件夹，值是该份文稿全文",
+                    "description": "只包含有修改的文件夹。值必须是该份文稿的完整 Markdown 正文本身（至少 120 字），不能只写「全文」两个字或摘要。",
                     "properties": {slot: {"type": "string"} for slot in SLOTS},
                     "additionalProperties": False,
                 },
@@ -1550,7 +1568,7 @@ def search_bing(query: str, count: int) -> tuple[list[dict], list[str]]:
     """Bing 的 HTML 接口不吃 site: 算子，这里自己严格执行，宁可返回空也不返回错。"""
     clean, include, exclude = split_site_filters(query)
     _bing_throttle()
-    target = BING_BASE + "/search?" + urllib.parse.urlencode({"q": clean, "count": max(count, 10)})
+    target = BING_BASE + "/search?" + urllib.parse.urlencode({"q": clean, "count": max(count, 10), "adlt": "strict"})
     req = urllib.request.Request(
         target,
         headers={
@@ -1601,8 +1619,45 @@ def ready_engines() -> list[str]:
     return [name for name in SEARCH_CHAIN if name in ENGINES and engine_ready(name)]
 
 
+# 只去掉问句里的虚词，技术词（软件、医院、仿真）要留着，它们本身能判断话题是否相关。
+QUERY_STOP = {"怎么", "怎样", "哪些", "哪个", "什么", "如何", "为什么", "是否", "可以", "需要", "一个", "这个", "那个"}
+
+
+def query_terms(query: str) -> list[str]:
+    clean, _include, _exclude = split_site_filters(query)
+    latin = [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9.+-]{2,}", clean)]
+    cjk = [run for run in re.findall(r"[\u4e00-\u9fff]{2,}", clean) if run not in QUERY_STOP]
+    terms: list[str] = []
+    for term in latin + cjk:
+        if term not in terms:
+            terms.append(term)
+    return terms[:12]
+
+
+def filter_relevant(rows: list[dict], query: str) -> tuple[list[dict], int]:
+    """按查询词命中数过滤。既防反爬降级页，也防把「血」这种单字词典页当信源。"""
+    terms = query_terms(query)
+    if not terms:
+        return rows, 0
+    need = 1 if len(terms) <= 2 else 2
+    kept: list[dict] = []
+    for row in rows:
+        hay = (str(row.get("title") or "") + " " + str(row.get("snippet") or "")).lower()
+        hits = sum(1 for term in terms if term in hay)
+        # 四字以上的专名/术语命中一个就够，避免「人工泵肺」被两票门槛误杀。
+        if any(len(term) >= 4 and term in hay for term in terms):
+            hits = max(hits, need)
+        if hits >= need:
+            kept.append(row)
+    return kept, len(rows) - len(kept)
+
+
 def web_search(query: str, count: int) -> tuple[list[dict], str, list[str], list[str]]:
-    """按链路依次尝试，返回（结果、实际引擎、失败原因、引擎提示）。"""
+    """按链路依次尝试，返回（结果、实际引擎、失败原因、引擎提示）。
+
+    抓来的结果先过相关性闸门：引擎被反爬或降级时会返回词典页、推荐站，
+    这种结果宁可判失败，也不能喂给模型当信源。
+    """
     errors: list[str] = []
     for name in SEARCH_CHAIN:
         engine = ENGINES.get(name)
@@ -1616,9 +1671,16 @@ def web_search(query: str, count: int) -> tuple[list[dict], str, list[str], list
         except Exception as err:
             errors.append(f"{name}: {err}")
             continue
-        if rows:
-            return rows, name, errors, notes
-        errors.append(f"{name}: 没有结果")
+        if not rows:
+            errors.append(f"{name}: 没有结果")
+            continue
+        kept, dropped = filter_relevant(rows, query)
+        if not kept:
+            errors.append(f"{name}: 返回 {len(rows)} 条，但与查询不相关（词典/推荐页），已丢弃")
+            continue
+        if dropped:
+            notes.append(f"已丢弃 {dropped} 条与查询不相关的结果")
+        return kept[:count], name, errors, notes
     return [], "", errors, []
 
 
@@ -1731,6 +1793,8 @@ class SearchSession:
         self.calls = 0
         self.engine_used: dict[str, int] = {}
         self.engine_fn = web_search
+        self.junk_failures = 0
+        self.broken = False
 
     def remaining(self, model: str) -> int:
         with self.lock:
@@ -1771,6 +1835,11 @@ class SearchSession:
         query = " ".join(str(query or "").split())[:200]
         if not query:
             return "query 是空的", {"query": query, "ok": False}
+        if self.broken:
+            return (
+                "检索引擎本轮已停用（连续返回不相关的反爬页），不要再调用 web_search。"
+                "请直接用资料夹里的文件和 fetch_url 打开已知公开链接；找不到的写「待核实」，不要编造 URL。"
+            ), {"query": query, "ok": False, "broken": True}
         count = max(1, min(int(count or SEARCH_COUNT), 20))
         key = (query.lower(), count)
         with self.lock:
@@ -1803,7 +1872,14 @@ class SearchSession:
             detail = "；".join(errors)[:300]
             if dropped:
                 detail = (detail + "；" if detail else "") + "结果全是验证码或错误页"
-            return f"检索失败：{detail or '没有结果'}", {"query": query, "ok": False, "error": detail}
+            if any(mark in detail for mark in ("不相关", "反爬", "没有解析出", "验证码")):
+                self.junk_failures += 1
+                if self.junk_failures >= 2:
+                    self.broken = True
+                    detail += "；检索连续不可用，本轮已停用"
+            return f"检索失败：{detail or '没有结果'}", {
+                "query": query, "ok": False, "error": detail, "broken": self.broken,
+            }
         with self.lock:
             self.cache[key] = (rows, engine, notes)
             self.engine_used[engine] = self.engine_used.get(engine, 0) + 1
@@ -1847,7 +1923,10 @@ def openai_request(payload: dict):
         },
         method="POST",
     )
-    resp = urllib.request.urlopen(req, timeout=180)
+    # 非流式（评分 / 排期 / 修补 / 基线）要等模型把整段 JSON 生成完，
+    # 长稿 3 分钟以上很常见，不能沿用流式的 180 秒超时。
+    timeout = 180 if payload.get("stream") else 600
+    resp = urllib.request.urlopen(req, timeout=timeout)
     try:
         resp.fp.raw._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     except (AttributeError, OSError):
@@ -1856,21 +1935,38 @@ def openai_request(payload: dict):
 
 
 def call_llm(payload: dict):
-    """思考相关参数强制尝试。接口明确不认识的字段会去掉后重试；一个都不接受则失败。"""
+    """思考相关参数强制尝试。接口明确不认识的字段会去掉后重试；一个都不接受则失败。
+
+    provider 偶发 500/429 时退避重试：这几分钟的长任务不该被一次抖动打断。
+    只有「请求还没开始流式返回」才重试，已经吐字的不重试，避免正文重复。
+    """
     body = dict(payload)
     body["reasoning_effort"] = payload.get("reasoning_effort") or "high"
     body["enable_thinking"] = True
     body["thinking"] = {"type": "enabled"}
     last = ""
-    for _ in range(4):
+    max_attempts = 4 if payload.get("stream") else 2
+    for attempt in range(max_attempts):
         try:
             return openai_request(body), body
         except urllib.error.HTTPError as err:
             last = err.read().decode("utf-8", errors="replace")[:800]
-            if err.code != 400 or not _strip_rejected(body, last):
-                raise RuntimeError(f"LLM HTTP {err.code}: {last}") from err
-            if not any(k in body for k in ("thinking", "enable_thinking", "reasoning_effort")):
-                raise RuntimeError("接口不接受思考参数，本轮已停止") from err
+            if err.code == 400 and _strip_rejected(body, last):
+                if not any(k in body for k in ("thinking", "enable_thinking", "reasoning_effort")):
+                    raise RuntimeError("接口不接受思考参数，本轮已停止") from err
+                continue
+            if err.code in (429, 500, 502, 503, 504) and attempt < max_attempts - 1:
+                log.warning("LLM HTTP %s，第 %s 次重试: %s", err.code, attempt + 1, last[:160])
+                time.sleep(2 * (attempt + 1))
+                continue
+            raise RuntimeError(f"LLM HTTP {err.code}: {last}") from err
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, OSError) as err:
+            last = str(err)
+            if attempt < max_attempts - 1:
+                log.warning("LLM 连接失败，第 %s 次重试: %s", attempt + 1, last[:160])
+                time.sleep(2 * (attempt + 1))
+                continue
+            raise RuntimeError(f"LLM 请求失败: {last}") from err
     raise RuntimeError(f"LLM 请求失败: {last}")
 
 
@@ -2083,6 +2179,32 @@ def prior_messages(history: list[dict], model: str) -> list[dict]:
     return out
 
 
+def commit_targets(text: str, adjustments) -> list[str]:
+    """从用户这一轮的话里找出「写/提交/补/改」的是哪几份稿。
+
+    模型可能把所有文件夹都塞进 files 并写「全文」；只回填真正被要求的那几份，
+    否则会把 A 稿复制进 B 稿。
+    """
+    found: list[str] = []
+    for match in re.finditer(r"(?:写|提交|新增|补|修改|更新)\s*[「“]?(信息收集|立项方案|洞察汇总)", str(text or "")):
+        slot = match.group(1)
+        if slot not in found:
+            found.append(slot)
+    if not found:
+        for match in re.finditer(r"(信息收集|立项方案|洞察汇总)[^。\n]{0,8}(?:补|改|写|更新|提交|新增)", str(text or "")):
+            slot = match.group(1)
+            if slot not in found:
+                found.append(slot)
+    if not found:
+        for row in adjustments or []:
+            if not isinstance(row, dict):
+                continue
+            slot = str(row.get("slot") or "")
+            if slot in SLOTS and slot not in found:
+                found.append(slot)
+    return found
+
+
 def run_model(model: str, project: Path, snap: dict, user_text: str, skills: list[str], effort: str, history: list[dict], emit, session=None) -> dict:
     fname = model_filename(model)
     meta = read_meta(project)
@@ -2109,6 +2231,7 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
         raw_emit(event, data)
 
     emit("status", {"model": model, "text": "开始检索"})
+    best_text = ""
     try:
         for rnd in range(MAX_ROUNDS):
             rounds = rnd + 1
@@ -2138,6 +2261,8 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
                     tool_calls = data.get("tools") or []
             if content:
                 visible.append(content)
+                if len(content) > len(best_text) and ("#" in content[:400] or len(content) >= 2000):
+                    best_text = content
             if not tool_calls:
                 break
             msgs.append({
@@ -2162,10 +2287,24 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
                     "tool_call_id": tc.get("id") or f"c{rnd}-{i}",
                     "content": result[:MAX_READ],
                 })
+        # 标杆拆解 / 媒体提示词 / 评分 / 排期这几种技能不写三份稿。
+        # 以前它们也会进入 commit 阶段，模型常把总结当成文稿提交，覆盖真正的稿子。
+        if not any(skill in ("sources", "brief", "insight") for skill in skills):
+            reply = visible[-1] if visible else ""
+            return {
+                "model": model,
+                "ok": True,
+                "rounds": rounds,
+                "pending": {},
+                "adjustments": [],
+                "reply": reply,
+                "shown": "".join(shown_parts)[:20_000],
+                "think": "".join(think_parts)[:8000],
+            }
         emit("status", {"model": model, "text": "汇总并写入"})
         msgs.append({
             "role": "user",
-            "content": "检索结束。请调用 commit_own 提交你自己的文稿。只放有改动的文件夹全文，并为每一份写 adjustments。没有改动就让 files 为空对象，adjustments 为空数组。reply 写给用户看的说明。如果本轮确认了新的项目事实，agent 传更新后的 AGENT.md 全文并保留原有事实；没有新事实就省略 agent。",
+            "content": "检索结束。请调用 commit_own 提交你自己的文稿。只放有改动的文件夹，files 的值必须是完整正文本身（Markdown 全文，至少 120 字），不能只写「全文」两个字；并为每一份写 adjustments。没有改动就让 files 为空对象，adjustments 为空数组。reply 写给用户看的说明。如果本轮确认了新的项目事实，agent 传更新后的 AGENT.md 全文并保留原有事实；没有新事实就省略 agent。",
         })
         payload = {
             "model": model,
@@ -2213,10 +2352,43 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, skills: lis
             elif kind == "done":
                 reply = data.get("content") or ""
                 tool_calls = data.get("tools") or []
+        if content_sent and len(content_sent) > len(best_text) and ("#" in content_sent[:400] or len(content_sent) >= 2000):
+            best_text = content_sent
         for tc in tool_calls:
             if tc.get("name") == "commit_own":
                 args = parse_args(tc.get("arguments") or "")
                 result = run_tool(tools, "commit_own", args, allow_commit=True, session=session, model=model)
+                # 有的模型会把「提交全文」理解成 files 里写「全文」两个字。占位符被拒后，
+                # 用本轮已经写出的最长正文回填，别让一份几万字的稿子白写。
+                if ("占位符" in result or "只收到" in result) and len(best_text.strip()) >= 500:
+                    files = args.get("files") if isinstance(args.get("files"), dict) else {}
+                    slots = [
+                        str(slot) for slot, body in files.items()
+                        if slot in SLOTS and (len(str(body or "").strip()) < MIN_COMMIT_CHARS or str(body or "").strip() in COMMIT_PLACEHOLDERS)
+                    ]
+                    targets = commit_targets(user_text, args.get("adjustments"))
+                    if not targets:
+                        slots = []
+                    else:
+                        slots = [slot for slot in slots if slot in targets]
+                    if slots:
+                        fill_text = best_text
+                        head = re.search(r"(?m)^#{1,2}\s+\S", fill_text)
+                        if head and head.start() > 0:
+                            fill_text = fill_text[head.start():]
+                        for slot in slots:
+                            files[slot] = fill_text
+                        args["files"] = files
+                        adjustments = args.get("adjustments") if isinstance(args.get("adjustments"), list) else []
+                        have = {str(row.get("slot") or "") for row in adjustments if isinstance(row, dict)}
+                        for slot in slots:
+                            if slot not in have:
+                                adjustments.append({"slot": slot, "what": "系统回填本轮已写出的正文（模型只交了占位符）"})
+                        args["adjustments"] = adjustments
+                        retried = run_tool(tools, "commit_own", args, allow_commit=True, session=session, model=model)
+                        if "ok" in retried:
+                            result = retried + "（模型只提交了占位符，已用本轮正文自动回填）"
+                            log.warning("commit placeholder auto-filled for %s %s", project.name, slots)
                 emit("commit", {"model": model, "result": result, "adjustments": tools.adjustments})
                 if tools.reply:
                     reply = tools.reply
@@ -2813,7 +2985,7 @@ def plan_apply(project: Path, model: str, args: dict) -> tuple[dict | None, str]
         return None, "rows 里没有种子库里的媒体名：" + "、".join(unknown[:5])
     rows.sort(key=lambda item: (item["day"] or "9999-99-99", item["phase"]))
     spent = round(sum(item["price"] for item in rows), 1)
-    today = time.strftime("%Y-%m-%d")
+    today = cn_today()
     past = [item["day"] for item in rows if item["day"] and item["day"] < today]
     tiers: dict[str, float] = {}
     for item in rows:
@@ -2907,48 +3079,63 @@ def score_prompt(slot: str, text: str, agent: str, baseline: str = "") -> str:
 
 def run_score_pass(model: str, project: Path, slots: dict[str, str], effort: str, emit,
                    repair_id: str = "", judge: str = "") -> dict | None:
+    """给传进来的每一份非空稿各打一次分。以前只评最长的一份，另外两份永远没分。"""
     if not llm_available() or not slots:
-        return None
-    slot, text = max(slots.items(), key=lambda kv: len(kv[1]))
-    if not text.strip():
         return None
     judge_model = judge or resolve_judge(project, model)
     same = judge_model == model
-    payload = {
-        "model": judge_model,
-        "temperature": 0.2,
-        "stream": False,
-        "messages": [
-            {"role": "system", "content": (
-                f"你是 GEO 评分员，评的是模型「{model}」写的稿。"
-                + ("这次评的是你自己的稿，按同一把尺子，别护短。" if same else "")
-                + "只打分，不改稿；分数要进客户报告，宁可少给也不要编。"
-            )},
-            {"role": "user", "content": score_prompt(slot, text, read_agent(project), probe_brief(project))},
-        ],
-        "tools": [SCORE_TOOL],
-        "tool_choice": "required",
-        "reasoning_effort": effort,
-    }
-    calls, err = tool_round(payload)
-    call = next((item for item in calls if item.get("name") == "geo_score"), None)
-    if not call:
-        emit("score", {"model": model, "judge": judge_model, "ok": False, "text": err or "模型没有调用评分工具"})
-        return None
-    record, msg = score_apply(
-        project, model, parse_args(call.get("arguments") or ""), repair_id=repair_id, judge=judge_model
-    )
-    emit("score", {
-        "model": model,
-        "judge": judge_model,
-        "ok": bool(record),
-        "slot": slot,
-        "total": (record or {}).get("total"),
-        "coverage": (record or {}).get("coverage"),
-        "weakest": (record or {}).get("weakest"),
-        "text": msg,
-    })
-    return record
+    records: list[dict] = []
+    for slot, text in slots.items():
+        if not str(text or "").strip():
+            continue
+        if not repair_id:
+            prev = latest_score(project, model, slot)
+            if prev and prev.get("hash") == sha1_text(text) and prev.get("judge") == judge_model:
+                emit("score", {
+                    "model": model, "judge": judge_model, "ok": True, "slot": slot,
+                    "total": prev.get("total"), "coverage": prev.get("coverage"),
+                    "weakest": prev.get("weakest"), "text": "分数已是最新，跳过",
+                })
+                records.append(prev)
+                continue
+        emit("status", {"model": model, "text": f"评分 · {slot}"})
+        payload = {
+            "model": judge_model,
+            "temperature": 0.2,
+            "stream": False,
+            "messages": [
+                {"role": "system", "content": (
+                    f"你是 GEO 评分员，评的是模型「{model}」写的稿。"
+                    + ("这次评的是你自己的稿，按同一把尺子，别护短。" if same else "")
+                    + "只打分，不改稿；分数要进客户报告，宁可少给也不要编。"
+                )},
+                {"role": "user", "content": score_prompt(slot, text, read_agent(project), probe_brief(project))},
+            ],
+            "tools": [SCORE_TOOL],
+            "tool_choice": "required",
+            "reasoning_effort": effort,
+        }
+        calls, err = tool_round(payload)
+        call = next((item for item in calls if item.get("name") == "geo_score"), None)
+        if not call:
+            emit("score", {"model": model, "judge": judge_model, "slot": slot, "ok": False, "text": err or "模型没有调用评分工具"})
+            continue
+        record, msg = score_apply(
+            project, model, parse_args(call.get("arguments") or ""), repair_id=repair_id, judge=judge_model
+        )
+        emit("score", {
+            "model": model,
+            "judge": judge_model,
+            "slot": slot,
+            "ok": bool(record),
+            "total": (record or {}).get("total"),
+            "coverage": (record or {}).get("coverage"),
+            "weakest": (record or {}).get("weakest"),
+            "text": msg,
+        })
+        if record:
+            records.append(record)
+    return records[-1] if records else None
 
 
 def plan_prompt(project: Path, agent: str) -> str:
@@ -2972,7 +3159,7 @@ def plan_prompt(project: Path, agent: str) -> str:
         "已写的稿子：\n" + ("\n\n".join(parts) or "（还没有成稿）") + "\n\n"
         "媒体种子库（名字 | 档位 | 类型 | 参考价）：\n" + (rows or "（种子库为空，先不排期）") + "\n\n"
         "排期口径：\n"
-        f"- 今天是 {time.strftime('%Y-%m-%d')}，所有 day 必须晚于今天，按阶段往后排。\n"
+        f"- 今天是 {cn_today()}（北京时间），所有 day 必须晚于今天，按阶段往后排。\n"
         "- 预算优先取 AGENT.md 写明的口径；没写按 5000 元，并在第一条 reason 里说明是默认值。\n"
         "- 媒体只能从上面这张种子库里选，名字一字不差；price 省略就按参考价中位。\n"
         "- 三阶段默认：权威锚定（T0/T1 央媒、门户）→ 行业深度（行业垂直、综合门户）→ UGC 种草（自媒体、素人）。\n"
@@ -3138,6 +3325,9 @@ def run_repair_job(project: Path, rid: str, model: str, slot: str, effort: str) 
             viz_patch(project, REPAIR_FILE, rid, status="failed", error="这份是空的，没有可修补的正文")
             return
         draft = file.read_text(encoding="utf-8")
+        if score.get("hash") != sha1_text(draft):
+            viz_patch(project, REPAIR_FILE, rid, status="failed", error="这份稿在评分后被改过，先重新评分再修补")
+            return
         payload = {
             "model": model,
             "temperature": 0.2,
@@ -3204,6 +3394,9 @@ def repair_start(project: Path, model: str, slot: str, effort: str) -> dict:
     score = latest_score(project, model, slot)
     if not score:
         raise ValueError("这份还没有评分，先打分再修补")
+    doc = project / slot / model_filename(model)
+    if not doc.is_file() or score.get("hash") != sha1_text(doc.read_text(encoding="utf-8")):
+        raise ValueError("这份稿在评分后被改过，先重新评分再修补")
     rid = "r-%d" % int(time.time() * 1000)
     rec = {
         "id": rid,
@@ -3251,6 +3444,12 @@ def probe_latest(project: Path) -> dict | None:
     return rec
 
 
+def clip_label(text, limit: int) -> str:
+    """截品牌/品类时别留下半截括号或分隔符。"""
+    s = str(text or "").strip()[:limit]
+    return s.rstrip(" ·（(、,，;；:：-—_/")
+
+
 def probe_plan(project: Path, model: str) -> dict | None:
     if not llm_available():
         return None
@@ -3279,9 +3478,9 @@ def probe_plan(project: Path, model: str) -> dict | None:
     if not questions:
         return None
     return {
-        "brand": str(args.get("brand") or "").strip()[:40],
-        "category": str(args.get("category") or "").strip()[:40],
-        "competitors": [str(c).strip()[:40] for c in (args.get("competitors") or []) if str(c).strip()][:5],
+        "brand": clip_label(args.get("brand"), 40),
+        "category": clip_label(args.get("category"), 40),
+        "competitors": [clip_label(c, 40) for c in (args.get("competitors") or []) if str(c).strip()][:5],
         "questions": questions,
     }
 
@@ -3329,6 +3528,34 @@ def probe_answer(model: str, question: str) -> str:
     return text.strip()
 
 
+def brand_aliases(brand: str) -> list[str]:
+    """品牌名常常是「机构全称 + 实验室」这种长串，回答里只会出现其中一个短称。
+
+    这里拆出可匹配的别名：全称、按分隔符切开的段落、常见简称。
+    """
+    raw = str(brand or "").strip()
+    out: list[str] = []
+
+    def add(text: str) -> None:
+        text = text.strip(" ·（）()、,，;；:：-—_/")
+        if len(text) >= 2 and text not in out:
+            out.append(text)
+
+    add(raw)
+    for part in re.split(r"[·（）()、,，;；/|]+", raw):
+        add(part)
+    if "中国科学院" in raw:
+        add("中科院")
+        add(raw.replace("中国科学院", "中科院"))
+    if "深圳先进技术研究院" in raw:
+        add("先进院")
+        add("SIAT")
+    if "工程与科学计算研究室" in raw:
+        add("工程与科学计算研究室")
+        add("LESC")
+    return out[:8]
+
+
 def probe_summary(runs: list[dict], competitors: list[str], models: list[str], questions: int) -> dict:
     total = len(runs)
     brand_hits = sum(1 for row in runs if row.get("brand"))
@@ -3360,6 +3587,7 @@ def run_probe_job(project: Path, rid: str, models: list[str], limit: int) -> Non
         questions = plan["questions"][:limit]
         brand = plan["brand"]
         comps = plan["competitors"]
+        aliases = [name.casefold() for name in brand_aliases(brand)]
         viz_patch(
             project, PROBE_FILE, rid,
             brand=brand, category=plan["category"], competitors=comps, questions=questions,
@@ -3376,7 +3604,7 @@ def run_probe_job(project: Path, rid: str, models: list[str], limit: int) -> Non
                     "model": model,
                     "question": question,
                     "chars": len(answer),
-                    "brand": bool(brand) and brand.casefold() in low,
+                    "brand": bool(aliases) and any(alias in low for alias in aliases),
                     "competitors": [name for name in comps if name and name.casefold() in low],
                     "excerpt": answer[:400],
                 })
@@ -3505,6 +3733,13 @@ def gold_save_report(rec: dict) -> None:
     tmp.replace(root / "report.json")
 
 
+def gold_mark_stale() -> None:
+    report = gold_report()
+    if report:
+        report["stale"] = True
+        gold_save_report(report)
+
+
 def gold_add(title: str, text: str, expect, note: str = "") -> dict:
     body = str(text or "").strip()
     if len(body) < 200:
@@ -3529,6 +3764,7 @@ def gold_add(title: str, text: str, expect, note: str = "") -> dict:
         items = gold_cases()
         items.append(case)
         gold_save_cases(items)
+    gold_mark_stale()
     return case
 
 
@@ -3539,6 +3775,7 @@ def gold_delete(case_id: str) -> bool:
         if len(kept) == len(items):
             return False
         gold_save_cases(kept)
+    gold_mark_stale()
     return True
 
 
@@ -3643,7 +3880,7 @@ def export_readme(project: Path, board: dict, plans: list[dict]) -> str:
     lines = [
         f"# {project.name} · 交付包",
         "",
-        f"生成时间：{time.strftime('%Y-%m-%d %H:%M')}",
+        f"生成时间：{time.strftime('%Y-%m-%d %H:%M', time.gmtime(time.time() + 8 * 3600))}（北京时间）",
         "",
         "## 文稿",
         "",
@@ -4369,12 +4606,19 @@ def self_test() -> None:
     assert "example.com/b" in tools.read_md("信息收集/" + model_filename("model-b"))
     assert "只能读" in tools.read_md("../meta.json")
     assert "只能读" in tools.read_md("信息收集/../../etc/passwd")
-    blocked = tools.commit_own({"信息收集": "新"}, [{"slot": "信息收集", "what": "补了一条"}], "x")
+    blocked = tools.commit_own({"信息收集": "新" * 150}, [{"slot": "信息收集", "what": "补了一条"}], "x")
     assert "ok" in blocked
     assert tools.pending["信息收集"].startswith("新")
     assert (path / "信息收集" / model_filename("model-a")).read_text(encoding="utf-8") == ""
     other = ProjectTools(snap, read_meta(path))
     assert "只能写" in other.commit_own({"别处": "x"}, [{"slot": "信息收集", "what": "越权"}], "")
+    placeholder = ProjectTools(snap, read_meta(path))
+    assert "占位符" in placeholder.commit_own({"信息收集": "全文"}, [{"slot": "信息收集", "what": "提交"}], "")
+    assert commit_targets("现在写「立项方案」，读信息收集和资料夹", []) == ["立项方案"]
+    assert commit_targets("把信息收集补一下", []) == ["信息收集"]
+    agent_guard = ProjectTools(snap, read_meta(path))
+    assert "ok" in agent_guard.commit_own({"信息收集": "新" * 150}, [{"slot": "信息收集", "what": "补"}], "", "...")
+    assert agent_guard.agent_text == ""
     apply_pending(path, [{"model": "model-a", "pending": tools.pending}])
     disk = (path / "信息收集" / model_filename("model-a")).read_text(encoding="utf-8")
     assert "补了一条" in disk
@@ -4579,6 +4823,16 @@ def self_test() -> None:
     assert is_junk({"title": "Checking your browser - reCAPTCHA", "snippet": "Click here"})
     assert is_junk({"title": "", "snippet": ""})
     assert not is_junk({"title": "生成引擎优化 - 百度百科", "snippet": "一种面向生成式引擎的优化方法"})
+    # 检索结果相关性闸门：反爬降级页（只命中第一个字）要被丢掉
+    assert "血流动力学" in query_terms("示例学者 血流动力学 site:example.org")
+    junk_rows = [
+        {"title": "血（汉语文字）_百度百科", "snippet": "血（拼音：xuè、xiě）"},
+        {"title": "血流动力学仿真 - 知乎", "snippet": "血流动力学仿真在临床的应用"},
+    ]
+    kept_rows, dropped_rows = filter_relevant(junk_rows, "血流动力学 仿真 医院")
+    assert len(kept_rows) == 1 and dropped_rows == 1, (kept_rows, dropped_rows)
+    assert filter_relevant(junk_rows, "示例学者 血流动力学")[0], "只命中血流动力学也应保留"
+    assert "中科院" in brand_aliases("中国科学院示例研究所 · 示例课题组")
 
     bank = SourceBank(path)
     first = bank.add([{"title": "甲", "url": "https://example.com/s", "snippet": "", "date": "", "site": "", "authority": -1, "score": 0}], {"model": "model-a", "query": "q", "engine": "bing"})
@@ -4607,7 +4861,7 @@ def self_test() -> None:
         committed,
         "commit_own",
         {
-            "files": {"信息收集": "见 [S1] 与 [S99]。"},
+            "files": {"信息收集": "见 [S1] 与 [S99]。" * 20},
             "adjustments": [{"slot": "信息收集", "what": "补两条信源"}],
             "reply": "已补",
         },
@@ -4745,8 +4999,18 @@ class Handler(BaseHTTPRequestHandler):
         else:
             write()
 
+    def _drain(self, length: int, cap: int = 4_000_000) -> None:
+        """把超限请求体读掉再回 400，避免 nginx 认为上游提前断开而回 502。"""
+        left = min(max(0, length), cap)
+        while left > 0:
+            chunk = self.rfile.read(min(65536, left))
+            if not chunk:
+                break
+            left -= len(chunk)
+
     def _sse_begin(self):
         self._write_lock = threading.Lock()
+        self._closing = False
         self.close_connection = True
         try:
             self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -4761,7 +5025,21 @@ class Handler(BaseHTTPRequestHandler):
             "X-Accel-Buffering": "no",
         })
         self.end_headers()
+        # 上游边缘代理会缓冲 SSE，直到首包够大才向下游 flush；先塞一段注释填充，
+        # 让浏览器立刻拿到响应头，后面的 status/think 才有机会实时出现。
+        self._chunk(b": " + b" " * 16384 + b"\n\n")
         self._chunk(b": stream-open\n\n")
+        # 上游边缘代理对「静默」的 SSE 连接有 ~300s 超时；长回合里模型可能一分多钟
+        # 不吐字（工具调用、长思考），不发心跳就会被代理掐断。15s 一次注释帧。
+        self._beat_stop = threading.Event()
+
+        def beat():
+            while not self._beat_stop.wait(15):
+                if getattr(self, "_gone", False) or getattr(self, "_closing", False):
+                    return
+                self._chunk(b": ping\n\n")
+
+        threading.Thread(target=beat, daemon=True).start()
 
     def _sse(self, event, data):
         if getattr(self, "_gone", False):
@@ -4770,6 +5048,19 @@ class Handler(BaseHTTPRequestHandler):
         self._chunk(blob)
 
     def _sse_end(self):
+        stop = getattr(self, "_beat_stop", None)
+        if stop:
+            stop.set()
+        lock = getattr(self, "_write_lock", None)
+        if lock:
+            with lock:
+                self._closing = True
+                try:
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+                except OSError:
+                    pass
+            return
         try:
             self.wfile.write(b"0\r\n\r\n")
             self.wfile.flush()
@@ -4977,6 +5268,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["goldenset"]:
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > 1_500_000:
+                if length > 0:
+                    self._drain(length)
                 self._json(400, {"ok": False, "error": "请求体无效"})
                 return
             try:
@@ -5001,6 +5294,10 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["goldenset", "calibrate"]:
             length = int(self.headers.get("Content-Length") or 0)
             payload = {}
+            if length > 1_500_000:
+                self._drain(length)
+                self._json(400, {"ok": False, "error": "请求体无效"})
+                return
             if length > 0:
                 try:
                     payload = json.loads(self.rfile.read(length).decode("utf-8")) or {}
@@ -5015,6 +5312,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > 1_500_000:
+            if length > 0:
+                self._drain(length)
             self._json(400, {"ok": False, "error": "请求体无效"})
             return
         try:

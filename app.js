@@ -393,6 +393,9 @@
     var count = (data.cases || []).length;
     if (report.status === "running") return "校准中…（" + (report.count || count) + " 篇）";
     if (report.status === "failed") return "上次失败：" + (report.error || "");
+    if (report.stale || (report.status === "done" && Number(report.count) !== count)) {
+      return "样本已变（" + count + " 篇），重新校准";
+    }
     if (report.status === "done" && report.mae != null) {
       var bias = Number(report.bias || 0);
       var dir = bias > 0 ? "偏松" : bias < 0 ? "偏紧" : "不偏";
@@ -1648,7 +1651,7 @@
     el.appendChild(meta);
     el.appendChild(body);
     addMsg(el);
-    return { meta: meta, body: body };
+    return { el: el, meta: meta, body: body };
   }
 
   function chipBox(id, items, picked, labelKey, valueKey, onChange) {
@@ -2335,10 +2338,17 @@
           draft.resolution = value;
           saveQuiet();
         }));
-        params.appendChild(mediaPicker(spec.ratios || ["16:9"], draft.ratio, null, function (value) {
+        var ratioPick = mediaPicker(spec.ratios || ["16:9"], draft.ratio, null, function (value) {
           draft.ratio = value;
           saveQuiet();
-        }));
+        });
+        // 图生视频时画幅跟随首帧参考图，比例选项不生效，别让用户以为选了有用。
+        if (draft.ref) {
+          ratioPick.title = "有参考图时，画幅跟随参考图，这个比例不生效";
+          ratioPick.style.opacity = "0.55";
+          ratioPick.disabled = true;
+        }
+        params.appendChild(ratioPick);
       }
     }
 
@@ -2878,6 +2888,61 @@
     $("composer").classList.toggle("running", !!flag);
   }
 
+  // 上游边缘代理会缓冲 SSE、甚至在一个回合超过 5 分钟时直接掐断连接。
+  // 服务端仍会把这一轮跑完；这里轮询对话文件，把结果取回来，避免页面只剩一句「发送失败」。
+  var recoverToken = 0;
+  var recoverTimer = 0;
+
+  function cancelRecover() {
+    recoverToken += 1;
+    if (recoverTimer) {
+      clearTimeout(recoverTimer);
+      recoverTimer = 0;
+    }
+  }
+
+  function recoverRound(project, chatsBefore, cardBox) {
+    var token = ++recoverToken;
+    var tries = 0;
+    var sentChat = state.chatId;
+    function finishBad(text) {
+      if (token !== recoverToken) return;
+      if (!cardBox || !cardBox.body) return;
+      cardBox.body.textContent = text;
+    }
+    function tick() {
+      if (token !== recoverToken || state.project !== project) return;
+      tries += 1;
+      loadChats().then(function () {
+        var candidate = sentChat && state.chats.some(function (r) { return r.id === sentChat; }) ? sentChat : "";
+        if (!candidate) {
+          var fresh = state.chats.filter(function (r) { return chatsBefore.indexOf(r.id) < 0; });
+          if (fresh.length) candidate = fresh[0].id;
+        }
+        if (!candidate) {
+          if (tries < 60) recoverTimer = setTimeout(tick, 6000);
+          else finishBad("连接中断，服务端没有返回结果。刷新对话看看，或重新发送。");
+          return;
+        }
+        return api("projects/" + encodeURIComponent(project) + "/chats/" + encodeURIComponent(candidate)).then(function (data) {
+          var msgs = (data.chat && data.chat.messages) || [];
+          if (msgs.some(function (m) { return m.role === "assistant"; })) {
+            applyChat(data.chat);
+            if (cardBox && cardBox.el && cardBox.el.parentNode) cardBox.el.parentNode.removeChild(cardBox.el);
+            toast("已取回服务端结果");
+            return;
+          }
+          if (tries < 60) recoverTimer = setTimeout(tick, 6000);
+          else finishBad("连接中断，服务端还没有写回结果。稍后刷新对话看看，或重新发送。");
+        });
+      }).catch(function () {
+        if (tries < 60) recoverTimer = setTimeout(tick, 6000);
+        else finishBad("连接中断，也没能重新读到对话。刷新页面再试。");
+      });
+    }
+    recoverTimer = setTimeout(tick, 4000);
+  }
+
   $("composer").addEventListener("submit", function (ev) {
     ev.preventDefault();
     if (state.busy || !state.project) return;
@@ -2885,6 +2950,9 @@
     var models = selected(state.pickedModels);
     if (!message) return;
     if (!models.length) { toast("至少选一个模型", true); return; }
+    cancelRecover();
+    var pid = state.project;
+    var chatsBefore = (state.chats || []).map(function (row) { return row.id; });
     setBusy(true);
     appendUser(message);
     $("input").value = "";
@@ -2903,15 +2971,25 @@
       body: JSON.stringify(body)
     }).then(function (res) {
       if (!res.ok) {
-        return res.json().then(function (data) { throw new Error(data.error || ("HTTP " + res.status)); });
+        return res.json().then(function (data) {
+          var err = new Error(data.error || ("HTTP " + res.status));
+          err.status = res.status;
+          throw err;
+        });
       }
       return consume(res, live);
     }).then(function () {
       return loadChats().catch(function () {});
     }).catch(function (err) {
       failed = err;
-      var c = card("发送失败");
-      c.body.textContent = err.message;
+      if (err.status && err.status >= 400 && err.status < 500) {
+        var bad = card("发送失败");
+        bad.body.textContent = err.message;
+        return;
+      }
+      var c = card("连接中断");
+      c.body.textContent = (err.message || "连接中断") + "。服务端可能还在生成，正在尝试取回结果…";
+      recoverRound(pid, chatsBefore, c);
     }).then(function () {
       setBusy(false);
       if (failed) return;

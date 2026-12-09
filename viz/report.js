@@ -25,9 +25,20 @@
     if (x >= 10000) return (x / 10000).toFixed(1) + " 万";
     return String(Math.round(x));
   }
+  function when(v) {
+    var raw = String(v || "").trim();
+    if (!raw) return null;
+    var text = raw.replace(" ", "T");
+    if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(text)) text += "Z";
+    var d = new Date(text);
+    return isNaN(d.getTime()) ? null : d;
+  }
   function fmtDate(v) {
-    var s = String(v || "").replace("T", " ");
-    return s.slice(0, 16) || "—";
+    var d = when(v);
+    if (!d) return String(v || "").replace("T", " ").slice(0, 16) || "—";
+    function pad(n) { return n < 10 ? "0" + n : String(n); }
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+      " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
   }
   /* 模型名太长会挤坏表格，只留最后一段 */
   function shortModel(m) {
@@ -35,10 +46,9 @@
     return parts[parts.length - 1] || String(m || "");
   }
   function cnDate(v) {
-    var s = String(v || "").slice(0, 10);
-    var p = s.split("-");
-    if (p.length !== 3) return s || "—";
-    return p[0] + " 年 " + String(Number(p[1])) + " 月 " + String(Number(p[2])) + " 日";
+    var d = when(v);
+    if (!d) return "—";
+    return d.getFullYear() + " 年 " + (d.getMonth() + 1) + " 月 " + d.getDate() + " 日";
   }
 
   if (window.marked && marked.setOptions) marked.setOptions({ gfm: true, breaks: false });
