@@ -4,6 +4,8 @@
   var project = qs.get("project") || "";
   var kind = qs.get("kind") || "files";
   var page = qs.get("page") || "overview";
+  var embed = qs.get("embed") === "1";
+  if (embed) document.body.classList.add("embed");
   var model = "";
   var slot = "信息收集";
   var board = null;
@@ -59,9 +61,17 @@
   function repairOf(m, s) {
     return ((board && board.repairs) || []).filter(function (r) { return r.model === m && r.slot === s; })[0] || null;
   }
+  // 服务器写的是 UTC 裸时间，补 Z 再格式化，别当本地时间。
   function fmtTime(v) {
-    var s = String(v || "").replace("T", " ");
-    return s.slice(5, 16) || s;
+    var raw = String(v || "").trim();
+    if (!raw) return "";
+    var text = raw.replace(" ", "T");
+    if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(text)) text += "Z";
+    var when = new Date(text);
+    if (isNaN(when.getTime())) return raw.replace("T", " ").slice(5, 16);
+    function pad(n) { return n < 10 ? "0" + n : String(n); }
+    return pad(when.getMonth() + 1) + "-" + pad(when.getDate()) + " " +
+      pad(when.getHours()) + ":" + pad(when.getMinutes());
   }
   function money(v) {
     var n = Number(v || 0);
@@ -305,7 +315,7 @@
   }
 
   function overviewCopy() {
-    var html = '<p class="note">文案页看各模型的稿子和 GEO 评分。分数由「GEO 评分」技能写下来；没打分就只有正文。分数卡下方「按最弱项修补」会让模型针对短板改一版，旧版留在 viz/versions。</p>';
+    var html = '<p class="note">分数由「GEO 评分」技能写入；没打分就只有正文。评分卡下方「按最弱项修补」只改短板，旧版留在 viz/versions。</p>';
     html += '<div class="grid">';
     models().forEach(function (m) {
       html += '<article class="card"><h2>' + esc(m) + "</h2>";
@@ -334,7 +344,7 @@
   }
 
   function overviewSelection() {
-    var html = '<p class="note">选型页看投放排期：投哪几家、多少钱、什么时候发。竞品信号没有真实采集，页面上的相关说明按「模拟」看。</p>';
+    var html = '<p class="note">排期看投哪几家、多少钱、什么时候发。竞品信号没有真实采集，相关说明按「模拟」看。</p>';
     var seed = (board && board.seed) || {};
     html += '<p class="hint">媒体种子库 ' + esc(seed.count || 0) + " 家";
     var tiers = seed.tiers || {};
@@ -501,7 +511,7 @@
   $("title").textContent = TITLES[kind] || "项目文稿";
   if (!project) {
     $("sub").textContent = "选择一个客户项目";
-    $("main").innerHTML = '<p class="muted">左侧页签切换原稿、文案研判和选型研判。文案页和选型页需要先在右侧生成。</p>';
+    $("main").innerHTML = '<p class="muted">左侧页签切换原稿、文案研判和选型研判。文案页和选型页需要先在主页面生成。</p>';
     return;
   }
   $("sub").textContent = project;
@@ -510,12 +520,12 @@
     .then(function (data) {
       if (!data.ok) throw new Error(data.error || "读取失败");
       if (data.ready === false) {
-        $("main").innerHTML = '<p class="note">还没有生成这一页。回到右侧点「生成文案研判」或「生成选型研判」；勾了评分或排期技能后也会自动生成。</p>';
+        $("main").innerHTML = '<p class="note">这一页还没有数据。回到主页面，在「分析」里切换视图，或者在工作台勾上评分 / 排期技能跑一轮。</p>';
         return;
       }
       board = data.board;
-      var stamp = String(board.generated || "").replace("T", " ").slice(0, 16);
-      $("sub").textContent = project + (stamp ? " · " + stamp : "");
+      var stamp = fmtTime(board.generated);
+      $("sub").textContent = project + (stamp ? " · 读取于 " + stamp : "");
       render();
     })
     .catch(function (err) {

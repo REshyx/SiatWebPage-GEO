@@ -2,7 +2,7 @@
   "use strict";
   var state = {
     project: "",
-    kind: "files",
+    panel: "chat",
     models: [],
     skills: [],
     pickedModels: {},
@@ -11,9 +11,10 @@
     chatParent: "",
     chats: [],
     messages: [],
-    prelimModel: "",
     agentEditing: false,
     busy: false,
+    docs: { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false },
+    analysis: { view: "copy", board: null, loading: false },
     media: { items: [], models: [], ready: true, loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 }
   };
 
@@ -43,11 +44,22 @@
     setTimeout(function () { if (item.parentNode) item.remove(); }, bad ? 5600 : 3600);
   }
 
+  // 服务器是 UTC，落盘的是裸时间字符串。带头时区的原样解析，不带的按 UTC 补 Z，
+  // 否则浏览器会当成本地时间，整体早 8 小时。
+  function parseStamp(value) {
+    var raw = String(value || "").trim();
+    if (!raw) return null;
+    var text = raw.replace(" ", "T");
+    if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(text)) text += "Z";
+    var when = new Date(text);
+    return isNaN(when.getTime()) ? null : when;
+  }
+
+  function pad2(n) { return n < 10 ? "0" + n : String(n); }
+
   function relTime(value) {
-    var raw = String(value || "").replace(" ", "T");
-    if (!raw) return "";
-    var when = new Date(raw);
-    if (isNaN(when.getTime())) return String(value).replace("T", " ").slice(0, 16);
+    var when = parseStamp(value);
+    if (!when) return "";
     var diff = Date.now() - when.getTime();
     if (diff < 60 * 1000) return "刚刚";
     if (diff < 60 * 60 * 1000) return Math.floor(diff / 60000) + " 分钟前";
@@ -57,8 +69,23 @@
   }
 
   function shortTime(value) {
-    var raw = String(value || "").replace("T", " ");
-    return raw ? raw.slice(0, 16) : "";
+    var when = parseStamp(value);
+    if (!when) return "";
+    return when.getFullYear() + "-" + pad2(when.getMonth() + 1) + "-" + pad2(when.getDate()) +
+      " " + pad2(when.getHours()) + ":" + pad2(when.getMinutes());
+  }
+
+  function shortStamp(value) {
+    var when = parseStamp(value);
+    if (!when) return "";
+    return pad2(when.getMonth() + 1) + "-" + pad2(when.getDate()) + " " +
+      pad2(when.getHours()) + ":" + pad2(when.getMinutes());
+  }
+
+  function clockTime(value) {
+    var when = parseStamp(value);
+    if (!when) return "";
+    return pad2(when.getHours()) + ":" + pad2(when.getMinutes());
   }
 
   var follow = true;
@@ -131,10 +158,6 @@
     var raw = (location.hash || "").replace(/^#\/?/, "");
     if (!raw) return "";
     try { return decodeURIComponent(raw); } catch (err) { return ""; }
-  }
-
-  function vizUrl(kind) {
-    return "viz/index.html?project=" + encodeURIComponent(state.project) + "&kind=" + kind + "&t=" + Date.now();
   }
 
   function esc(s) {
@@ -373,17 +396,21 @@
     if (report.status === "done" && report.mae != null) {
       var bias = Number(report.bias || 0);
       var dir = bias > 0 ? "偏松" : bias < 0 ? "偏紧" : "不偏";
-      return "MAE " + report.mae + " · " + dir + " " + Math.abs(bias) + " · " + report.count +
-        " 篇 · 裁判 " + shortModel(report.judge) + " · 样本 " + count + " 篇";
+      return "MAE " + report.mae + " · " + dir + " · " + report.count + " 篇";
     }
     return "样本 " + count + " 篇，还没跑过校准";
   }
 
   function loadGold() {
     api("goldenset").then(function (data) {
-      $("cal-status").textContent = goldStatus(data);
+      var el = $("cal-status");
+      if (!el) return;
+      el.textContent = goldStatus(data);
+      var report = data.report || {};
+      el.title = report.judge ? "裁判 " + report.judge + " · 样本 " + (data.cases || []).length + " 篇" : "";
     }).catch(function () {
-      $("cal-status").textContent = "读取校准状态失败";
+      var el = $("cal-status");
+      if (el) el.textContent = "读取校准状态失败";
     });
   }
 
@@ -447,7 +474,7 @@
         body: JSON.stringify({ text: area.value })
       }).then(function () {
         closeEdit();
-        loadPrelim();
+        loadDocs().then(function () { loadSettings(); });
       }).catch(function (err) { toast(err.message, true); });
     });
     cancel.addEventListener("click", function () {
@@ -503,7 +530,9 @@
       if (!window.confirm("删除「" + name.textContent + "」这份标杆配方？")) return;
       api("projects/" + encodeURIComponent(state.project) + "/benchmark/" + encodeURIComponent(profile.id), {
         method: "DELETE"
-      }).then(function () { loadPrelim(); })
+      }).then(function () {
+        loadDocs().then(function () { loadSettings(); });
+      })
         .catch(function (err) { toast(err.message, true); });
     });
     top.appendChild(name);
@@ -532,95 +561,503 @@
     return item;
   }
 
-  function loadPrelim() {
-    var box = $("prelim");
-    if (!state.project || state.agentEditing) return;
-    var board = api("projects/" + encodeURIComponent(state.project) + "/board?kind=files");
-    var bench = api("projects/" + encodeURIComponent(state.project) + "/benchmark").catch(function () {
-      return { profiles: [] };
-    });
-    Promise.all([board, bench]).then(function (res) {
-      var data = res[0] || {};
-      var profiles = ((res[1] || {}).profiles) || [];
-      if (state.agentEditing) return;
-      var files = (data.board && data.board.files) || [];
-      var models = [];
-      files.forEach(function (f) {
-        if (models.indexOf(f.model) < 0) models.push(f.model);
-      });
-      box.innerHTML = "";
-      box.appendChild(agentCard((data.board && data.board.agent) || ""));
-      if (profiles.length) box.appendChild(benchmarkCard(profiles));
-      if (!models.length) {
-        box.appendChild(emptyState({
-          icon: "inbox",
-          title: "还没有三份稿",
-          text: "在「对话」里让模型写完，文件会按模型和槽位出现在这里。"
-        }));
-        return;
-      }
-      if (models.indexOf(state.prelimModel) < 0) state.prelimModel = models[0];
-      var slots = ["信息收集", "立项方案", "洞察汇总"];
-      var model = state.prelimModel;
+  var SLOT_LIST = ["信息收集", "立项方案", "洞察汇总"];
 
-      var section = document.createElement("section");
-      section.className = "pre-model";
-
-      var headRow = document.createElement("div");
-      headRow.className = "pre-model-head";
-      if (models.length > 1) {
-        var tabs = document.createElement("div");
-        tabs.className = "pre-tabs";
-        models.forEach(function (name) {
-          var btn = document.createElement("button");
-          btn.type = "button";
-          btn.title = name;
-          btn.textContent = shortModel(name);
-          btn.className = name === state.prelimModel ? "on" : "";
-          btn.addEventListener("click", function () {
-            state.prelimModel = name;
-            loadPrelim();
-          });
-          tabs.appendChild(btn);
-        });
-        headRow.appendChild(tabs);
-      } else {
-        var heading = document.createElement("h3");
-        heading.textContent = shortModel(model);
-        heading.title = model;
-        headRow.appendChild(heading);
-      }
-      section.appendChild(headRow);
-
-      var trio = document.createElement("div");
-      trio.className = "trio";
-      slots.forEach(function (slot) {
-        var file = null;
-        files.forEach(function (f) {
-          if (f.model === model && f.slot === slot) file = f;
-        });
-        var article = document.createElement("article");
-        var h4 = document.createElement("h4");
-        h4.textContent = slot;
-        var doc = document.createElement("div");
-        var body = file && file.body && file.body.trim() ? file.body : "";
-        if (body) renderMd(doc, stripHeading(body, [slot]));
-        else doc.textContent = "（空）";
-        article.appendChild(h4);
-        article.appendChild(doc);
-        trio.appendChild(article);
-      });
-      section.appendChild(trio);
-      box.appendChild(section);
-    }).catch(function (err) {
-      box.textContent = err.message;
+  function docFilesOf(slot) {
+    return (state.docs.files || []).filter(function (f) {
+      return f.slot === slot && (f.chars || 0) > 0;
     });
   }
 
-  function showBoards() {
+  function docScoreOf(slot, model) {
+    var hit = null;
+    (state.docs.scores || []).forEach(function (rec) {
+      if (rec.slot !== slot) return;
+      if (model && rec.model !== model) return;
+      if (!hit || Number(rec.total) > Number(hit.total)) hit = rec;
+    });
+    return hit;
+  }
+
+  function loadDocs() {
+    var box = $("docs");
+    if (!state.project) return Promise.resolve();
+    if (box && !state.docs.loaded) box.innerHTML = '<p class="proj-empty">读取中…</p>';
+    return Promise.all([
+      api("projects/" + encodeURIComponent(state.project) + "/board?kind=files"),
+      api("projects/" + encodeURIComponent(state.project) + "/benchmark").catch(function () {
+        return { profiles: [] };
+      })
+    ]).then(function (res) {
+      var board = (res[0] && res[0].board) || {};
+      state.docs.files = board.files || [];
+      state.docs.scores = board.scores || [];
+      state.docs.agent = board.agent || "";
+      state.docs.dims = board.dim_meta || [];
+      state.docs.profiles = ((res[1] || {}).profiles) || [];
+      state.docs.loaded = true;
+      var srcRows = board.sources || [];
+      var navSrc = $("nav-sources");
+      if (navSrc) {
+        navSrc.setAttribute("data-count", String(srcRows.length));
+        navSrc.textContent = srcRows.length ? String(srcRows.length) : "";
+      }
+      updateRail();
+      renderDocs();
+      renderStatus();
+      renderChatSide();
+    }).catch(function (err) {
+      if (!box) return;
+      box.innerHTML = "";
+      box.appendChild(emptyState({ icon: "inbox", title: "读取失败", text: err.message }));
+    });
+  }
+
+  function renderDocs() {
+    var box = $("docs");
+    if (!box) return;
+    box.innerHTML = "";
+
+    var summary = document.createElement("div");
+    summary.className = "doc-cards";
+    var filled = 0;
+    SLOT_LIST.forEach(function (slot) {
+      var rows = docFilesOf(slot);
+      if (rows.length) filled += 1;
+      var best = docScoreOf(slot);
+      var card = document.createElement("button");
+      card.type = "button";
+      card.className = "doc-card" + (state.docs.slot === slot ? " on" : "");
+      card.setAttribute("role", "tab");
+
+      var head = document.createElement("div");
+      head.className = "doc-card-head";
+      var name = document.createElement("strong");
+      name.textContent = slot;
+      head.appendChild(name);
+      if (best) {
+        var score = document.createElement("span");
+        score.className = "doc-score";
+        score.textContent = Number(best.total).toFixed(1);
+        head.appendChild(score);
+      }
+      card.appendChild(head);
+
+      var meta = document.createElement("p");
+      meta.className = "doc-card-meta";
+      if (rows.length) {
+        var chars = rows.reduce(function (acc, r) { return acc + (r.chars || 0); }, 0);
+        var models = {};
+        rows.forEach(function (r) { models[r.model] = 1; });
+        meta.textContent = Object.keys(models).length + " 个模型 · " + chars + " 字";
+      } else {
+        meta.textContent = "还没有内容";
+      }
+      card.appendChild(meta);
+
+      var note = document.createElement("p");
+      note.className = "doc-card-note";
+      if (rows.length) {
+        var latest = rows[rows.length - 1];
+        note.textContent = shortModel(latest.model);
+      } else {
+        var sc = docScoreOf(slot);
+        note.textContent = sc ? "只有评分，没有正文" : "在工作台让它写完这一份";
+      }
+      card.appendChild(note);
+
+      card.addEventListener("click", function () {
+        state.docs.slot = slot;
+        state.docs.model = "";
+        renderDocs();
+      });
+      summary.appendChild(card);
+    });
+    box.appendChild(summary);
+
+    var slotNow = state.docs.slot;
+    if (SLOT_LIST.indexOf(slotNow) < 0) slotNow = SLOT_LIST[0];
+    var rows = docFilesOf(slotNow);
+
+    if (!rows.length) {
+      box.appendChild(emptyState({
+        icon: "inbox",
+        title: "这一份还是空的",
+        text: "回工作台说一句要做什么，模型会把「" + slotNow + "」写到这个项目里。",
+        suggests: ["把三份稿的信源核一遍，标出只有厂商口径的", "补 2025 年之后的分省招投标数据"]
+      }));
+      return;
+    }
+
+    var models = [];
+    rows.forEach(function (r) { if (models.indexOf(r.model) < 0) models.push(r.model); });
+    if (models.indexOf(state.docs.model) < 0) {
+      var bestRec = docScoreOf(slotNow);
+      state.docs.model = bestRec && models.indexOf(bestRec.model) >= 0 ? bestRec.model : models[models.length - 1];
+    }
+    var current = null;
+    rows.forEach(function (r) { if (r.model === state.docs.model) current = r; });
+    if (!current) current = rows[0];
+
+    var reader = document.createElement("section");
+    reader.className = "doc-reader";
+
+    var head = document.createElement("header");
+    head.className = "doc-reader-head";
+    var title = document.createElement("div");
+    title.className = "doc-reader-title";
+    var h2 = document.createElement("h2");
+    h2.textContent = slotNow;
+    var chars = document.createElement("span");
+    chars.className = "hint";
+    chars.textContent = (current.chars || 0) + " 字 · " + shortModel(current.model);
+    title.appendChild(h2);
+    title.appendChild(chars);
+    head.appendChild(title);
+
+    if (models.length > 1) {
+      var tabs = document.createElement("div");
+      tabs.className = "pre-tabs";
+      models.forEach(function (name) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.title = name;
+        btn.textContent = shortModel(name);
+        btn.className = name === state.docs.model ? "on" : "";
+        btn.addEventListener("click", function () {
+          state.docs.model = name;
+          renderDocs();
+        });
+        tabs.appendChild(btn);
+      });
+      head.appendChild(tabs);
+    }
+
+    var rec = docScoreOf(slotNow, current.model);
+    if (rec) {
+      var pill = document.createElement("span");
+      pill.className = "doc-reader-score";
+      pill.textContent = "评分 " + Number(rec.total).toFixed(1);
+      pill.title = "最弱：" + String(rec.weakest || "—") + " · 目标 " + (state.analysis.board && state.analysis.board.target || 80);
+      head.appendChild(pill);
+    }
+    reader.appendChild(head);
+
+    var body = document.createElement("div");
+    body.className = "doc-reader-body";
+    renderMd(body, stripHeading(current.body || "", [slotNow]));
+    reader.appendChild(body);
+    box.appendChild(reader);
+  }
+
+  function loadSettings() {
+    var box = $("settings");
+    if (!box) return;
+    var paint = function () {
+      box.innerHTML = "";
+      var head = document.createElement("header");
+      head.className = "settings-head";
+      var h2 = document.createElement("h2");
+      h2.textContent = "项目设定";
+      var hint = document.createElement("p");
+      hint.className = "hint";
+      hint.textContent = "AGENT.md 是所有模型共享的项目底稿；标杆配方会在下一轮写稿时注入节拍、钩子和语气。";
+      head.appendChild(h2);
+      head.appendChild(hint);
+      box.appendChild(head);
+      box.appendChild(agentCard(state.docs.agent || ""));
+      var profiles = state.docs.profiles || [];
+      if (profiles.length) {
+        box.appendChild(benchmarkCard(profiles));
+      } else {
+        var empty = document.createElement("section");
+        empty.className = "agent-card";
+        var t = document.createElement("h3");
+        t.textContent = "标杆配方";
+        var p = document.createElement("p");
+        p.className = "hint";
+        p.textContent = "还没有。回工作台勾上「标杆拆解」，贴一段别人的口播文案，模型会拆成节拍配方。";
+        empty.appendChild(t);
+        empty.appendChild(p);
+        box.appendChild(empty);
+      }
+    };
+    if (state.docs.loaded) paint();
+    else loadDocs().then(paint);
+  }
+
+  function updateRail() {
+    var filled = 0;
+    SLOT_LIST.forEach(function (slot) { if (docFilesOf(slot).length) filled += 1; });
+    var docs = $("nav-docs");
+    if (docs) docs.textContent = filled + "/3";
+    var media = $("nav-media");
+    if (media) {
+      var count = (state.media.items || []).filter(function (it) { return it.file; }).length;
+      media.textContent = count ? String(count) : "";
+    }
+    var src = $("nav-sources");
+    if (src) {
+      var n = Number(src.getAttribute("data-count") || 0);
+      src.textContent = n ? String(n) : "";
+    }
+  }
+
+  function dimLabel(key) {
+    var hit = null;
+    (state.docs.dims || []).forEach(function (d) { if (d.key === key) hit = d; });
+    return hit ? hit.label : String(key || "");
+  }
+
+  function money(v) {
+    var n = Number(v || 0);
+    if (n >= 10000) return (n / 10000).toFixed(1) + " 万";
+    return String(Math.round(n));
+  }
+
+  function statusCell(label, value, tone) {
+    var cell = document.createElement("span");
+    cell.className = "tb-cell" + (tone ? " " + tone : "");
+    var k = document.createElement("em");
+    k.textContent = label;
+    var v = document.createElement("b");
+    v.textContent = value;
+    cell.appendChild(k);
+    cell.appendChild(v);
+    return cell;
+  }
+
+  function renderStatus() {
+    var box = $("tb-status");
+    if (!box) return;
+    box.innerHTML = "";
+    var filled = SLOT_LIST.filter(function (s) { return docFilesOf(s).length; }).length;
+    box.appendChild(statusCell("三份稿", filled + "/3", filled === 3 ? "ok" : filled ? "warn" : ""));
+    var rec = docScoreOf("洞察汇总") || docScoreOf("立项方案") || docScoreOf("信息收集");
+    if (rec) {
+      var total = Number(rec.total) || 0;
+      box.appendChild(statusCell("最近评分", total.toFixed(1) + " · " + rec.slot, total >= 80 ? "ok" : "warn"));
+      if (rec.weakest) box.appendChild(statusCell("最弱", dimLabel(rec.weakest), "warn"));
+    } else {
+      box.appendChild(statusCell("评分", "还没跑"));
+    }
+    var empty = SLOT_LIST.filter(function (s) { return !docFilesOf(s).length; });
+    if (empty.length) {
+      box.appendChild(statusCell("待补", empty.length === 3 ? "三份都没写" : empty.join(" / ")));
+    }
+  }
+
+  function renderChatSide() {
+    var box = $("chat-side");
+    if (!box) return;
+    box.innerHTML = "";
+
+    var group = document.createElement("div");
+    group.className = "side-group";
+    var h = document.createElement("h4");
+    h.textContent = "三份稿";
+    group.appendChild(h);
+    SLOT_LIST.forEach(function (slot) {
+      var rows = docFilesOf(slot);
+      var row = document.createElement("button");
+      row.type = "button";
+      row.className = "side-doc" + (rows.length ? "" : " off");
+      var dot = document.createElement("i");
+      var name = document.createElement("span");
+      name.textContent = slot;
+      var meta = document.createElement("em");
+      if (rows.length) {
+        var chars = rows.reduce(function (a, r) { return a + (r.chars || 0); }, 0);
+        meta.textContent = chars + " 字";
+      } else {
+        meta.textContent = "空";
+      }
+      row.appendChild(dot);
+      row.appendChild(name);
+      row.appendChild(meta);
+      row.addEventListener("click", function () { showPanel("docs"); });
+      group.appendChild(row);
+    });
+    box.appendChild(group);
+
+    var score = docScoreOf("洞察汇总") || docScoreOf("立项方案") || docScoreOf("信息收集");
+    var g2 = document.createElement("div");
+    g2.className = "side-group";
+    var h2 = document.createElement("h4");
+    h2.textContent = "最近评分";
+    g2.appendChild(h2);
+    if (score) {
+      var big = document.createElement("div");
+      big.className = "side-score";
+      var b = document.createElement("b");
+      b.textContent = Number(score.total).toFixed(1);
+      var s = document.createElement("span");
+      s.textContent = "/100 · " + score.slot;
+      big.appendChild(b);
+      big.appendChild(s);
+      g2.appendChild(big);
+      var weak = document.createElement("p");
+      weak.className = "side-note";
+      weak.textContent = "最弱：" + dimLabel(score.weakest);
+      g2.appendChild(weak);
+    } else {
+      var p = document.createElement("p");
+      p.className = "side-note";
+      p.textContent = "还没有评分。在工作台勾上「GEO 评分」跑一轮。";
+      g2.appendChild(p);
+    }
+    var open = document.createElement("button");
+    open.type = "button";
+    open.className = "side-link";
+    open.textContent = "去分析 →";
+    open.addEventListener("click", function () { showPanel("analysis"); });
+    g2.appendChild(open);
+    box.appendChild(g2);
+
+    var g3 = document.createElement("div");
+    g3.className = "side-group";
+    var h3 = document.createElement("h4");
+    h3.textContent = "项目";
+    g3.appendChild(h3);
+    var navSrc = $("nav-sources");
+    var srcCount = navSrc ? Number(navSrc.getAttribute("data-count") || 0) : 0;
+    var mediaCount = (state.media.items || []).filter(function (it) { return it.file; }).length;
+    var line = document.createElement("p");
+    line.className = "side-note";
+    line.textContent = "资料 " + srcCount + " 份 · 媒体成品 " + mediaCount + " 个";
+    g3.appendChild(line);
+    box.appendChild(g3);
+  }
+
+  function analysisUrl(view) {
+    return "viz/index.html?project=" + encodeURIComponent(state.project) +
+      "&kind=" + encodeURIComponent(view) + "&embed=1&t=" + Date.now();
+  }
+
+  function renderAnalysisKpis() {
+    var box = $("analysis-kpis");
+    if (!box) return;
+    box.innerHTML = "";
+    var board = state.analysis.board || {};
+    var target = Number(board.target) || 80;
+    var best = null;
+    (board.scores || []).forEach(function (r) {
+      if (!best || Number(r.total) > Number(best.total)) best = r;
+    });
+
+    function kpi(label, value, unit, desc, tone) {
+      var card = document.createElement("div");
+      card.className = "kpi" + (tone ? " " + tone : "");
+      var k = document.createElement("span");
+      k.className = "kpi-k";
+      k.textContent = label;
+      var v = document.createElement("div");
+      v.className = "kpi-v";
+      v.textContent = value;
+      if (unit) {
+        var u = document.createElement("small");
+        u.textContent = unit;
+        v.appendChild(u);
+      }
+      card.appendChild(k);
+      card.appendChild(v);
+      var d = document.createElement("div");
+      d.className = "kpi-d";
+      d.textContent = desc || "";
+      card.appendChild(d);
+      return card;
+    }
+
+    if (best) {
+      box.appendChild(kpi("综合评分", Number(best.total).toFixed(1), " / 100",
+        "目标 " + target + " · 覆盖 " + Math.round(Number(best.coverage || 0) * 100) + "%",
+        Number(best.total) < target ? "warn" : "ok"));
+      box.appendChild(kpi("最弱维度", dimLabel(best.weakest) || "—", "",
+        best.slot + " · " + shortModel(best.model), "warn"));
+    } else {
+      box.appendChild(kpi("综合评分", "—", "", "还没有评分", ""));
+      box.appendChild(kpi("最弱维度", "—", "", "跑一轮 GEO 评分后才有", ""));
+    }
+    var plan = (board.plans || [])[0];
+    if (plan) {
+      var left = Math.max(0, Number(plan.budget || 0) - Number(plan.spent || 0));
+      box.appendChild(kpi("投放排期", money(plan.spent), " / " + money(plan.budget),
+        (plan.rows || []).length + " 家 · 剩 " + money(left), ""));
+    } else {
+      box.appendChild(kpi("投放排期", "—", "", "还没排期", ""));
+    }
+    var filled = SLOT_LIST.filter(function (s) { return docFilesOf(s).length; }).length;
+    box.appendChild(kpi("文档", filled + " / 3", "", filled === 3 ? "三份齐" : "还在补",
+      filled === 3 ? "ok" : "warn"));
+  }
+
+  function paintAnalysisMeta() {
+    var el = $("analysis-meta");
+    if (!el) return;
+    var board = state.analysis.board || {};
+    var bits = [];
+    var best = null;
+    (board.scores || []).forEach(function (r) {
+      if (!best || Number(r.total) > Number(best.total)) best = r;
+    });
+    if (best) {
+      var who = best.judge ? "裁判 " + shortModel(best.judge) : "自评";
+      bits.push(who + " · 判于 " + (shortStamp(best.at) || "—"));
+    }
+    if (board.generated) bits.push("读取于 " + clockTime(board.generated));
+    el.textContent = bits.join(" · ");
+  }
+
+  function openAnalysis(view) {
     if (!state.project) return;
-    $("viz-show").src = vizUrl("files");
-    loadPrelim();
+    var name = ["copy", "selection"].indexOf(view) >= 0 ? view : "copy";
+    if (!state.docs.loaded) {
+      loadDocs().then(function () { openAnalysis(name); });
+      return;
+    }
+    state.analysis.view = name;
+    document.querySelectorAll("#view-tabs button").forEach(function (btn) {
+      var on = btn.getAttribute("data-view") === name;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+
+    var filled = SLOT_LIST.filter(function (s) { return docFilesOf(s).length; }).length;
+    var frame = $("viz-judge");
+    var empty = $("judge-empty");
+    if (!filled) {
+      if (empty) empty.hidden = false;
+      if (frame) frame.hidden = true;
+    } else {
+      if (empty) empty.hidden = true;
+      if (frame) {
+        if (frame.getAttribute("data-view") !== name) {
+          frame.setAttribute("data-view", name);
+          frame.src = analysisUrl(name);
+        }
+        frame.hidden = false;
+      }
+    }
+
+    // 顺手把当前稿子发布成 viz 快照，导出包里就是最新的。
+    api("projects/" + encodeURIComponent(state.project) + "/reports/" + name, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    }).catch(function () { /* 发布失败不影响看图 */ });
+
+    if (!state.analysis.board) {
+      api("projects/" + encodeURIComponent(state.project) + "/board?kind=files")
+        .then(function (data) {
+          state.analysis.board = data.board || {};
+          renderAnalysisKpis();
+          paintAnalysisMeta();
+        })
+        .catch(function (err) { toast(err.message, true); });
+    } else {
+      renderAnalysisKpis();
+      paintAnalysisMeta();
+    }
   }
 
   function actionBtn(label, tip, fn) {
@@ -913,6 +1350,14 @@
     $("lobby").hidden = false;
     $("desk").hidden = true;
     document.title = "GEO 项目";
+    ["nav-docs", "nav-sources", "nav-media"].forEach(function (id) {
+      var el = $(id);
+      if (el) { el.textContent = ""; el.removeAttribute("data-count"); }
+    });
+    var statusBox = $("tb-status");
+    if (statusBox) statusBox.innerHTML = "";
+    var side = $("chat-side");
+    if (side) side.innerHTML = "";
     return api("projects").then(function (data) {
       var box = $("proj-list");
       box.innerHTML = "";
@@ -985,8 +1430,13 @@
       state.project = data.project.id;
       $("lobby").hidden = true;
       $("desk").hidden = false;
-      $("proj-title").textContent = data.project.name || data.project.id;
-      document.title = $("proj-title").textContent + " · GEO";
+      var name = data.project.name || data.project.id;
+      $("proj-title").textContent = name;
+      var avatar = $("rail-avatar");
+      if (avatar) avatar.textContent = String(name).trim().slice(0, 1) || "G";
+      var sub = $("rail-sub");
+      if (sub) sub.textContent = "建立于 " + (shortStamp(data.project.created) || "—");
+      document.title = name + " · GEO";
       if ($("judge-select")) $("judge-select").value = data.project.judge || "";
       $("judge-empty").hidden = false;
       $("viz-judge").hidden = true;
@@ -994,6 +1444,8 @@
       state.chatParent = "";
       state.messages = [];
       state.chats = [];
+      state.docs = { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false };
+      state.analysis = { view: "copy", board: null, loading: false };
       state.media.items = [];
       state.media.loaded = false;
       state.media.sig = "";
@@ -1003,9 +1455,11 @@
         clearTimeout(state.media.timer);
         state.media.timer = 0;
       }
+      renderChatSide();
       showPanel("chat");
-      showBoards();
       loadGold();
+      loadDocs();
+      loadMedia(true);
       return loadChats().then(function () {
         if (state.chats.length) return openChat(state.chats[0].id);
         renderHistory();
@@ -1197,8 +1651,9 @@
     return { meta: meta, body: body };
   }
 
-  function chipBox(id, items, picked, labelKey, valueKey) {
+  function chipBox(id, items, picked, labelKey, valueKey, onChange) {
     var box = $(id);
+    if (!box) return;
     box.innerHTML = "";
     items.forEach(function (item) {
       var value = item[valueKey];
@@ -1210,6 +1665,7 @@
       btn.addEventListener("click", function () {
         picked[value] = !picked[value];
         btn.classList.toggle("on", !!picked[value]);
+        if (onChange) onChange();
       });
       box.appendChild(btn);
     });
@@ -1219,19 +1675,88 @@
     return Object.keys(map).filter(function (k) { return map[k]; });
   }
 
+  var WRITE_SKILLS = ["sources", "brief", "insight"];
+
+  function skillLabel(id) {
+    var hit = null;
+    (state.skills || []).forEach(function (s) { if (s.id === id) hit = s; });
+    return hit ? hit.label : id;
+  }
+
+  function savePicks() {
+    try {
+      localStorage.setItem("geo.pickedModels", JSON.stringify(state.pickedModels));
+      localStorage.setItem("geo.pickedSkills", JSON.stringify(state.pickedSkills));
+    } catch (err) { /* 隐私模式下忽略 */ }
+  }
+
+  function loadPicks(key) {
+    try {
+      return JSON.parse(localStorage.getItem(key) || "null") || {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function updateComposerSum() {
+    var models = selected(state.pickedModels);
+    var skills = selected(state.pickedSkills);
+    var m = !models.length ? "未选模型"
+      : models.length === 1 ? shortModel(models[0])
+        : models.length + " 个模型";
+    var s = !skills.length ? "不勾技能"
+      : skills.length <= 2 ? skills.map(skillLabel).join(" + ")
+        : skills.length + " 个技能";
+    var el = $("composer-sum");
+    if (el) el.textContent = "模型 " + m + " · 技能 " + s;
+  }
+
+  function renderModelChips() {
+    chipBox("models", (state.models || []).map(function (m) {
+      return { id: m, label: shortModel(m) };
+    }), state.pickedModels, "label", "id", function () {
+      savePicks();
+      updateComposerSum();
+    });
+  }
+
+  function renderSkillChips() {
+    var write = (state.skills || []).filter(function (s) { return WRITE_SKILLS.indexOf(s.id) >= 0; });
+    var tool = (state.skills || []).filter(function (s) { return WRITE_SKILLS.indexOf(s.id) < 0; });
+    chipBox("skills-write", write, state.pickedSkills, "label", "id", function () {
+      savePicks();
+      updateComposerSum();
+    });
+    chipBox("skills-tool", tool, state.pickedSkills, "label", "id", function () {
+      savePicks();
+      updateComposerSum();
+    });
+  }
+
   function boot() {
     api("models").then(function (data) {
       state.models = data.models || [];
-      state.models.forEach(function (m) { state.pickedModels[m] = true; });
-      chipBox("models", state.models.map(function (m) { return { id: m, label: shortModel(m) }; }), state.pickedModels, "label", "id");
+      var saved = loadPicks("geo.pickedModels");
+      state.models.forEach(function (m) {
+        if (typeof saved[m] === "boolean") state.pickedModels[m] = saved[m];
+      });
+      var any = state.models.some(function (m) { return state.pickedModels[m]; });
+      if (!any && state.models[0]) state.pickedModels[state.models[0]] = true;
+      renderModelChips();
       fillJudge(state.models);
       if (data.default_effort) $("effort").value = data.default_effort;
+      updateComposerSum();
     }).catch(function (err) {
       toast(err.message, true);
     });
     api("skills").then(function (data) {
       state.skills = data.skills || [];
-      chipBox("skills", state.skills, state.pickedSkills, "label", "id");
+      var saved = loadPicks("geo.pickedSkills");
+      Object.keys(saved).forEach(function (k) {
+        if (saved[k]) state.pickedSkills[k] = true;
+      });
+      renderSkillChips();
+      updateComposerSum();
     });
     api("media/models").then(function (data) {
       state.media.models = data.models || [];
@@ -1264,10 +1789,48 @@
 
   $("btn-new-chat").addEventListener("click", startChat);
 
+  var composerMore = $("composer-more");
+  var composerToggle = $("btn-composer-more");
+  if (composerMore && composerToggle) {
+    composerToggle.addEventListener("click", function () {
+      var open = composerMore.hidden;
+      composerMore.hidden = !open;
+      composerToggle.setAttribute("aria-expanded", open ? "true" : "false");
+      composerToggle.classList.toggle("open", open);
+      // 输入区变高会挤掉对话区高度，贴着底看的人要跟着回到最新一条。
+      requestAnimationFrame(function () {
+        var thread = $("thread");
+        if (thread && nearBottom(thread, 260)) stickThread(true);
+      });
+    });
+  }
+
+  var modelAll = $("btn-model-all");
+  if (modelAll) {
+    modelAll.addEventListener("click", function () {
+      var chosen = selected(state.pickedModels);
+      var total = (state.models || []).length;
+      var keepAll = chosen.length < total;
+      (state.models || []).forEach(function (m, i) {
+        state.pickedModels[m] = keepAll ? true : i === 0;
+      });
+      renderModelChips();
+      savePicks();
+      updateComposerSum();
+    });
+  }
+
   $("btn-back").addEventListener("click", function () {
     if (state.busy) return;
     location.hash = "";
   });
+
+  if ($("btn-back-sm")) {
+    $("btn-back-sm").addEventListener("click", function () {
+      if (state.busy) return;
+      location.hash = "";
+    });
+  }
 
   window.addEventListener("hashchange", function () {
     if (state.busy && hashId() !== state.project) {
@@ -1277,18 +1840,37 @@
     route();
   });
 
+  var PANEL_META = {
+    chat: { kicker: "工作台", head: "对话" },
+    docs: { kicker: "文档", head: "三份稿" },
+    sources: { kicker: "资料", head: "用户资料" },
+    media: { kicker: "媒体", head: "生成与成品" },
+    analysis: { kicker: "分析", head: "评分与交付" },
+    settings: { kicker: "项目设定", head: "AGENT.md 与标杆" }
+  };
+
   function showPanel(name) {
+    if (!PANEL_META[name]) name = "chat";
+    state.panel = name;
     document.querySelectorAll("#desk .col").forEach(function (col) {
       var on = col.getAttribute("data-panel") === name;
       col.classList.toggle("on", on);
       col.hidden = !on;
     });
-    document.querySelectorAll("#panel-nav button").forEach(function (btn) {
+    document.querySelectorAll("#desk .rail-nav button").forEach(function (btn) {
       btn.classList.toggle("on", btn.getAttribute("data-panel") === name);
     });
-    if (name === "pre" || name === "show") showBoards();
+    var meta = PANEL_META[name];
+    var kicker = $("tb-kicker");
+    if (kicker) kicker.textContent = meta.kicker;
+    var head = $("tb-head");
+    if (head) head.textContent = meta.head;
+    if (name === "chat") renderChatSide();
+    if (name === "docs") loadDocs();
     if (name === "sources") loadSources();
     if (name === "media") loadMedia();
+    if (name === "analysis") openAnalysis(state.analysis.view);
+    if (name === "settings") loadSettings();
   }
 
   function loadSources() {
@@ -1296,6 +1878,11 @@
     if (!state.project) return;
     api("projects/" + encodeURIComponent(state.project) + "/board?kind=files").then(function (data) {
       var rows = (data.board && data.board.sources) || [];
+      var nav = $("nav-sources");
+      if (nav) {
+        nav.setAttribute("data-count", String(rows.length));
+        nav.textContent = rows.length ? String(rows.length) : "";
+      }
       box.innerHTML = "";
       if (!rows.length) {
         box.innerHTML = "<p class=\"proj-empty\">还没有用户提供的资料。</p>";
@@ -1377,6 +1964,7 @@
       renderMediaStates();
       scheduleMediaPoll();
       updateMediaHint();
+      updateRail();
     }).catch(function (err) {
       if (!quiet) toast(err.message, true);
     });
@@ -1410,14 +1998,9 @@
     if (!box) return;
     box.innerHTML = "";
     var items = state.media.items || [];
-    if (!items.length) {
-      box.appendChild(emptyState({
-        icon: "inbox",
-        title: "还没有提示词",
-        text: "在「对话」里勾上「媒体提示词」，说要做什么图或视频，模型会按项目和资料补齐；点「加入媒体」就到这儿。"
-      }));
-      return;
-    }
+    var wrap = box.parentNode;
+    if (wrap) wrap.classList.toggle("is-empty", !items.length);
+    if (!items.length) return;
     items.forEach(function (item) { box.appendChild(mediaCard(item)); });
   }
 
@@ -1901,11 +2484,25 @@
     var done = (state.media.items || []).filter(function (it) { return it.file; });
     box.innerHTML = "";
     if (!done.length) {
-      box.appendChild(emptyState({
+      var empty = emptyState({
         icon: "inbox",
-        title: "还没有成品",
-        text: "左边挑一条点「生成」，图片几秒、视频几分钟，好了会出现在这里。"
-      }));
+        title: "还没有媒体成品",
+        text: "对话里勾上「媒体提示词」让它按项目和资料补齐，或者直接在这里新建一条。图片几秒出，视频 1–3 分钟，成品存在本项目的「媒体」文件夹。"
+      });
+      var actions = document.createElement("div");
+      actions.className = "empty-actions";
+      var imgBtn = document.createElement("button");
+      imgBtn.type = "button";
+      imgBtn.textContent = "新建图片";
+      imgBtn.addEventListener("click", function () { newMediaDraft("image"); });
+      var vidBtn = document.createElement("button");
+      vidBtn.type = "button";
+      vidBtn.textContent = "新建视频";
+      vidBtn.addEventListener("click", function () { newMediaDraft("video"); });
+      actions.appendChild(imgBtn);
+      actions.appendChild(vidBtn);
+      empty.appendChild(actions);
+      box.appendChild(empty);
       return;
     }
     var grid = document.createElement("div");
@@ -2057,27 +2654,19 @@
     }).catch(function (err) { toast(err.message, true); });
   });
 
-  document.querySelectorAll("#panel-nav button").forEach(function (btn) {
+  document.querySelectorAll("#desk .rail-nav button").forEach(function (btn) {
     btn.addEventListener("click", function () {
       showPanel(btn.getAttribute("data-panel"));
     });
   });
 
-  function makeReport(kind) {
-    if (!state.project) return;
-    api("projects/" + encodeURIComponent(state.project) + "/reports/" + kind, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}"
-    }).then(function () {
-      $("judge-empty").hidden = true;
-      $("viz-judge").hidden = false;
-      $("viz-judge").src = vizUrl(kind);
-    }).catch(function (err) { toast(err.message, true); });
-  }
-  $("btn-copy").addEventListener("click", function () { makeReport("copy"); });
-  $("btn-sel").addEventListener("click", function () { makeReport("selection"); });
-  $("btn-report").addEventListener("click", function () {
+  document.querySelectorAll("#view-tabs button").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      openAnalysis(btn.getAttribute("data-view"));
+    });
+  });
+
+  function openReport() {
     if (!state.project) { toast("先进入一个项目", true); return; }
     var win = window.open(
       "viz/report.html?project=" + encodeURIComponent(state.project) + "&t=" + Date.now(),
@@ -2085,12 +2674,27 @@
     );
     if (!win) toast("浏览器拦了新窗口，允许弹窗后再点一次", true);
     else toast("报告在新窗口打开，点「打印 / 另存为 PDF」");
-  });
-  $("btn-pack").addEventListener("click", function () {
+  }
+
+  function packProject() {
     if (!state.project) { toast("先进入一个项目", true); return; }
     location.href = "/geo/api/projects/" + encodeURIComponent(state.project) + "/export";
-    toast("正在打包：三个文件夹、AGENT.md、评分与排期");
-  });
+    toast("正在打包：三个文件夹、AGENT.md、标杆配方、评分与排期");
+  }
+
+  if ($("btn-report")) $("btn-report").addEventListener("click", openReport);
+  if ($("btn-pack")) $("btn-pack").addEventListener("click", packProject);
+  if ($("btn-pack-top")) $("btn-pack-top").addEventListener("click", packProject);
+  if ($("btn-analysis-refresh")) {
+    $("btn-analysis-refresh").addEventListener("click", function () {
+      state.analysis.board = null;
+      state.docs.loaded = false;
+      state.media.loaded = false;
+      openAnalysis(state.analysis.view);
+      loadDocs();
+      toast("已重新读取");
+    });
+  }
   $("btn-cal").addEventListener("click", function () {
     api("goldenset/calibrate", {
       method: "POST",
@@ -2189,7 +2793,10 @@
           });
           renderChatList();
         }
-        showBoards();
+        // 一轮结束：稿子可能变了，把文档状态和分析数据一起刷新。
+        loadDocs();
+        state.analysis.board = null;
+        if (state.panel === "analysis") openAnalysis(state.analysis.view);
         return;
       }
       if (!data.model) {

@@ -290,3 +290,9 @@ details.hard { margin-top: 10px; }
 .hard-row .val { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .hardbar > i { background: var(--ink-2); opacity: .45; }
 .hard details p { margin: 8px 0 0; }
+
+/* 嵌进主应用（embed=1）：不再重复一层标题，只留页内导航 */
+body.embed header { justify-content: flex-end; min-height: 44px; padding: 0 14px; }
+body.embed .brand { display: none; }
+body.embed main { padding: 14px 16px 28px; }
+body.embed .filters { padding: 8px 16px; }
