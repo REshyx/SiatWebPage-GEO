@@ -2094,3 +2094,15 @@ button svg { flex: 0 0 auto; }
 @media (max-width: 1000px) {
   .tb-back { display: inline-flex; }
 }
+
+/* ---------- 手机 / 安卓 App：顶部横条去滚动条，分区 tab 一屏放完 ---------- */
+/* 5 个分区 + 项目设定原来合计 457px，390px 视口要横向滚；去掉图标后约 388px，
+   一屏放得下，滚动条也一并藏掉。只在 ≤1000px 生效，桌面无影响。 */
+@media (max-width: 1000px) {
+  .rail { padding: 8px 10px; scrollbar-width: none; -ms-overflow-style: none; }
+  .rail::-webkit-scrollbar { display: none; }
+  .rail-proj { display: none; }  /* 窄屏下头像会被压成 8px 方块，不如收掉 */
+  .rail-nav { gap: 0; }
+  .rail-nav button { padding: 6px 7px; font-size: 12.5px; }
+  .rail-nav button svg { display: none; }
+}
