@@ -2106,3 +2106,8 @@ button svg { flex: 0 0 auto; }
   .rail-nav button { padding: 6px 7px; font-size: 12.5px; }
   .rail-nav button svg { display: none; }
 }
+@media (max-width: 380px) {
+  /* 360dp 的小屏再挤一档，否则差 12px 还是要横向滑 */
+  .rail { padding: 8px 6px; }
+  .rail-nav button { padding: 6px 6px; }
+}
