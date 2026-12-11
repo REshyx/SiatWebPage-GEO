@@ -5315,6 +5315,9 @@ def analysis_insight(model: str, recipe: str, result: dict, effort: str) -> dict
             lines.append("  " + " | ".join(str(cell) for cell in row))
     lines += ["", "只写解读，不要重复表格；数字只能来自事实清单。",
               "evidence 从事实清单里抄原句，不要抄表格行；抄不到就不写。最后调用 geo_analysis_note。"]
+    rules = rules_for(project, model)
+    if rules:
+        lines.insert(0, "【本模型的产出规则】\n" + rules[:1200] + "\n")
     payload = {
         "model": model,
         "temperature": 0.3,
@@ -5597,7 +5600,7 @@ def report_facts(pack: dict, recipes: list[str]) -> list[str]:
     return facts[:24]
 
 
-def report_narrative(model: str, template: dict, facts: list[str], tables: list[dict],
+def report_narrative(project: Path, model: str, template: dict, facts: list[str], tables: list[dict],
                      effort: str) -> dict:
     lines = ["【模板】%s（%s）" % (template["title"], template["subtitle"]), "", "【事实清单】"]
     lines += ["- " + str(item) for item in facts]
@@ -5612,6 +5615,9 @@ def report_narrative(model: str, template: dict, facts: list[str], tables: list[
     lines += ["", "每章 150-400 字，直接写正文，不要写「本章」两字。",
               "正文里要引用事实清单里的关键数字（照抄，不要改写口径），但不要整表罗列。",
               "章节 id 必须与上面一致。最后调用 geo_report_note。"]
+    rules = rules_for(project, model)
+    if rules:
+        lines.insert(0, "【本模型的产出规则】\n" + rules[:1200] + "\n")
     payload = {
         "model": model,
         "temperature": 0.4,
@@ -5677,7 +5683,7 @@ def report_job(project: Path, rid: str, template_id: str, effort: str) -> None:
         rep["status"] = "running"
         report_write(project, rep)
         model = model_ids()[0] if model_ids() else ""
-        bodies = report_narrative(model, template, facts, tables, effort)
+        bodies = report_narrative(project, model, template, facts, tables, effort)
         rep["chapters"] = len(template["chapters"])
         rep["tables"] = len(tables)
         rep["bodies"] = bodies
