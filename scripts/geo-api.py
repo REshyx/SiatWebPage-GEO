@@ -7,6 +7,7 @@ import binascii
 import html
 import http.client
 import ipaddress
+import ast
 import json
 import logging
 import os
@@ -3582,16 +3583,52 @@ def plan_apply(project: Path, model: str, args: dict) -> tuple[dict | None, str]
     return record, msg
 
 
+def parse_text_tool_calls(content: str) -> list[dict]:
+    """有些模型不返回 tool_calls，而是吐一段文本协议，例如字节 Seed：
+    <seed:tool_call><function=geo_query_set><parameter=queries>['a','b']</parameter></function></seed:tool_call>
+    这里把它还原成标准工具调用，避免整条链路因为模型方言失败。"""
+    text = str(content or "")
+    out: list[dict] = []
+    for match in re.finditer(r"<function=([^>\s]+)>(.*?)(?=</function>|<function=|$)", text, re.S):
+        name = match.group(1).strip()
+        args: dict = {}
+        for pm in re.finditer(r"<parameter=([^>\s]+)>(.*?)</parameter>", match.group(2), re.S):
+            key = pm.group(1).strip()
+            raw = pm.group(2).strip()
+            try:
+                value = ast.literal_eval(raw)
+            except (ValueError, SyntaxError):
+                try:
+                    value = json.loads(raw)
+                except json.JSONDecodeError:
+                    value = raw
+            args[key] = value
+        if name:
+            out.append({
+                "name": name,
+                "arguments": json.dumps(args, ensure_ascii=False),
+                "id": "text-%d" % (len(out) + 1),
+            })
+    return out
+
+
 def tool_round(payload: dict) -> tuple[list[dict], str]:
-    """跑一轮只要工具调用的对话。接口对 tool_choice=required 不认（返回空 choices）时回退 auto。"""
+    """跑一轮只要工具调用的对话。接口不认 tool_choice=required 时回退 auto；
+    回退后仍不返回 tool_calls 的模型（文本协议），用 parse_text_tool_calls 兜底。"""
     body = dict(payload)
     last = ""
     for _attempt in (0, 1):
         try:
             calls: list[dict] = []
+            content = ""
             for kind, data in stream_chat(body):
-                if kind == "done":
+                if kind == "content":
+                    content += data
+                elif kind == "done":
                     calls = data.get("tools") or []
+                    content = data.get("content") or content
+            if not calls:
+                calls = parse_text_tool_calls(content)
             if calls:
                 return calls, ""
             if body.get("tool_choice") != "required":
@@ -4787,7 +4824,9 @@ def fact_terms(project: Path) -> tuple[str, list[str], list[str]]:
         return ""
 
     brand = grab(("品牌", "客户", "委托方", "名称")) or name
-    brand = re.split(r"[，,。；;、/]", brand)[0].strip()[:30]
+    brand = re.split(r"[，,。；;、/]", brand)[0].strip()
+    # 「品牌：示例洗护品牌（EXAMPLELAUNDRY）」这种写法，括号里是别名，不能算进品牌名
+    brand = re.split(r"[（(]", brand)[0].strip()[:30]
     raw = grab(("竞品", "竞争对手", "同类品牌"))
     comps: list[str] = []
     for part in re.split(r"[，,。；;、/\s]+", raw):
@@ -5444,6 +5483,10 @@ def analysis_insight(project: Path, model: str, recipe: str, result: dict, effor
     }
     calls, err = tool_round(payload)
     call = next((item for item in calls if item.get("name") == "geo_analysis_note"), None)
+    if not call:
+        # 接口偶发只回文本、不返回工具调用，再试一次
+        calls, err = tool_round(payload)
+        call = next((item for item in calls if item.get("name") == "geo_analysis_note"), None)
     if not call:
         raise RuntimeError(err or "模型没有提交解读")
     args = parse_args(call.get("arguments") or "")
@@ -6281,6 +6324,9 @@ def decision_job(project: Path, rid: str, effort: str, model: str) -> None:
             for row in (table.get("rows") or [])[:5]:
                 lines.append("  " + " | ".join(str(cell) for cell in row))
         lines += ["", "规则：平台只能从上面出现的 platform 里选；focus 的 why 与 platforms 的 why 都要指向具体指标。",
+                  "「真实采集 / 模型推演」说的是提问的来源，不是采集有没有发生：只要采集次数和引用条数够，"
+                  "就应当基于现状判断，不要仅因为提问是推演的就判「先补数据」。",
+                  "只有采集次数过少、引用几乎为空、或关键维度整体缺失时，才判「先补数据」。",
                   "最后调用 geo_decision。"]
         rules = rules_for(project, model)
         if rules:
@@ -6661,16 +6707,22 @@ def query_probe_job(project: Path, pid: str, models: list[str], per_model: int, 
                 args = parse_args(call.get("arguments") or "")
                 rows = []
                 for item in (args.get("queries") or [])[:60]:
-                    if not isinstance(item, dict):
+                    # 有的模型按 schema 返回对象，有的只给字符串数组，两种都收
+                    if isinstance(item, str):
+                        text = " ".join(item.split())[:200]
+                        extra = {}
+                    elif isinstance(item, dict):
+                        text = " ".join(str(item.get("text") or "").split())[:200]
+                        extra = item
+                    else:
                         continue
-                    text = " ".join(str(item.get("text") or "").split())[:200]
                     if len(text) < 4:
                         continue
                     rows.append({
                         "text": text, "origin": "assumed", "channel": platform_slug(model),
-                        "intent": item.get("intent") if item.get("intent") in QUERY_INTENTS else "",
-                        "topic": str(item.get("topic") or "")[:40],
-                        "funnel": item.get("funnel") if item.get("funnel") in QUERY_FUNNELS else "",
+                        "intent": extra.get("intent") if extra.get("intent") in QUERY_INTENTS else "",
+                        "topic": str(extra.get("topic") or "")[:40],
+                        "funnel": extra.get("funnel") if extra.get("funnel") in QUERY_FUNNELS else "",
                         "note": "模型推演：%s" % model,
                     })
                 result = query_add(project, rows)
