@@ -1196,7 +1196,13 @@
     var save = document.createElement("button");
     save.type = "button";
     save.textContent = "保存规则";
+    var evolve = document.createElement("button");
+    evolve.type = "button";
+    evolve.className = "mini";
+    evolve.textContent = "生成进化建议";
+    evolve.title = "读最近的分析与报告，重写这个模型的规则；确认后才保存";
     row.appendChild(note);
+    row.appendChild(evolve);
     row.appendChild(save);
 
     function load(slug) {
@@ -1212,6 +1218,28 @@
         body: JSON.stringify({ slug: pick.value, text: area.value })
       }).then(function () { toast("规则已保存"); })
         .catch(function (err) { toast(err.message, true); });
+    });
+    evolve.addEventListener("click", function () {
+      evolve.disabled = true;
+      evolve.textContent = "生成中…";
+      api("projects/" + encodeURIComponent(state.project) + "/rules/" +
+          encodeURIComponent(pick.value) + "/evolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      }).then(function (data) {
+        var ev = data.evolve || {};
+        area.value = ev.rules || area.value;
+        note.textContent = (ev.changes || []).length
+          ? "建议：" + ev.changes.join("；") + "（确认后点保存规则）"
+          : "已生成新版本，确认后点保存规则";
+        toast("进化建议已生成，确认后保存");
+      }).catch(function (err) {
+        toast(err.message, true);
+      }).then(function () {
+        evolve.disabled = false;
+        evolve.textContent = "生成进化建议";
+      });
     });
     card.appendChild(pick);
     card.appendChild(area);

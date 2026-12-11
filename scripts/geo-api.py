@@ -6146,6 +6146,64 @@ def rules_for(project: Path, model: str) -> str:
     return rules_read(project, platform_slug(model))
 
 
+EVOLVE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "geo_rule_evolve",
+        "description": "基于最近的分析与报告，重写这个模型的产出规则；只改规则，不写项目事实。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "rules": {"type": "string", "description": "改写后的规则全文（Markdown），不超过 2000 字"},
+                "changes": {"type": "array", "items": {"type": "string"},
+                            "description": "改了什么，1-4 条"},
+                "why": {"type": "string", "description": "为什么这样改，一句话"},
+            },
+            "required": ["rules", "changes"],
+            "additionalProperties": False,
+        },
+    },
+}
+EVOLVE_SYSTEM = "你是 GEO 项目的规则编辑：只改产出规则，不引入项目事实，不写具体数字。"
+
+
+def rules_evolve(project: Path, slug: str, model: str, effort: str = "high") -> dict:
+    """进化建议：读最近分析与报告，重写该模型的规则；人确认后保存才生效。"""
+    current = rules_read(project, slug)
+    lines = ["【当前规则】", current or "（还没有规则）", "", "【最近分析】"]
+    for run in analysis_runs(project)[:3]:
+        ins = run.get("insights") or {}
+        lines.append("- %s：%s" % (run.get("recipe"), (ins.get("summary") or "（没有解读）")[:200]))
+    reps = report_list(project)[:3]
+    if reps:
+        lines += ["", "【最近报告】"] + ["- %s（%s，%s 章）" % (r.get("title"), r.get("status"), r.get("chapters") or 0)
+                                         for r in reps]
+    lines += ["", "根据上面的表现，重写这个模型的产出规则：保留有效条目，补上反复出错的地方。",
+              "规则只能约束「怎么产出」，不要写品牌、竞品、数字这类项目事实。最后调用 geo_rule_evolve。"]
+    payload = {
+        "model": model, "temperature": 0.4, "stream": False,
+        "messages": [
+            {"role": "system", "content": EVOLVE_SYSTEM},
+            {"role": "user", "content": "\n".join(lines)},
+        ],
+        "tools": [EVOLVE_TOOL], "tool_choice": "required", "reasoning_effort": effort,
+    }
+    calls, err = tool_round(payload)
+    call = next((item for item in calls if item.get("name") == "geo_rule_evolve"), None)
+    if not call:
+        raise RuntimeError(err or "模型没有提交规则建议")
+    args = parse_args(call.get("arguments") or "")
+    rules = str(args.get("rules") or "").strip()[:4000]
+    if not rules:
+        raise RuntimeError("模型提交的规则是空的")
+    return {
+        "slug": slug, "model": model, "rules": rules,
+        "changes": [str(x)[:200] for x in (args.get("changes") or [])][:4],
+        "why": str(args.get("why") or "")[:200],
+        "at": research_now(),
+    }
+
+
 # ---------- 提问调研 / 素材化 / 三维矩阵（V2.5） ----------
 # 把旧流程的三份稿换成「dump 生成的视图」：信息收集来自采集，洞察汇总来自分析，
 # 立项方案来自决策。模型不再写这三类文件，写稿技能只保留立项的补充编辑。
@@ -8342,6 +8400,26 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True, "review": data})
+            return
+        if len(parts) == 5 and parts[0] == "projects" and parts[2] == "rules" and parts[4] == "evolve":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                if not llm_available():
+                    raise ValueError("还没有配置大模型接口")
+                model = str(payload.get("model") or (model_ids()[0] if model_ids() else ""))
+                data = rules_evolve(path, parts[3], model, str(payload.get("effort") or "high"))
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except Exception as err:
+                self._json(500, {"ok": False, "error": str(err)[:300]})
+                return
+            self._json(200, {"ok": True, "evolve": data})
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "rules":
             try:
