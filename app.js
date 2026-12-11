@@ -2689,7 +2689,7 @@
     sources: { kicker: "资料", head: "用户资料" },
     media: { kicker: "媒体", head: "生成与成品" },
     analysis: { kicker: "分析", head: "调研分析" },
-    settings: { kicker: "项目设定", head: "AGENT.md 与标杆" }
+    settings: { kicker: "项目设定", head: "AGENT.md、规则与标杆" }
   };
 
   function showPanel(name) {
