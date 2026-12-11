@@ -2425,3 +2425,6 @@ button svg { flex: 0 0 auto; }
 .out-body h1, .out-body h2, .out-body h3 { margin: 14px 0 6px; }
 .out-body table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .out-body th, .out-body td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; }
+
+/* 采集页整页滚动：collect 面板没有内层滚动容器，内容超出时要能往下拉 */
+.col[data-panel="collect"] { overflow: auto; }
