@@ -32,8 +32,6 @@ SOURCE_DIR = "资料"
 SKILLS = {
     "collect": "采集",
     "media": "媒体提示词",
-    "score": "GEO 评分",
-    "plan": "投放排期",
     "benchmark": "标杆拆解",
 }
 EFFORTS = ("low", "medium", "high", "xhigh")
@@ -5950,6 +5948,155 @@ def report_html(project: Path, rep: dict) -> str:
     return html_doc
 
 
+
+
+def _md_inline(text: str) -> str:
+    """Markdown 行内格式 → HTML；只支持我们生成物里会出现的几种。"""
+    s = html.escape(str(text or ""))
+    s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    s = s.replace("&lt;sub&gt;", "<sub>").replace("&lt;/sub&gt;", "</sub>")
+    return s
+
+
+def md_to_html(text: str) -> str:
+    """把项目里的 md 产出转成可打印的 HTML（标题 / 表格 / 列表 / 引用 / 代码块）。"""
+    lines = str(text or "").replace("\r\n", "\n").split("\n")
+    out: list[str] = []
+    state = {"list": ""}
+
+    def close_list() -> None:
+        if state["list"]:
+            out.append("</%s>" % state["list"])
+            state["list"] = ""
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            close_list()
+            i += 1
+            code: list[str] = []
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                code.append(lines[i])
+                i += 1
+            i += 1
+            out.append("<pre><code>%s</code></pre>" % html.escape("\n".join(code)))
+            continue
+        if stripped.startswith("|") and i + 1 < len(lines) and re.match(r"^\s*\|?[\s:|-]+\|?\s*$", lines[i + 1]):
+            close_list()
+            head = [cell.strip() for cell in stripped.strip("|").split("|")]
+            i += 2
+            rows: list[list[str]] = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                rows.append([cell.strip() for cell in lines[i].strip().strip("|").split("|")])
+                i += 1
+            body = "".join(
+                "<tr>%s</tr>" % "".join("<td>%s</td>" % _md_inline(cell) for cell in row) for row in rows
+            )
+            out.append("<table><thead><tr>%s</tr></thead><tbody>%s</tbody></table>" % (
+                "".join("<th>%s</th>" % _md_inline(cell) for cell in head), body))
+            continue
+        m = re.match(r"^(#{1,6})\s+(.*)$", stripped)
+        if m:
+            close_list()
+            level = len(m.group(1))
+            out.append("<h%d>%s</h%d>" % (level, _md_inline(m.group(2)), level))
+            i += 1
+            continue
+        if stripped in ("---", "***", "___"):
+            close_list()
+            out.append("<hr>")
+            i += 1
+            continue
+        if stripped.startswith(">"):
+            close_list()
+            out.append("<blockquote>%s</blockquote>" % _md_inline(stripped.lstrip("> ").strip()))
+            i += 1
+            continue
+        m = re.match(r"^[-*]\s+(.*)$", stripped)
+        if m:
+            if state["list"] != "ul":
+                close_list()
+                out.append("<ul>")
+                state["list"] = "ul"
+            out.append("<li>%s</li>" % _md_inline(m.group(1)))
+            i += 1
+            continue
+        m = re.match(r"^\d+[.、]\s+(.*)$", stripped)
+        if m:
+            if state["list"] != "ol":
+                close_list()
+                out.append("<ol>")
+                state["list"] = "ol"
+            out.append("<li>%s</li>" % _md_inline(m.group(1)))
+            i += 1
+            continue
+        if not stripped:
+            close_list()
+            i += 1
+            continue
+        close_list()
+        out.append("<p>%s</p>" % _md_inline(stripped))
+        i += 1
+    close_list()
+    return "\n".join(out)
+
+
+OUTPUT_SOURCES = {"信息收集": "来自采集", "洞察汇总": "来自分析", "立项方案": "来自决策"}
+
+
+def output_html(project: Path, slot: str, name: str) -> str:
+    """把一份 md 产出渲染成 A4 打印页；浏览器里「打印 / 另存为 PDF」就是交付 PDF。"""
+    if slot not in SLOTS:
+        raise ValueError("没有这个产出")
+    if Path(name).name != name or not name.endswith(".md"):
+        raise ValueError("文件名不对")
+    path = project / slot / name
+    if not path.is_file():
+        raise FileNotFoundError
+    text = path.read_text(encoding="utf-8", errors="replace")
+    title = name[:-3]
+    project_name = str(read_meta(project).get("name") or project.name)
+    stamp = time.strftime("%Y年%m月%d日 %H:%M", time.gmtime(time.time() + 8 * 3600))
+    css = """
+    @page { size: A4; margin: 18mm 16mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 26px 34px 48px; color: #1a2433; background: #fff;
+      font: 14px/1.85 "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .toolbar { position: fixed; top: 14px; right: 18px; }
+    .toolbar button { font: inherit; font-size: 13px; padding: 6px 12px; cursor: pointer;
+      border: 1px solid #1d4e89; background: #1d4e89; color: #fff; border-radius: 6px; }
+    h1 { font-size: 24px; margin: 0 0 6px; }
+    h2 { font-size: 18px; margin: 26px 0 8px; padding-left: 10px; border-left: 4px solid #1d4e89; }
+    h3 { font-size: 15px; margin: 18px 0 6px; }
+    .meta { color: #6b7788; font-size: 12.5px; margin: 0 0 18px; }
+    p { margin: 8px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 10px 0; page-break-inside: avoid; }
+    th, td { border: 1px solid #d7dee8; padding: 5px 7px; text-align: left; vertical-align: top; }
+    th { background: #eef3f9; font-weight: 600; }
+    ul, ol { margin: 8px 0 8px 22px; }
+    blockquote { margin: 8px 0; padding: 6px 12px; background: #f4f7fb; border-left: 3px solid #c9d6e6; color: #4a5b70; }
+    pre { background: #f4f7fb; padding: 10px 12px; border-radius: 6px; overflow: auto; font-size: 12px; }
+    hr { border: 0; border-top: 1px solid #d7dee8; margin: 18px 0; }
+    footer { margin-top: 30px; color: #6b7788; font-size: 12px; }
+    @media print { .toolbar { display: none; } body { padding: 0; } }
+    """
+    return (
+        '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        "<title>%s · %s</title><style>%s</style></head><body>"
+        '<div class="toolbar"><button onclick="window.print()">打印 / 另存为 PDF</button></div>'
+        "<h1>%s</h1><p class=\"meta\">%s · %s · 生成于 %s</p>%s"
+        "<footer>GEO 工作区 · 本文件由项目数据生成，数字可在「采集」页的 dump 中回溯。</footer>"
+        "</body></html>"
+    ) % (
+        html.escape(title), html.escape(project_name), css, html.escape(title),
+        html.escape(project_name), OUTPUT_SOURCES.get(slot, "生成视图"), stamp,
+        md_to_html(text),
+    )
+
 def report_review(project: Path, rid: str) -> dict:
     """把报告当成对象审一遍：数字能不能在事实和表格里对上、章节齐不齐、口径有没有。"""
     rep = next((row for row in report_list(project) if row.get("id") == rid), None)
@@ -8062,6 +8209,28 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {"ok": False, "error": "没有这个文件"})
                 return
             self._send_blob(file)
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "outputs" and parts[3] == "html":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                body = output_html(
+                    path,
+                    (qs.get("slot") or [""])[0],
+                    (qs.get("name") or [""])[0],
+                ).encode("utf-8")
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这份产出"})
+                return
+            self.send_response(200)
+            self._cors({"Content-Type": "text/html; charset=utf-8",
+                        "Content-Length": str(len(body)), "Cache-Control": "no-store"})
+            self.end_headers()
+            self.wfile.write(body)
             return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "sources" and parts[3] == "file":
             try:

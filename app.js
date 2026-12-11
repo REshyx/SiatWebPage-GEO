@@ -1266,161 +1266,60 @@
     box.appendChild(g3);
   }
 
-  function analysisUrl(view) {
-    return "viz/index.html?project=" + encodeURIComponent(state.project) +
-      "&kind=" + encodeURIComponent(view) + "&embed=1&t=" + Date.now();
+  function kpi(label, value, unit, desc, tone) {
+    var card = document.createElement("div");
+    card.className = "kpi" + (tone ? " " + tone : "");
+    var k = document.createElement("span");
+    k.className = "kpi-k";
+    k.textContent = label;
+    var v = document.createElement("div");
+    v.className = "kpi-v";
+    v.textContent = value;
+    if (unit) {
+      var u = document.createElement("small");
+      u.textContent = unit;
+      v.appendChild(u);
+    }
+    card.appendChild(k);
+    card.appendChild(v);
+    var d = document.createElement("div");
+    d.className = "kpi-d";
+    d.textContent = desc || "";
+    card.appendChild(d);
+    return card;
   }
 
   function renderAnalysisKpis() {
     var box = $("analysis-kpis");
     if (!box) return;
     box.innerHTML = "";
-    var board = state.analysis.board || {};
-    if (state.analysis.view === "analysis") {
-      var dump = (state.analysis.data && state.analysis.data.dump) || {};
-      box.appendChild(kpi("提问单", dump.queries || 0, " 条", "真实 / 推演 / 用户分开统计", ""));
-      box.appendChild(kpi("采集", dump.runs || 0, " 次", "回答原样存，可展开", ""));
-      box.appendChild(kpi("引用", dump.sources || 0, " 条", "按域名确定性归类", ""));
-      box.appendChild(kpi("推荐", dump.recs || 0, " 条", "只记提及与位次", ""));
-      return;
-    }
-    var target = Number(board.target) || 80;
-    var best = null;
-    (board.scores || []).forEach(function (r) {
-      if (!best || Number(r.total) > Number(best.total)) best = r;
-    });
-
-    function kpi(label, value, unit, desc, tone) {
-      var card = document.createElement("div");
-      card.className = "kpi" + (tone ? " " + tone : "");
-      var k = document.createElement("span");
-      k.className = "kpi-k";
-      k.textContent = label;
-      var v = document.createElement("div");
-      v.className = "kpi-v";
-      v.textContent = value;
-      if (unit) {
-        var u = document.createElement("small");
-        u.textContent = unit;
-        v.appendChild(u);
-      }
-      card.appendChild(k);
-      card.appendChild(v);
-      var d = document.createElement("div");
-      d.className = "kpi-d";
-      d.textContent = desc || "";
-      card.appendChild(d);
-      return card;
-    }
-
-    if (best) {
-      box.appendChild(kpi("综合评分", Number(best.total).toFixed(1), " / 100",
-        "目标 " + target + " · 覆盖 " + Math.round(Number(best.coverage || 0) * 100) + "%",
-        Number(best.total) < target ? "warn" : "ok"));
-      box.appendChild(kpi("最弱维度", dimLabel(best.weakest) || "—", "",
-        best.slot + " · " + shortModel(best.model), "warn"));
-    } else {
-      box.appendChild(kpi("综合评分", "—", "", "还没有评分", ""));
-      box.appendChild(kpi("最弱维度", "—", "", "跑一轮 GEO 评分后才有", ""));
-    }
-    var plan = (board.plans || [])[0];
-    if (plan) {
-      var left = Math.max(0, Number(plan.budget || 0) - Number(plan.spent || 0));
-      box.appendChild(kpi("投放排期", money(plan.spent), " / " + money(plan.budget),
-        (plan.rows || []).length + " 家 · 剩 " + money(left), ""));
-    } else {
-      box.appendChild(kpi("投放排期", "—", "", "还没排期", ""));
-    }
-    var filled = SLOT_LIST.filter(function (s) { return docFilesOf(s).length; }).length;
-    box.appendChild(kpi("产出", filled + " / 3", "", filled === 3 ? "已齐" : "还在补",
-      filled === 3 ? "ok" : "warn"));
+    var dump = (state.analysis.data && state.analysis.data.dump) || {};
+    box.appendChild(kpi("提问单", dump.queries || 0, " 条", "真实 / 推演 / 用户分开统计", ""));
+    box.appendChild(kpi("采集", dump.runs || 0, " 次", "回答原样存，可展开", ""));
+    box.appendChild(kpi("引用", dump.sources || 0, " 条", "按域名确定性归类", ""));
+    box.appendChild(kpi("推荐", dump.recs || 0, " 条", "只记提及与位次", ""));
   }
 
   function paintAnalysisMeta() {
     var el = $("analysis-meta");
     if (!el) return;
-    if (state.analysis.view === "analysis") {
-      var rows = (state.analysis.data && state.analysis.data.runs) || [];
-      el.textContent = rows.length ? ("已出 " + rows.length + " 份分析 · 数字由服务端算，解读由模型写") : "还没有分析结果";
-      return;
-    }
-    var board = state.analysis.board || {};
-    var bits = [];
-    var best = null;
-    (board.scores || []).forEach(function (r) {
-      if (!best || Number(r.total) > Number(best.total)) best = r;
-    });
-    if (best) {
-      var who = best.judge ? "裁判 " + shortModel(best.judge) : "自评";
-      bits.push(who + " · 判于 " + (shortStamp(best.at) || "—"));
-    }
-    if (board.generated) bits.push("读取于 " + clockTime(board.generated));
-    el.textContent = bits.join(" · ");
+    var rows = (state.analysis.data && state.analysis.data.runs) || [];
+    el.textContent = rows.length
+      ? "已出 " + rows.length + " 份分析 · 数字由服务端算，解读由模型写"
+      : "还没有分析结果";
   }
 
-  function openAnalysis(view) {
+  function openAnalysis() {
     if (!state.project) return;
-    var name = ["analysis", "copy", "selection"].indexOf(view) >= 0 ? view : "analysis";
     if (!state.docs.loaded) {
-      loadDocs().then(function () { openAnalysis(name); });
+      loadDocs().then(function () { openAnalysis(); });
       return;
     }
-    state.analysis.view = name;
-    document.querySelectorAll("#view-tabs button").forEach(function (btn) {
-      var on = btn.getAttribute("data-view") === name;
-      btn.classList.toggle("on", on);
-      btn.setAttribute("aria-selected", on ? "true" : "false");
-    });
-
-    var frame = $("viz-judge");
-    var empty = $("judge-empty");
-    var v2 = $("analysis-v2");
-    if (name === "analysis") {
-      if (frame) frame.hidden = true;
-      if (empty) empty.hidden = true;
-      if (v2) v2.hidden = false;
-      loadAnalysis();
-      loadMedia(true);
-      renderAnalysisKpis();
-      paintAnalysisMeta();
-      return;
-    }
-    if (v2) v2.hidden = true;
-
-    var filled = SLOT_LIST.filter(function (s) { return docFilesOf(s).length; }).length;
-    if (!filled) {
-      if (empty) empty.hidden = false;
-      if (frame) frame.hidden = true;
-    } else {
-      if (empty) empty.hidden = true;
-      if (frame) {
-        if (frame.getAttribute("data-view") !== name) {
-          frame.setAttribute("data-view", name);
-          frame.src = analysisUrl(name);
-        }
-        frame.hidden = false;
-      }
-    }
-
-    // 顺手把当前稿子发布成 viz 快照，导出包里就是最新的。
-    api("projects/" + encodeURIComponent(state.project) + "/reports/" + name, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}"
-    }).catch(function () { /* 发布失败不影响看图 */ });
-
-    if (!state.analysis.board) {
-      api("projects/" + encodeURIComponent(state.project) + "/board?kind=files")
-        .then(function (data) {
-          state.analysis.board = data.board || {};
-          renderAnalysisKpis();
-          paintAnalysisMeta();
-        })
-        .catch(function (err) { toast(err.message, true); });
-    } else {
-      renderAnalysisKpis();
-      paintAnalysisMeta();
-    }
+    if ($("analysis-v2")) $("analysis-v2").hidden = false;
+    loadAnalysis();
+    loadMedia(true);
+    renderAnalysisKpis();
+    paintAnalysisMeta();
   }
 
   // ---------- 分析方案：指标由服务端算，模型只写解读 ----------
@@ -1592,8 +1491,8 @@
           (row.status === "running" ? " · 进行中" : row.status === "failed" ? " · 失败" : "") + "</button>";
       }).join("") + "</div>";
     }
-    html += renderOutputsBlock();
     html += renderAnalysisRun(state.analysis.run);
+    html += renderOutputsBlock();
     html += renderReportBlock();
     html += renderDecisionBlock();
     html += renderObjectReviewBlock();
@@ -1697,15 +1596,21 @@
 
   function renderOutputsBlock() {
     var gens = (state.docs.files || []).filter(function (f) { return f.generated; });
-    var html = '<section class="an-reports"><h3>产出（生成视图）</h3>' +
-      '<p class="hint">信源偏好来自 dump、分析洞察来自分析、立项结论来自决策；不是模型写稿，点开可读全文。</p>';
+    var html = '<section class="an-reports"><h3>交付物（md → PDF）</h3>' +
+      '<p class="hint">信源偏好来自 dump、分析洞察来自分析、立项结论来自决策；先落 md，点「PDF」在打印页另存为 PDF。</p>';
     if (!gens.length) {
       html += '<p class="proj-empty">还没有产出。跑一次分析或决策会自动生成。</p>';
     } else {
       html += '<div class="out-list">' + gens.map(function (file, i) {
-        return '<button type="button" class="out-item" data-out="' + i + '">' +
+        var fname = String(file.model || "");
+        if (fname.slice(-3) !== ".md") fname += ".md";
+        var href = "/geo/api/projects/" + encodeURIComponent(state.project) +
+          "/outputs/html?slot=" + encodeURIComponent(file.slot) + "&name=" + encodeURIComponent(fname);
+        return '<span class="out-item">' +
+          '<button type="button" class="out-open" data-out="' + i + '">' +
           "<b>" + esc(outputTitle(file)) + "</b><span>" + esc(outputSource(file.slot)) + " · " +
-          (file.chars || 0) + " 字</span></button>";
+          (file.chars || 0) + " 字</span></button>" +
+          '<a class="out-pdf" href="' + href + '" target="_blank" rel="noopener">PDF</a></span>';
       }).join("") + "</div>";
     }
     html += '<div id="out-view" class="out-view" hidden></div></section>';
@@ -2285,9 +2190,7 @@
       var sub = $("rail-sub");
       if (sub) sub.textContent = "建立于 " + (shortStamp(data.project.created) || "—");
       document.title = name + " · GEO";
-      if ($("judge-select")) $("judge-select").value = data.project.judge || "";
-      $("judge-empty").hidden = false;
-      $("viz-judge").hidden = true;
+      state.analysis.run = null;
       state.chatId = "";
       state.chatParent = "";
       state.messages = [];
@@ -2295,7 +2198,7 @@
       state.docs = { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false };
             state.research = { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "",
         detail: {}, mode: "cite", perModel: 20 };
-      state.analysis = { view: "analysis", board: null, loading: false, data: null, run: null, openId: "",
+      state.analysis = { board: null, loading: false, data: null, run: null, openId: "",
         timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null };
       state.media.items = [];
       state.media.loaded = false;
@@ -2744,7 +2647,7 @@
     }
     if (name === "sources") loadSources();
     if (name === "media") loadMedia();
-    if (name === "analysis") openAnalysis(state.analysis.view);
+    if (name === "analysis") openAnalysis();
     if (name === "settings") loadSettings();
   }
 
@@ -3881,26 +3784,15 @@
     });
   });
 
-  document.querySelectorAll("#view-tabs button").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      openAnalysis(btn.getAttribute("data-view"));
-    });
-  });
-
   function openReport() {
     if (!state.project) { toast("先进入一个项目", true); return; }
-    var win = window.open(
-      "viz/report.html?project=" + encodeURIComponent(state.project) + "&t=" + Date.now(),
-      "_blank"
-    );
-    if (!win) toast("浏览器拦了新窗口，允许弹窗后再点一次", true);
-    else toast("报告在新窗口打开，点「打印 / 另存为 PDF」");
+    runReport("user-search");
   }
 
   function packProject() {
     if (!state.project) { toast("先进入一个项目", true); return; }
     location.href = "/geo/api/projects/" + encodeURIComponent(state.project) + "/export";
-    toast("正在打包：三个文件夹、AGENT.md、标杆配方、评分与排期");
+    toast("正在打包：采集产出、AGENT.md、标杆配方、分析与报告");
   }
 
   if ($("btn-report")) $("btn-report").addEventListener("click", openReport);
@@ -3911,55 +3803,11 @@
       state.analysis.board = null;
       state.docs.loaded = false;
       state.media.loaded = false;
-      openAnalysis(state.analysis.view);
+      openAnalysis();
       loadDocs();
       toast("已重新读取");
     });
   }
-  $("btn-cal").addEventListener("click", function () {
-    api("goldenset/calibrate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({})
-    }).then(function () {
-      $("cal-status").textContent = "校准中…";
-      toast("校准开始：每篇一次评分，跑完状态会更新");
-      pollGold(0);
-    }).catch(function (err) { toast(err.message, true); });
-  });
-  $("btn-cal-add").addEventListener("click", function () {
-    var text = $("cal-text").value.trim();
-    if (!text) { toast("先粘贴一篇稿子", true); return; }
-    api("goldenset", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: $("cal-title").value,
-        text: text,
-        expect: Number($("cal-expect").value)
-      })
-    }).then(function () {
-      toast("已加入黄金集");
-      $("cal-title").value = "";
-      $("cal-text").value = "";
-      $("cal-expect").value = "";
-      loadGold();
-    }).catch(function (err) { toast(err.message, true); });
-  });
-  $("judge-select").addEventListener("change", function () {
-    if (!state.project) return;
-    var sel = $("judge-select");
-    api("projects/" + encodeURIComponent(state.project) + "/judge", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: sel.value })
-    }).then(function (data) {
-      toast(data.judge ? "评分裁判：换一个模型会自动挑一个非作者的" : "评分裁判：自动");
-    }).catch(function (err) {
-      toast(err.message, true);
-    });
-  });
-
   $("btn-media-refresh").addEventListener("click", function () { loadMedia(); });
   $("btn-media-image").addEventListener("click", function () { newMediaDraft("image"); });
   $("btn-media-video").addEventListener("click", function () { newMediaDraft("video"); });
@@ -4017,7 +3865,7 @@
         // 一轮结束：稿子可能变了，把文档状态和分析数据一起刷新。
         loadDocs();
         state.analysis.board = null;
-        if (state.panel === "analysis") openAnalysis(state.analysis.view);
+        if (state.panel === "analysis") openAnalysis();
         return;
       }
       if (!data.model) {

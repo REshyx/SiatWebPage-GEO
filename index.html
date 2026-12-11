@@ -8,7 +8,7 @@
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#1d4e89">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4e89'/%3E%3Ctext x='16' y='22.5' text-anchor='middle' font-family='Segoe UI,Arial,sans-serif' font-size='19' font-weight='700' fill='%23ffffff'%3EG%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=20261211f">
+  <link rel="stylesheet" href="style.css?v=20261211g">
 </head>
 <body>
   <main id="lobby">
@@ -195,50 +195,14 @@
       <section class="col col-analysis" data-panel="analysis" hidden>
         <div class="analysis-kpis" id="analysis-kpis"></div>
         <div class="analysis-bar">
-          <div class="view-tabs" id="view-tabs" role="tablist" aria-label="分析视图">
-            <button type="button" data-view="analysis" class="on" role="tab" aria-selected="true">分析方案</button>
-            <button type="button" data-view="copy" role="tab" aria-selected="false">文案研判</button>
-            <button type="button" data-view="selection" role="tab" aria-selected="false">选型研判</button>
-          </div>
+          <span class="analysis-tab-static">分析方案</span>
           <span class="analysis-meta" id="analysis-meta"></span>
         </div>
         <div class="analysis-stage">
           <div class="analysis-frame">
             <div id="analysis-v2" class="analysis-v2"></div>
-            <div id="judge-empty" class="empty-state analysis-empty" hidden>
-              <div class="empty-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5h14M5 12h9M5 19h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m17 16 2.5 2.5L17 21" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </div>
-              <h3>还没有可以分析的内容</h3>
-              <p>先在「采集」页跑提问与采集，再来这里跑分析、出报告和结论。</p>
-            </div>
-            <iframe id="viz-judge" title="分析" hidden src="about:blank"></iframe>
           </div>
           <aside class="analysis-side">
-            <div class="side-card">
-              <h4>评分</h4>
-              <div class="side-row">
-                <label class="judge-pick" for="judge-select">评分裁判</label>
-                <select id="judge-select">
-                  <option value="">自动（非作者）</option>
-                </select>
-              </div>
-              <div class="side-row side-cal">
-                <span id="cal-status" class="side-hint">还没有校准样本</span>
-                <button type="button" id="btn-cal" class="mini">跑校准</button>
-              </div>
-              <details class="side-details">
-                <summary>加一篇人工标注样本</summary>
-                <div class="cal-form">
-                  <input id="cal-title" placeholder="样本标题" maxlength="40" aria-label="样本标题">
-                  <textarea id="cal-text" rows="3" placeholder="粘贴一篇稿子全文（至少 200 字）" aria-label="样本正文"></textarea>
-                  <div class="row">
-                    <input id="cal-expect" type="number" min="0" max="100" step="0.1" placeholder="你给的总分 0-100" aria-label="期望总分">
-                    <button type="button" id="btn-cal-add">加入黄金集</button>
-                  </div>
-                </div>
-              </details>
-            </div>
             <div class="side-card">
               <h4>交付</h4>
               <button type="button" id="btn-report" class="side-btn">生成研究报告（PDF）</button>
@@ -248,7 +212,7 @@
             <div class="side-card">
               <h4>数据</h4>
               <button type="button" id="btn-analysis-refresh" class="side-btn">重新读取</button>
-              <p class="side-note">评分和排期由对话里的工具技能写入；这里只读，不会改动稿子。</p>
+              <p class="side-note">分析只读：指标由服务端计算，解读由模型写，不会改动 dump。</p>
             </div>
           </aside>
         </div>
@@ -261,6 +225,6 @@
   </div>
   <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
   <script src="/example_app/vendor/marked.min.js?v=15.0.7"></script>
-  <script src="app.js?v=20261211w"></script>
+  <script src="app.js?v=20261211y"></script>
 </body>
 </html>

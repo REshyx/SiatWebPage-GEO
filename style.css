@@ -2428,3 +2428,14 @@ button svg { flex: 0 0 auto; }
 
 /* 采集页整页滚动：collect 面板没有内层滚动容器，内容超出时要能往下拉 */
 .col[data-panel="collect"] { overflow: auto; }
+
+/* 交付物：一行一项，点开阅读 / 另存 PDF */
+.out-item { display: flex; flex-direction: row; align-items: stretch; padding: 0; cursor: default; overflow: hidden; }
+.out-item:hover { background: var(--paper); }
+.out-open { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; padding: 8px 12px;
+  border: 0; background: transparent; cursor: pointer; font: inherit; color: inherit; }
+.out-open:hover { background: var(--accent-soft); }
+.out-pdf { display: flex; align-items: center; padding: 0 10px; border-left: 1px solid var(--line);
+  background: var(--paper-2); color: var(--accent); text-decoration: none; font-size: 12px; }
+.out-pdf:hover { background: var(--accent-soft); }
+.analysis-tab-static { font-size: 13px; font-weight: 600; color: var(--ink); padding: 4px 0; }
