@@ -733,7 +733,7 @@
       return '<button type="button" class="chip' + (picked[name] ? " on" : "") + '" data-plat="' + esc(name) + '" title="' + esc(name) + '">' + esc(shortModel(name)) + "</button>";
     }).join("");
     html += '<section class="dump-card">' +
-      '<header><h3>采集</h3><p class="hint">每条提问 × 每个平台各问一次；回答原样存，引用按域名归类，推荐只记提及与位次。</p></header>' +
+      '<header><h3>采集</h3><p class="hint">每条提问 × 每个平台各问一次；回答原样存，引用按域名归类，推荐只记提及与位次。也可以在「工作台」勾「采集」技能，让模型补问句后直接发起。</p></header>' +
       '<div class="dump-row"><div class="chips" id="dump-platforms">' + chips + "</div>" +
       '<label>模式 <select id="dump-mode">' +
       '<option value="cite">带来源追问</option><option value="native">原生提问</option>' +
