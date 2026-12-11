@@ -1487,11 +1487,14 @@
         '<p class="an-needs">需要：' + esc(recipe.needs) +
         (latest ? " · 最近 " + esc(shortStamp(latest.at) || "") : "") + "</p>" +
         '<div class="an-actions">' +
-        '<button type="button" data-an-run="' + esc(recipe.id) + '" data-interpret="1">跑分析 + 解读</button>' +
-        '<button type="button" class="mini" data-an-run="' + esc(recipe.id) + '" data-interpret="0">只跑指标</button>' +
+        '<button type="button" data-an-run="' + esc(recipe.id) + '" data-interpret="1" ' +
+        'title="先由服务端算表与事实，再调一次模型写总结与建议；约 30–60 秒，消耗 token">指标 + 解读</button>' +
+        '<button type="button" class="mini" data-an-run="' + esc(recipe.id) + '" data-interpret="0" ' +
+        'title="只算表与事实，不调模型，几秒出；适合反复调数据时用">仅指标</button>' +
         "</div></section>";
     });
     html += "</div>";
+    html += '<p class="hint">「指标」由服务端计算、可复算；「解读」额外调一次模型，只允许引用事实清单，不改数字。</p>';
 
     var runs = data.runs || [];
     if (runs.length) {
