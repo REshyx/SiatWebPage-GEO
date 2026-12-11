@@ -733,7 +733,7 @@
       return '<button type="button" class="chip' + (picked[name] ? " on" : "") + '" data-plat="' + esc(name) + '" title="' + esc(name) + '">' + esc(shortModel(name)) + "</button>";
     }).join("");
     html += '<section class="dump-card">' +
-      '<header><h3>采集</h3><p class="hint">每条提问 × 每个平台各问一次；回答原样存，引用按域名归类，推荐只记提及与位次。也可以在「工作台」勾「采集」技能，让模型补问句后直接发起。</p></header>' +
+      '<header><h3>采集</h3><p class="hint">每条提问 × 每个平台各问一次；回答原样存，引用按域名归类，推荐只记提及与位次。也可以在「工作台」勾「采集」技能，让模型补问句后直接发起。信源偏好 / 洞察 / 立项结论在「分析」页。</p></header>' +
       '<div class="dump-row"><div class="chips" id="dump-platforms">' + chips + "</div>" +
       '<label>模式 <select id="dump-mode">' +
       '<option value="cite">带来源追问</option><option value="native">原生提问</option>' +
@@ -823,20 +823,6 @@
       html += "</tbody></table>";
     }
     html += "</section></div>";
-
-    var gens = (state.docs.files || []).filter(function (f) { return f.generated; });
-    html += '<section class="dump-card"><header><h3>产出（生成视图）</h3>' +
-      '<p class="hint">不是模型写稿：信源偏好来自 dump、分析洞察来自分析、立项结论来自决策。点开可读全文。</p></header>';
-    if (!gens.length) {
-      html += '<p class="proj-empty">还没有产出。跑完采集 / 分析 / 决策会自动生成。</p>';
-    } else {
-      html += '<div class="out-list">' + gens.map(function (file, i) {
-        return '<button type="button" class="out-item" data-out="' + i + '">' +
-          "<b>" + esc(outputTitle(file)) + "</b><span>" + esc(outputSource(file.slot)) + " · " +
-          (file.chars || 0) + " 字</span></button>";
-      }).join("") + "</div>";
-    }
-    html += '<div id="out-view" class="out-view" hidden></div></section>';
 
     box.innerHTML = html;
     var mode = $("dump-mode");
@@ -1011,21 +997,7 @@
     }
     var out = target.closest("[data-out]");
     if (out) {
-      var gens = (state.docs.files || []).filter(function (f) { return f.generated; });
-      var file = gens[Number(out.getAttribute("data-out"))];
-      var view = $("out-view");
-      if (!file || !view) return;
-      view.hidden = false;
-      view.innerHTML = "";
-      var tip = document.createElement("p");
-      tip.className = "hint";
-      tip.textContent = outputTitle(file) + " · " + outputSource(file.slot) + " · " + (file.chars || 0) + " 字";
-      view.appendChild(tip);
-      var body = document.createElement("div");
-      body.className = "out-body";
-      renderMd(body, file.body || "");
-      view.appendChild(body);
-      view.scrollIntoView({ block: "start", behavior: "smooth" });
+      openOutput(Number(out.getAttribute("data-out")));
       return;
     }
     var run = target.closest("[data-run]");
@@ -1593,7 +1565,7 @@
     var dump = data.dump || {};
     if (!dump.queries) {
       box.innerHTML = '<div class="an-empty"><h3>还没有调研数据</h3>' +
-        '<p>先去「文档 → 调研 dump」加提问、跑一次采集，再回来分析。</p>' +
+        '<p>先去「采集」页加提问、跑一次采集，再回来分析。</p>' +
         '<button type="button" class="mini" data-an-godump="1">去 dump</button></div>';
       return;
     }
@@ -1620,6 +1592,7 @@
           (row.status === "running" ? " · 进行中" : row.status === "failed" ? " · 失败" : "") + "</button>";
       }).join("") + "</div>";
     }
+    html += renderOutputsBlock();
     html += renderAnalysisRun(state.analysis.run);
     html += renderReportBlock();
     html += renderDecisionBlock();
@@ -1702,6 +1675,41 @@
       });
     }
     return [];
+  }
+
+  function openOutput(index) {
+    var gens = (state.docs.files || []).filter(function (f) { return f.generated; });
+    var file = gens[index];
+    var view = $("out-view");
+    if (!file || !view) return;
+    view.hidden = false;
+    view.innerHTML = "";
+    var tip = document.createElement("p");
+    tip.className = "hint";
+    tip.textContent = outputTitle(file) + " · " + outputSource(file.slot) + " · " + (file.chars || 0) + " 字";
+    view.appendChild(tip);
+    var body = document.createElement("div");
+    body.className = "out-body";
+    renderMd(body, file.body || "");
+    view.appendChild(body);
+    view.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+
+  function renderOutputsBlock() {
+    var gens = (state.docs.files || []).filter(function (f) { return f.generated; });
+    var html = '<section class="an-reports"><h3>产出（生成视图）</h3>' +
+      '<p class="hint">信源偏好来自 dump、分析洞察来自分析、立项结论来自决策；不是模型写稿，点开可读全文。</p>';
+    if (!gens.length) {
+      html += '<p class="proj-empty">还没有产出。跑一次分析或决策会自动生成。</p>';
+    } else {
+      html += '<div class="out-list">' + gens.map(function (file, i) {
+        return '<button type="button" class="out-item" data-out="' + i + '">' +
+          "<b>" + esc(outputTitle(file)) + "</b><span>" + esc(outputSource(file.slot)) + " · " +
+          (file.chars || 0) + " 字</span></button>";
+      }).join("") + "</div>";
+    }
+    html += '<div id="out-view" class="out-view" hidden></div></section>';
+    return html;
   }
 
   function renderObjectReviewBlock() {
@@ -1873,6 +1881,11 @@
     }
     if (target.closest("[data-dc-run]")) {
       runDecision();
+      return;
+    }
+    var out = target.closest("[data-out]");
+    if (out) {
+      openOutput(Number(out.getAttribute("data-out")));
       return;
     }
     if (target.closest("[data-obj-run]")) {
