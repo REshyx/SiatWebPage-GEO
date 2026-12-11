@@ -14,7 +14,6 @@
     agentEditing: false,
     busy: false,
     docs: { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false },
-    docTab: "slots",
     research: { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "", detail: {}, mode: "cite" },
     analysis: { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null },
     media: { items: [], models: [], ready: true, loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 },
@@ -610,7 +609,7 @@
         navSrc.textContent = srcRows.length ? String(srcRows.length) : "";
       }
       updateRail();
-      renderDocs();
+      if (state.panel === "collect") renderDump();
       renderStatus();
       renderChatSide();
     }).catch(function (err) {
@@ -620,167 +619,11 @@
     });
   }
 
-  function renderDocs() {
-    if (state.docTab === "dump") {
-      if ($("docs")) $("docs").hidden = true;
-      if ($("dump")) $("dump").hidden = false;
-      renderDump();
-      return;
-    }
-    if ($("docs")) $("docs").hidden = false;
-    if ($("dump")) $("dump").hidden = true;
-    var box = $("docs");
-    if (!box) return;
-    box.innerHTML = "";
-
-    var summary = document.createElement("div");
-    summary.className = "doc-cards";
-    var filled = 0;
-    SLOT_LIST.forEach(function (slot) {
-      var rows = docFilesOf(slot);
-      if (rows.length) filled += 1;
-      var best = docScoreOf(slot);
-      var card = document.createElement("button");
-      card.type = "button";
-      card.className = "doc-card" + (state.docs.slot === slot ? " on" : "");
-      card.setAttribute("role", "tab");
-
-      var head = document.createElement("div");
-      head.className = "doc-card-head";
-      var name = document.createElement("strong");
-      name.textContent = slot;
-      head.appendChild(name);
-      if (best) {
-        var score = document.createElement("span");
-        score.className = "doc-score";
-        score.textContent = Number(best.total).toFixed(1);
-        head.appendChild(score);
-      }
-      card.appendChild(head);
-
-      var meta = document.createElement("p");
-      meta.className = "doc-card-meta";
-      if (rows.length) {
-        var chars = rows.reduce(function (acc, r) { return acc + (r.chars || 0); }, 0);
-        var models = {};
-        var gens = 0;
-        rows.forEach(function (r) { models[r.model] = 1; if (r.generated) gens += 1; });
-        meta.textContent = (gens ? "dump/分析生成 · " : "") +
-          Object.keys(models).length + " 个模型 · " + chars + " 字";
-      } else {
-        meta.textContent = "还没有内容";
-      }
-      card.appendChild(meta);
-
-      var note = document.createElement("p");
-      note.className = "doc-card-note";
-      if (rows.length) {
-        var latest = rows[rows.length - 1];
-        note.textContent = shortModel(latest.model);
-      } else {
-        var sc = docScoreOf(slot);
-        note.textContent = sc ? "只有评分，没有正文" : "在工作台让它写完这一份";
-      }
-      card.appendChild(note);
-
-      card.addEventListener("click", function () {
-        state.docs.slot = slot;
-        state.docs.model = "";
-        renderDocs();
-      });
-      summary.appendChild(card);
-    });
-    box.appendChild(summary);
-
-    var slotNow = state.docs.slot;
-    if (SLOT_LIST.indexOf(slotNow) < 0) slotNow = SLOT_LIST[0];
-    var rows = docFilesOf(slotNow);
-
-    if (!rows.length) {
-      box.appendChild(emptyState({
-        icon: "inbox",
-        title: "这一份还是空的",
-        text: "回工作台说一句要做什么，模型会把「" + slotNow + "」写到这个项目里。",
-        suggests: ["把三份稿的信源核一遍，标出只有厂商口径的", "补 2025 年之后的分省招投标数据"]
-      }));
-      return;
-    }
-
-    var models = [];
-    rows.forEach(function (r) { if (models.indexOf(r.model) < 0) models.push(r.model); });
-    if (models.indexOf(state.docs.model) < 0) {
-      var bestRec = docScoreOf(slotNow);
-      state.docs.model = bestRec && models.indexOf(bestRec.model) >= 0 ? bestRec.model : models[models.length - 1];
-    }
-    var current = null;
-    rows.forEach(function (r) { if (r.model === state.docs.model) current = r; });
-    if (!current) current = rows[0];
-
-    var reader = document.createElement("section");
-    reader.className = "doc-reader";
-
-    var head = document.createElement("header");
-    head.className = "doc-reader-head";
-    var title = document.createElement("div");
-    title.className = "doc-reader-title";
-    var h2 = document.createElement("h2");
-    h2.textContent = slotNow;
-    var chars = document.createElement("span");
-    chars.className = "hint";
-    chars.textContent = (current.chars || 0) + " 字 · " + shortModel(current.model);
-    title.appendChild(h2);
-    title.appendChild(chars);
-    head.appendChild(title);
-
-    if (models.length > 1) {
-      var tabs = document.createElement("div");
-      tabs.className = "pre-tabs";
-      models.forEach(function (name) {
-        var btn = document.createElement("button");
-        btn.type = "button";
-        btn.title = name;
-        btn.textContent = shortModel(name);
-        btn.className = name === state.docs.model ? "on" : "";
-        btn.addEventListener("click", function () {
-          state.docs.model = name;
-          renderDocs();
-        });
-        tabs.appendChild(btn);
-      });
-      head.appendChild(tabs);
-    }
-
-    var rec = docScoreOf(slotNow, current.model);
-    if (current.generated) {
-      var gpill = document.createElement("span");
-      gpill.className = "doc-reader-score";
-      gpill.textContent = "由 dump / 分析生成";
-      gpill.title = "不是模型写稿，内容来自调研 dump 或分析/决策结果";
-      head.appendChild(gpill);
-    }
-    if (rec) {
-      var pill = document.createElement("span");
-      pill.className = "doc-reader-score";
-      pill.textContent = "评分 " + Number(rec.total).toFixed(1);
-      pill.title = "最弱：" + String(rec.weakest || "—") + " · 目标 " + (state.analysis.board && state.analysis.board.target || 80);
-      head.appendChild(pill);
-    }
-    reader.appendChild(head);
-
-    var body = document.createElement("div");
-    body.className = "doc-reader-body";
-    renderMd(body, stripHeading(current.body || "", [slotNow]));
-    reader.appendChild(body);
-    box.appendChild(reader);
-  }
-
-  // ---------- 调研 dump：提问单 → 采集 → 引用 / 推荐 ----------
-
-  var DUMP_ORIGIN = { collected: "真实采集", assumed: "模型推演", user: "用户给的" };
-
   function dumpStat(label, value, note) {
     return '<div class="dump-stat"><b>' + esc(value) + "</b><span>" + esc(label) + "</span><em>" + esc(note) + "</em></div>";
   }
+
+  var DUMP_ORIGIN = { collected: "真实采集", assumed: "模型推演", user: "用户给的" };
 
   function loadResearch(quiet) {
     if (!state.project) return Promise.resolve();
@@ -792,7 +635,7 @@
       var rows = (state.research.data && state.research.data.queries) || [];
       var badge = $("dump-count");
       if (badge) badge.textContent = rows.length ? String(rows.length) : "";
-      if (state.docTab === "dump") renderDump();
+      if (state.panel === "collect") renderDump();
       scheduleResearchPoll();
       return data;
     }).catch(function (err) {
@@ -981,6 +824,20 @@
     }
     html += "</section></div>";
 
+    var gens = (state.docs.files || []).filter(function (f) { return f.generated; });
+    html += '<section class="dump-card"><header><h3>产出（生成视图）</h3>' +
+      '<p class="hint">不是模型写稿：信源偏好来自 dump、分析洞察来自分析、立项结论来自决策。点开可读全文。</p></header>';
+    if (!gens.length) {
+      html += '<p class="proj-empty">还没有产出。跑完采集 / 分析 / 决策会自动生成。</p>';
+    } else {
+      html += '<div class="out-list">' + gens.map(function (file, i) {
+        return '<button type="button" class="out-item" data-out="' + i + '">' +
+          "<b>" + esc(outputTitle(file)) + "</b><span>" + esc(outputSource(file.slot)) + " · " +
+          (file.chars || 0) + " 字</span></button>";
+      }).join("") + "</div>";
+    }
+    html += '<div id="out-view" class="out-view" hidden></div></section>';
+
     box.innerHTML = html;
     var mode = $("dump-mode");
     if (mode) mode.value = state.research.mode || "cite";
@@ -1069,7 +926,7 @@
           pollProbe(n + 1);
           return;
         }
-        if (state.docTab === "dump") {
+        if (state.panel === "collect") {
           toast(probe ? ("问句生成完成 · 新增 " + (probe.added || 0) + " 条") : "问句生成结束");
           renderDump();
         }
@@ -1108,6 +965,17 @@
       });
   }
 
+  function outputTitle(file) {
+    return String(file.model || file.slot || "").replace(/\.md$/, "");
+  }
+
+  function outputSource(slot) {
+    if (slot === "信息收集") return "来自采集";
+    if (slot === "洞察汇总") return "来自分析";
+    if (slot === "立项方案") return "来自决策";
+    return "生成视图";
+  }
+
   function onDumpClick(ev) {
     var target = ev.target;
     if (!target || !target.closest) return;
@@ -1139,6 +1007,25 @@
     }
     if (target.closest("[data-probe-run]")) {
       runQueryProbe();
+      return;
+    }
+    var out = target.closest("[data-out]");
+    if (out) {
+      var gens = (state.docs.files || []).filter(function (f) { return f.generated; });
+      var file = gens[Number(out.getAttribute("data-out"))];
+      var view = $("out-view");
+      if (!file || !view) return;
+      view.hidden = false;
+      view.innerHTML = "";
+      var tip = document.createElement("p");
+      tip.className = "hint";
+      tip.textContent = outputTitle(file) + " · " + outputSource(file.slot) + " · " + (file.chars || 0) + " 字";
+      view.appendChild(tip);
+      var body = document.createElement("div");
+      body.className = "out-body";
+      renderMd(body, file.body || "");
+      view.appendChild(body);
+      view.scrollIntoView({ block: "start", behavior: "smooth" });
       return;
     }
     var run = target.closest("[data-run]");
@@ -1259,7 +1146,7 @@
       h2.textContent = "项目设定";
       var hint = document.createElement("p");
       hint.className = "hint";
-      hint.textContent = "AGENT.md 是所有模型共享的项目底稿；标杆配方会在下一轮写稿时注入节拍、钩子和语气。";
+      hint.textContent = "AGENT.md 是所有模型共享的项目底稿；标杆配方会注入到下一轮的提示里。";
       head.appendChild(h2);
       head.appendChild(hint);
       box.appendChild(head);
@@ -1288,8 +1175,11 @@
   function updateRail() {
     var filled = 0;
     SLOT_LIST.forEach(function (slot) { if (docFilesOf(slot).length) filled += 1; });
-    var docs = $("nav-docs");
-    if (docs) docs.textContent = filled + "/3";
+    var collect = $("nav-collect");
+    if (collect) {
+      var stats = (state.research.data && state.research.data.stats) || {};
+      collect.textContent = stats.queries ? String(stats.queries) : "";
+    }
     var media = $("nav-media");
     if (media) {
       var count = (state.media.items || []).filter(function (it) { return it.file; }).length;
@@ -1330,20 +1220,17 @@
     var box = $("tb-status");
     if (!box) return;
     box.innerHTML = "";
-    var filled = SLOT_LIST.filter(function (s) { return docFilesOf(s).length; }).length;
-    box.appendChild(statusCell("三份稿", filled + "/3", filled === 3 ? "ok" : filled ? "warn" : ""));
-    var rec = docScoreOf("洞察汇总") || docScoreOf("立项方案") || docScoreOf("信息收集");
-    if (rec) {
-      var total = Number(rec.total) || 0;
-      box.appendChild(statusCell("最近评分", total.toFixed(1) + " · " + rec.slot, total >= 80 ? "ok" : "warn"));
-      if (rec.weakest) box.appendChild(statusCell("最弱", dimLabel(rec.weakest), "warn"));
-    } else {
-      box.appendChild(statusCell("评分", "还没跑"));
-    }
-    var empty = SLOT_LIST.filter(function (s) { return !docFilesOf(s).length; });
-    if (empty.length) {
-      box.appendChild(statusCell("待补", empty.length === 3 ? "三份都没写" : empty.join(" / ")));
-    }
+    var stats = (state.research.data && state.research.data.stats) || {};
+    var queries = stats.queries || 0;
+    var runs = stats.runs || 0;
+    var sources = stats.sources || 0;
+    var analyses = (state.analysis.data && state.analysis.data.runs) || [];
+    box.appendChild(statusCell("提问", String(queries), queries ? "ok" : "warn"));
+    box.appendChild(statusCell("采集", String(runs), runs ? "ok" : "warn"));
+    box.appendChild(statusCell("引用", String(sources), sources ? "" : "warn"));
+    box.appendChild(statusCell("分析", String(analyses.length), analyses.length ? "ok" : ""));
+    var next = !queries ? "先跑提问调研" : !runs ? "去采集" : !analyses.length ? "跑分析" : "出报告 / 结论";
+    box.appendChild(statusCell("下一步", next));
   }
 
   function renderChatSide() {
@@ -1351,66 +1238,45 @@
     if (!box) return;
     box.innerHTML = "";
 
+    var stats = (state.research.data && state.research.data.stats) || {};
     var group = document.createElement("div");
     group.className = "side-group";
     var h = document.createElement("h4");
-    h.textContent = "三份稿";
+    h.textContent = "采集概览";
     group.appendChild(h);
-    SLOT_LIST.forEach(function (slot) {
-      var rows = docFilesOf(slot);
-      var row = document.createElement("button");
-      row.type = "button";
-      row.className = "side-doc" + (rows.length ? "" : " off");
-      var dot = document.createElement("i");
-      var name = document.createElement("span");
-      name.textContent = slot;
-      var meta = document.createElement("em");
-      if (rows.length) {
-        var chars = rows.reduce(function (a, r) { return a + (r.chars || 0); }, 0);
-        meta.textContent = chars + " 字";
-      } else {
-        meta.textContent = "空";
-      }
-      row.appendChild(dot);
-      row.appendChild(name);
-      row.appendChild(meta);
-      row.addEventListener("click", function () { showPanel("docs"); });
-      group.appendChild(row);
-    });
+    var line = document.createElement("p");
+    line.className = "side-note";
+    line.textContent = "提问 " + (stats.queries || 0) + " · 采集 " + (stats.runs || 0) +
+      " · 引用 " + (stats.sources || 0) + " · 推荐 " + (stats.recs || 0);
+    group.appendChild(line);
+    var goCollect = document.createElement("button");
+    goCollect.type = "button";
+    goCollect.className = "side-link";
+    goCollect.textContent = "去采集 →";
+    goCollect.addEventListener("click", function () { showPanel("collect"); });
+    group.appendChild(goCollect);
     box.appendChild(group);
 
-    var score = docScoreOf("洞察汇总") || docScoreOf("立项方案") || docScoreOf("信息收集");
+    var analyses = (state.analysis.data && state.analysis.data.runs) || [];
     var g2 = document.createElement("div");
     g2.className = "side-group";
     var h2 = document.createElement("h4");
-    h2.textContent = "最近评分";
+    h2.textContent = "最近分析";
     g2.appendChild(h2);
-    if (score) {
-      var big = document.createElement("div");
-      big.className = "side-score";
-      var b = document.createElement("b");
-      b.textContent = Number(score.total).toFixed(1);
-      var s = document.createElement("span");
-      s.textContent = "/100 · " + score.slot;
-      big.appendChild(b);
-      big.appendChild(s);
-      g2.appendChild(big);
-      var weak = document.createElement("p");
-      weak.className = "side-note";
-      weak.textContent = "最弱：" + dimLabel(score.weakest);
-      g2.appendChild(weak);
+    var note = document.createElement("p");
+    note.className = "side-note";
+    if (analyses.length) {
+      note.textContent = analyses.length + " 份结果 · 最近 " + (shortStamp(analyses[0].at) || "");
     } else {
-      var p = document.createElement("p");
-      p.className = "side-note";
-      p.textContent = "还没有评分。在工作台勾上「GEO 评分」跑一轮。";
-      g2.appendChild(p);
+      note.textContent = stats.runs ? "采集完成，去分析页跑方案。" : "先采集，再分析。";
     }
-    var open = document.createElement("button");
-    open.type = "button";
-    open.className = "side-link";
-    open.textContent = "去分析 →";
-    open.addEventListener("click", function () { showPanel("analysis"); });
-    g2.appendChild(open);
+    g2.appendChild(note);
+    var open2 = document.createElement("button");
+    open2.type = "button";
+    open2.className = "side-link";
+    open2.textContent = "去分析 →";
+    open2.addEventListener("click", function () { showPanel("analysis"); });
+    g2.appendChild(open2);
     box.appendChild(g2);
 
     var g3 = document.createElement("div");
@@ -1494,7 +1360,7 @@
       box.appendChild(kpi("投放排期", "—", "", "还没排期", ""));
     }
     var filled = SLOT_LIST.filter(function (s) { return docFilesOf(s).length; }).length;
-    box.appendChild(kpi("文档", filled + " / 3", "", filled === 3 ? "三份齐" : "还在补",
+    box.appendChild(kpi("产出", filled + " / 3", "", filled === 3 ? "已齐" : "还在补",
       filled === 3 ? "ok" : "warn"));
   }
 
@@ -1606,6 +1472,8 @@
       state.analysis.decision = (res[2] && res[2].decision) || null;
       renderAnalysisKpis();
       paintAnalysisMeta();
+      renderStatus();
+      renderChatSide();
       var runs = (state.analysis.data && state.analysis.data.runs) || [];
       var target = null;
       if (state.analysis.openId) {
@@ -2023,19 +1891,7 @@
       return;
     }
     if (target.closest("[data-an-godump]")) {
-      state.docTab = "dump";
-      showPanel("docs");
-      if ($("docs")) $("docs").hidden = true;
-      if ($("dump")) $("dump").hidden = false;
-      var tabs = $("docs-tabs");
-      if (tabs) {
-        tabs.querySelectorAll("button").forEach(function (btn) {
-          var on = btn.getAttribute("data-dtab") === "dump";
-          btn.classList.toggle("on", on);
-          btn.setAttribute("aria-selected", on ? "true" : "false");
-        });
-      }
-      loadResearch();
+      showPanel("collect");
     }
   }
 
@@ -2257,11 +2113,11 @@
         box.appendChild(emptyState({
           icon: "chat",
           title: "这场对话还空着",
-          text: "直接说要做的事。选好模型和技能后按 Enter，三份稿会跟着这一轮一起写。",
+          text: "说说这个项目要解决什么。工作台负责讨论和补立项；采集、分析、报告在左边各页。",
           suggests: [
-            "把这三份稿的信源核一遍，标出只有厂商口径的",
+            "这批提问还缺哪些问法？帮我补一批",
             "补 2025 年之后的分省招投标数据",
-            "把洞察汇总压成一页，给不看技术的人看"
+            "帮我把立项结论压成一页，给不看技术的人看"
           ]
         }));
       } else {
@@ -2329,7 +2185,7 @@
     $("lobby").hidden = false;
     $("desk").hidden = true;
     document.title = "GEO 项目";
-    ["nav-docs", "nav-sources", "nav-media"].forEach(function (id) {
+    ["nav-collect", "nav-sources", "nav-media"].forEach(function (id) {
       var el = $(id);
       if (el) { el.textContent = ""; el.removeAttribute("data-count"); }
     });
@@ -2424,9 +2280,10 @@
       state.messages = [];
       state.chats = [];
       state.docs = { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false };
-      state.docTab = "slots";
-      state.research = { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "", detail: {}, mode: "cite" };
-      state.analysis = { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0 };
+            state.research = { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "",
+        detail: {}, mode: "cite", perModel: 20 };
+      state.analysis = { view: "analysis", board: null, loading: false, data: null, run: null, openId: "",
+        timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null };
       state.media.items = [];
       state.media.loaded = false;
       state.media.sig = "";
@@ -2441,6 +2298,8 @@
       loadGold();
       loadDocs();
       loadMedia(true);
+      loadResearch(true);
+      loadAnalysis();
       return loadChats().then(function () {
         if (state.chats.length) return openChat(state.chats[0].id);
         renderHistory();
@@ -2656,7 +2515,7 @@
     return Object.keys(map).filter(function (k) { return map[k]; });
   }
 
-  var WRITE_SKILLS = ["brief"];
+  var WRITE_SKILLS = [];
 
   function skillLabel(id) {
     var hit = null;
@@ -2747,29 +2606,6 @@
       state.media.models = [];
     });
     route();
-  }
-
-  var docsTabs = $("docs-tabs");
-  if (docsTabs) {
-    docsTabs.addEventListener("click", function (ev) {
-      var btn = ev.target && ev.target.closest ? ev.target.closest("[data-dtab]") : null;
-      if (!btn) return;
-      state.docTab = btn.getAttribute("data-dtab") === "dump" ? "dump" : "slots";
-      docsTabs.querySelectorAll("button").forEach(function (b) {
-        var on = b === btn;
-        b.classList.toggle("on", on);
-        b.setAttribute("aria-selected", on ? "true" : "false");
-      });
-      if (state.docTab === "dump") {
-        if ($("docs")) $("docs").hidden = true;
-        if ($("dump")) $("dump").hidden = false;
-        loadResearch();
-      } else {
-        if ($("dump")) $("dump").hidden = true;
-        if ($("docs")) $("docs").hidden = false;
-        renderDocs();
-      }
-    });
   }
 
   var dumpBox = $("dump");
@@ -2864,7 +2700,7 @@
 
   var PANEL_META = {
     chat: { kicker: "工作台", head: "对话" },
-    docs: { kicker: "文档", head: "三份稿" },
+    collect: { kicker: "采集", head: "采集与产出" },
     sources: { kicker: "资料", head: "用户资料" },
     media: { kicker: "媒体", head: "生成与成品" },
     analysis: { kicker: "分析", head: "调研分析" },
@@ -2888,9 +2724,10 @@
     var head = $("tb-head");
     if (head) head.textContent = meta.head;
     if (name === "chat") renderChatSide();
-    if (name === "docs") {
+    if (name === "collect") {
+      if ($("dump")) $("dump").hidden = false;
+      loadResearch();
       loadDocs();
-      if (state.docTab === "dump") loadResearch();
     }
     if (name === "sources") loadSources();
     if (name === "media") loadMedia();

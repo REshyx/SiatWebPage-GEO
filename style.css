@@ -2412,3 +2412,16 @@ button svg { flex: 0 0 auto; }
 .rules-area { width: 100%; margin-top: 6px; padding: 9px 11px; border: 1px solid var(--line-2);
   border-radius: var(--r-sm); background: var(--paper-2); color: var(--ink-2);
   font: 13px/1.7 var(--mono); resize: vertical; }
+
+/* ---------- 采集页：产出（生成视图） ---------- */
+.out-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.out-item { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; padding: 8px 12px;
+  border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--paper); cursor: pointer; font: inherit; }
+.out-item:hover { border-color: var(--accent-line); background: var(--accent-soft); }
+.out-item b { font-size: 13px; color: var(--ink); font-weight: 600; }
+.out-item span { font-size: 12px; color: var(--muted); }
+.out-view { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line-2); }
+.out-body { max-height: 620px; overflow: auto; font-size: 13px; line-height: 1.8; color: var(--ink-2); }
+.out-body h1, .out-body h2, .out-body h3 { margin: 14px 0 6px; }
+.out-body table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.out-body th, .out-body td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; }
