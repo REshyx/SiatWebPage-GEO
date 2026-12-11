@@ -15,7 +15,8 @@
     busy: false,
     docs: { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false },
     analysis: { view: "copy", board: null, loading: false },
-    media: { items: [], models: [], ready: true, loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 }
+    media: { items: [], models: [], ready: true, loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 },
+    sources: []
   };
 
   function $(id) { return document.getElementById(id); }
@@ -1876,57 +1877,371 @@
     if (name === "settings") loadSettings();
   }
 
+  // ---------- 资料：任意常见文件 ----------
+
+  var SRC_MAX_BYTES = 20 * 1024 * 1024;
+  var SRC_ACCEPT = {
+    ".pdf": 1, ".docx": 1, ".doc": 1, ".xlsx": 1, ".xls": 1, ".pptx": 1, ".ppt": 1,
+    ".csv": 1, ".tsv": 1, ".txt": 1, ".md": 1, ".markdown": 1, ".json": 1,
+    ".html": 1, ".htm": 1, ".rtf": 1, ".xml": 1, ".yaml": 1, ".yml": 1,
+    ".srt": 1, ".vtt": 1, ".log": 1, ".odt": 1, ".ods": 1, ".odp": 1,
+    ".png": 1, ".jpg": 1, ".jpeg": 1, ".webp": 1, ".gif": 1, ".bmp": 1, ".tif": 1, ".tiff": 1
+  };
+  var srcPoll = 0;
+  var srcQueue = [];
+  var srcBusy = false;
+
+  function srcExt(name) {
+    var m = /\.([A-Za-z0-9]+)$/.exec(String(name || ""));
+    return m ? "." + m[1].toLowerCase() : "";
+  }
+
+  function srcFileUrl(name, download) {
+    return "/geo/api/projects/" + encodeURIComponent(state.project) +
+      "/sources/file?name=" + encodeURIComponent(name) + (download ? "&dl=1" : "");
+  }
+
+  function humanSize(bytes) {
+    var n = Number(bytes) || 0;
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB";
+    return (n / 1024 / 1024).toFixed(1) + " MB";
+  }
+
+  function srcStatus(row) {
+    if (row.status === "pending") return { text: "识别中…", tone: "wait" };
+    if (row.status === "unsupported") return { text: "读不出文字", tone: "bad" };
+    if (row.status === "empty") {
+      return { text: row.kind === "image" ? "待补充说明" : "没解析出文字", tone: "warn" };
+    }
+    if (row.status === "partial") return { text: "部分解析", tone: "warn" };
+    return { text: row.kind === "image" ? "已识别" : "已解析", tone: "ok" };
+  }
+
+  function renderSources(rows) {
+    var box = $("sources");
+    if (!box) return;
+    box.innerHTML = "";
+    if (!rows.length) {
+      var empty = document.createElement("p");
+      empty.className = "proj-empty";
+      empty.textContent = "还没有资料。把 PDF、Word、表格或照片拖到上面，下一轮对话模型就能读到。";
+      box.appendChild(empty);
+      return;
+    }
+    rows.forEach(function (row) { box.appendChild(sourceCard(row)); });
+  }
+
+  function sourceCard(row) {
+    var card = document.createElement("article");
+    card.className = "src-card src-card-" + row.kind;
+    card.setAttribute("data-name", row.name);
+
+    var top = document.createElement("div");
+    top.className = "src-top";
+
+    var badge = document.createElement("span");
+    badge.className = "src-kind kind-" + row.kind;
+    badge.textContent = row.kind_label || "文件";
+
+    var title = document.createElement("h3");
+    title.textContent = row.name;
+
+    var marks = document.createElement("div");
+    marks.className = "src-mark";
+    var size = document.createElement("span");
+    size.className = "badge";
+    size.textContent = humanSize(row.size);
+    marks.appendChild(size);
+    if (row.kind === "image" && row.width && row.height) {
+      var dims = document.createElement("span");
+      dims.className = "badge";
+      dims.textContent = row.width + "×" + row.height;
+      marks.appendChild(dims);
+    } else if (row.chars) {
+      var chars = document.createElement("span");
+      chars.className = "badge";
+      chars.textContent = row.chars + " 字";
+      marks.appendChild(chars);
+    }
+    if (row.pages > 0) {
+      var pages = document.createElement("span");
+      pages.className = "badge";
+      pages.textContent = row.pages + " 页";
+      marks.appendChild(pages);
+    }
+    var st = srcStatus(row);
+    var chip = document.createElement("span");
+    chip.className = "src-chip " + st.tone;
+    chip.textContent = st.text;
+    marks.appendChild(chip);
+
+    top.appendChild(badge);
+    top.appendChild(title);
+    top.appendChild(marks);
+    card.appendChild(top);
+
+    if (row.kind === "image") {
+      var thumb = document.createElement("a");
+      thumb.className = "src-thumb";
+      thumb.href = srcFileUrl(row.name);
+      thumb.target = "_blank";
+      thumb.rel = "noopener";
+      var img = document.createElement("img");
+      img.loading = "lazy";
+      img.alt = row.name;
+      img.src = srcFileUrl(row.name);
+      thumb.appendChild(img);
+      card.appendChild(thumb);
+    }
+
+    if (row.note) {
+      var note = document.createElement("p");
+      note.className = "src-note";
+      note.textContent = row.note;
+      card.appendChild(note);
+    }
+
+    var noteRow = document.createElement("div");
+    noteRow.className = "src-note-row";
+    var input = document.createElement("input");
+    input.className = "src-note-input";
+    input.maxLength = 500;
+    input.value = row.user_note || "";
+    input.placeholder = row.kind === "image"
+      ? "补一句：这张图是什么、里面有什么（会和识别结果一起给模型）"
+      : "补一句说明，会跟正文一起给模型";
+    var save = document.createElement("button");
+    save.type = "button";
+    save.className = "src-note-save";
+    save.textContent = "保存说明";
+    save.addEventListener("click", function () { saveSourceNote(row, input.value, save); });
+    input.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") { ev.preventDefault(); saveSourceNote(row, input.value, save); }
+    });
+    noteRow.appendChild(input);
+    noteRow.appendChild(save);
+    card.appendChild(noteRow);
+
+    if (row.preview) {
+      var det = document.createElement("details");
+      det.className = "src-detail";
+      var sum = document.createElement("summary");
+      sum.textContent = row.kind === "image"
+        ? "识别结果"
+        : "解析预览 · " + (row.chars || 0) + " 字";
+      det.appendChild(sum);
+      var body = document.createElement("div");
+      if (row.kind === "text" || row.kind === "html" || row.kind === "json") {
+        body.className = "src-preview md";
+        renderMd(body, row.preview);
+      } else {
+        body.className = "src-preview";
+        body.textContent = row.preview;
+      }
+      det.appendChild(body);
+      card.appendChild(det);
+    }
+
+    var foot = document.createElement("div");
+    foot.className = "src-foot";
+    var open = document.createElement("a");
+    open.href = srcFileUrl(row.name);
+    open.target = "_blank";
+    open.rel = "noopener";
+    open.textContent = "打开原件";
+    var dl = document.createElement("a");
+    dl.href = srcFileUrl(row.name, true);
+    dl.textContent = "下载";
+    var del = document.createElement("button");
+    del.type = "button";
+    del.className = "src-del";
+    del.textContent = "删除";
+    del.addEventListener("click", function () { removeSource(row); });
+    foot.appendChild(open);
+    foot.appendChild(dl);
+    foot.appendChild(del);
+    card.appendChild(foot);
+    return card;
+  }
+
+  function saveSourceNote(row, value, btn) {
+    if (!state.project) return;
+    btn.disabled = true;
+    api("projects/" + encodeURIComponent(state.project) + "/sources", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "note", name: row.name, note: value })
+    }).then(function () {
+      btn.disabled = false;
+      row.user_note = value;
+      toast("说明已保存");
+    }).catch(function (err) {
+      btn.disabled = false;
+      toast(err.message, true);
+    });
+  }
+
+  function removeSource(row) {
+    if (!state.project) return;
+    if (!confirm("删掉「" + row.name + "」？原件和解析出的文字都会删。")) return;
+    api("projects/" + encodeURIComponent(state.project) + "/sources", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete", name: row.name })
+    }).then(loadSources).catch(function (err) { toast(err.message, true); });
+  }
+
   function loadSources() {
     var box = $("sources");
-    if (!state.project) return;
-    api("projects/" + encodeURIComponent(state.project) + "/board?kind=files").then(function (data) {
+    if (!state.project) return Promise.resolve();
+    var pid = state.project;
+    return api("projects/" + encodeURIComponent(pid) + "/board?kind=files").then(function (data) {
+      if (state.project !== pid) return;
       var rows = (data.board && data.board.sources) || [];
+      state.sources = rows;
       var nav = $("nav-sources");
       if (nav) {
         nav.setAttribute("data-count", String(rows.length));
         nav.textContent = rows.length ? String(rows.length) : "";
       }
-      box.innerHTML = "";
-      if (!rows.length) {
-        box.innerHTML = "<p class=\"proj-empty\">还没有用户提供的资料。</p>";
-        return;
+      renderSources(rows);
+      clearTimeout(srcPoll);
+      if (rows.some(function (row) { return row.status === "pending"; })) {
+        srcPoll = setTimeout(function () { loadSources(); }, 2500);
       }
-      rows.forEach(function (row) {
-        var card = document.createElement("article");
-        card.className = "src-card";
-        var head = document.createElement("div");
-        head.className = "row";
-        var title = document.createElement("h3");
-        title.textContent = row.name;
-        var marks = document.createElement("div");
-        marks.className = "row";
-        var badge = document.createElement("span");
-        badge.className = "badge";
-        badge.textContent = (row.chars || 0) + " 字";
-        var del = document.createElement("button");
-        del.type = "button";
-        del.className = "src-del";
-        del.textContent = "删除";
-        del.addEventListener("click", function () {
-          api("projects/" + encodeURIComponent(state.project) + "/sources", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "delete", name: row.name })
-          }).then(loadSources).catch(function (err) { toast(err.message, true); });
-        });
-        var doc = document.createElement("div");
-        if (row.body && row.body.trim()) renderMd(doc, stripHeading(row.body, [row.name]));
-        else doc.textContent = "（空）";
-        marks.appendChild(badge);
-        marks.appendChild(del);
-        head.appendChild(title);
-        head.appendChild(marks);
-        card.appendChild(head);
-        card.appendChild(doc);
-        box.appendChild(card);
-      });
     }).catch(function (err) {
-      box.textContent = err.message;
+      if (state.project !== pid || !box) return;
+      box.innerHTML = "";
+      var p = document.createElement("p");
+      p.className = "proj-empty";
+      p.textContent = err.message;
+      box.appendChild(p);
+    });
+  }
+
+  function dropQueueEntry(entry) {
+    srcQueue = srcQueue.filter(function (item) { return item !== entry; });
+    renderQueue();
+  }
+
+  function renderQueue() {
+    var box = $("src-queue");
+    if (!box) return;
+    box.hidden = !srcQueue.length;
+    box.innerHTML = "";
+    srcQueue.forEach(function (entry) {
+      var row = document.createElement("div");
+      row.className = "src-q is-" + entry.state;
+      var name = document.createElement("span");
+      name.className = "src-q-name";
+      name.textContent = entry.name;
+      var meta = document.createElement("span");
+      meta.className = "src-q-meta";
+      meta.textContent = entry.state === "up" ? (entry.pct ? "上传中 " + entry.pct + "%" : "上传中…") : entry.msg;
+      var bar = document.createElement("span");
+      bar.className = "src-q-bar";
+      bar.style.width = (entry.state === "ok" ? 100 : entry.pct) + "%";
+      row.appendChild(name);
+      row.appendChild(meta);
+      if (entry.state !== "bad") row.appendChild(bar);
+      if (entry.state === "bad") {
+        var close = document.createElement("button");
+        close.type = "button";
+        close.className = "src-q-x";
+        close.textContent = "×";
+        close.addEventListener("click", function () { dropQueueEntry(entry); });
+        row.appendChild(close);
+      }
+      box.appendChild(row);
+    });
+  }
+
+  function queueSources(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length || !state.project) return;
+    list.forEach(function (file) {
+      var ext = srcExt(file.name);
+      var entry = { name: file.name, size: file.size, pct: 0, state: "wait", msg: "排队中" };
+      if (!SRC_ACCEPT[ext]) {
+        entry.state = "bad";
+        entry.msg = "不支持 " + (ext || "这种文件");
+      } else if (file.size > SRC_MAX_BYTES) {
+        entry.state = "bad";
+        entry.msg = "超过 20MB";
+      } else {
+        entry.file = file;
+      }
+      srcQueue.push(entry);
+    });
+    renderQueue();
+    pumpQueue();
+  }
+
+  function pumpQueue() {
+    if (srcBusy) return;
+    var entry = null;
+    for (var i = 0; i < srcQueue.length; i += 1) {
+      if (srcQueue[i].state === "wait") { entry = srcQueue[i]; break; }
+    }
+    if (!entry) return;
+    srcBusy = true;
+    entry.state = "up";
+    entry.msg = "上传中…";
+    renderQueue();
+    uploadSource(entry).then(function (item) {
+      srcBusy = false;
+      entry.state = "ok";
+      entry.pct = 100;
+      var renamed = item && item.name && item.name !== entry.name
+        ? "，同名已存为「" + item.name + "」" : "";
+      entry.msg = (item && item.chars ? "已加入 · " + item.chars + " 字" : "已加入") + renamed;
+      renderQueue();
+      loadSources();
+      setTimeout(function () { dropQueueEntry(entry); }, 5000);
+      setTimeout(pumpQueue, 80);
+    }).catch(function (err) {
+      srcBusy = false;
+      entry.state = "bad";
+      entry.msg = err.message || "上传失败";
+      renderQueue();
+      setTimeout(pumpQueue, 80);
+    });
+  }
+
+  function uploadSource(entry) {
+    var pid = state.project;
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("读不出这个文件")); };
+      reader.onload = function () {
+        var raw = String(reader.result || "");
+        var comma = raw.indexOf(",");
+        var b64 = comma >= 0 ? raw.slice(comma + 1) : raw;
+        var xhr = new XMLHttpRequest();
+        xhr.open("POST", "/geo/api/projects/" + encodeURIComponent(pid) + "/sources");
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.upload.onprogress = function (ev) {
+          if (ev.lengthComputable && ev.total) {
+            entry.pct = Math.min(99, Math.round(ev.loaded / ev.total * 100));
+            renderQueue();
+          }
+        };
+        xhr.onerror = function () { reject(new Error("上传失败，检查网络")); };
+        xhr.onload = function () {
+          var data = null;
+          try { data = JSON.parse(xhr.responseText); } catch (err) { data = null; }
+          if (xhr.status >= 200 && xhr.status < 300 && data && data.ok !== false) {
+            resolve(data.item || null);
+            return;
+          }
+          var why = (data && data.error) || ("HTTP " + xhr.status);
+          if (xhr.status === 413) why = "文件太大，单个最大 20MB";
+          reject(new Error(why));
+        };
+        xhr.send(JSON.stringify({ action: "upload", name: entry.name, mime: entry.file.type || "", data: b64 }));
+      };
+      reader.readAsDataURL(entry.file);
     });
   }
 
@@ -2630,21 +2945,45 @@
     }).catch(function (err) { toast(err.message, true); });
   }
 
-  $("src-file").addEventListener("change", function () {
-    var file = this.files && this.files[0];
-    if (!file) return;
-    if (!/\.(md|txt|markdown)$/i.test(file.name)) {
-      toast("只接收 .md 和 .txt", true);
+  (function bindSourceDrop() {
+    var drop = $("src-drop");
+    var input = $("src-file");
+    if (!drop || !input) return;
+    drop.addEventListener("click", function (ev) {
+      if (ev.target === input) return;
+      input.click();
+    });
+    drop.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); input.click(); }
+    });
+    input.addEventListener("change", function () {
+      queueSources(this.files);
       this.value = "";
-      return;
-    }
-    var reader = new FileReader();
-    reader.onload = function () {
-      $("src-text").value = String(reader.result || "");
-      if (!$("src-name").value.trim()) $("src-name").value = file.name.replace(/\.markdown$/i, ".md");
-    };
-    reader.readAsText(file);
-  });
+    });
+    ["dragenter", "dragover"].forEach(function (kind) {
+      drop.addEventListener(kind, function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        drop.classList.add("is-over");
+      });
+    });
+    ["dragleave", "dragend"].forEach(function (kind) {
+      drop.addEventListener(kind, function (ev) {
+        ev.preventDefault();
+        if (kind === "dragleave" && drop.contains(ev.relatedTarget)) return;
+        drop.classList.remove("is-over");
+      });
+    });
+    drop.addEventListener("drop", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      drop.classList.remove("is-over");
+      if (ev.dataTransfer && ev.dataTransfer.files) queueSources(ev.dataTransfer.files);
+    });
+    // 拖到面板别处时不要让浏览器直接打开文件
+    document.addEventListener("dragover", function (ev) { ev.preventDefault(); });
+    document.addEventListener("drop", function (ev) { ev.preventDefault(); });
+  })();
 
   $("src-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -2660,6 +2999,7 @@
       $("src-name").value = "";
       $("src-text").value = "";
       $("src-file").value = "";
+      toast("已放入资料");
       loadSources();
     }).catch(function (err) { toast(err.message, true); });
   });

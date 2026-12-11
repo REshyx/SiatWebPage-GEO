@@ -150,17 +150,33 @@
       <section class="col col-src" data-panel="sources" hidden>
         <header class="col-head">
           <h2>用户提供的资料</h2>
-          <p class="hint">这些文件算信源的一部分。模型会读，引用时标明「用户提供」。</p>
+          <p class="hint">PDF、Word、Excel、PPT、CSV、网页、图片都能放。模型读的是解析出来的文字；照片会先自动识别一遍，识别不准可以补一句说明。</p>
         </header>
-        <form id="src-form" class="src-form" autocomplete="off">
-          <input id="src-name" placeholder="文件名，如 品牌简介.md" maxlength="64" aria-label="资料文件名">
-          <input id="src-file" type="file" accept=".md,.txt,.markdown,text/plain,text/markdown" aria-label="从文件读取">
-          <textarea id="src-text" rows="8" placeholder="把文档贴在这里，或从上面选择文本文件。" aria-label="资料正文"></textarea>
-          <div class="row">
-            <p class="hint">支持 .md 和 .txt</p>
-            <button type="submit" id="btn-src">放入资料</button>
+        <div class="src-form">
+          <div class="src-drop" id="src-drop" role="button" tabindex="0" aria-label="上传资料文件">
+            <svg class="src-drop-icon" width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 16V4m0 0 4 4m-4-4-4 4M5 16v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"
+                    stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <p class="src-drop-main">把文件拖到这里，或 <span class="src-pick">选择文件</span></p>
+            <p class="src-drop-sub">PDF · Word · Excel · PPT · CSV · TXT/MD · 网页 · 图片，单个最大 20MB，可多选</p>
+            <input id="src-file" type="file" multiple
+                   accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.csv,.tsv,.txt,.md,.markdown,.json,.html,.htm,.rtf,.xml,.yaml,.yml,.srt,.vtt,.log,.odt,.ods,.odp,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff"
+                   aria-label="从文件读取">
           </div>
-        </form>
+          <div id="src-queue" class="src-queue" hidden></div>
+          <details class="src-paste">
+            <summary>或者粘贴一段文字</summary>
+            <form id="src-form" autocomplete="off">
+              <input id="src-name" placeholder="文件名，如 品牌简介.md" maxlength="64" aria-label="资料文件名">
+              <textarea id="src-text" rows="6" placeholder="把文档贴在这里。" aria-label="资料正文"></textarea>
+              <div class="row">
+                <p class="hint">纯文本，会保存成 .md</p>
+                <button type="submit" id="btn-src">放入资料</button>
+              </div>
+            </form>
+          </details>
+        </div>
         <div id="sources" class="src-list"></div>
       </section>
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import html
 import http.client
 import ipaddress
@@ -377,23 +378,309 @@ def ensure_layout(path: Path) -> None:
         agent.write_text(agent_template(title), encoding="utf-8")
 
 
+# ---------- 用户资料：任意常见文件 → 模型可读文本 ----------
+#
+# 落盘结构（项目目录下）：
+#   资料/<原文件名>               原件，保留用户上传时的真实文件名与扩展名
+#   资料/.extract/<原文件名>.md   解析出来的文字（PDF / Office / CSV / 网页…）
+#   资料/.index.json              每份资料的元信息（类型、大小、字数、状态、说明）
+#
+# 纯文本类（.md/.txt/.csv…）直接读原件；其余走 .extract。老项目里直接放在 资料/
+# 下的 .md/.txt 没有索引条目，按文本资料处理，行为和以前一致。
+
+try:  # 同目录的解析模块；缺文件时降级成「只收文本」，不要把 API 拖挂
+    import sourcetext
+except Exception as _source_import_err:  # pragma: no cover
+    sourcetext = None
+    log.warning("资料解析模块 sourcetext 未加载: %s", _source_import_err)
+
+SOURCE_HIDDEN = ".extract"
+SOURCE_INDEX = ".index.json"
+SOURCE_MAX_BYTES = int(os.environ.get("GEO_SOURCE_MAX_BYTES") or 20 * 1024 * 1024)
+SOURCE_MAX_POST = SOURCE_MAX_BYTES * 4 // 3 + 2 * 1024 * 1024
+SOURCE_MAX_ITEMS = int(os.environ.get("GEO_SOURCE_MAX_ITEMS") or 80)
+SOURCE_TEXT_LIMIT = 400_000
+SOURCE_PREVIEW = 1200
+SOURCE_NOTE_MAX = 500
+SOURCE_INDEX_LOCK = threading.RLock()
+
+SOURCE_TEXT_EXTS = {
+    ".md", ".markdown", ".txt", ".text", ".log", ".csv", ".tsv", ".json",
+    ".html", ".htm", ".xml", ".yaml", ".yml", ".srt", ".vtt", ".rtf",
+}
+SOURCE_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
+SOURCE_DOC_EXTS = {
+    ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".odt", ".ods", ".odp",
+}
+SOURCE_ALL_EXTS = SOURCE_TEXT_EXTS | SOURCE_IMAGE_EXTS | SOURCE_DOC_EXTS
+
+KIND_LABELS = {
+    "pdf": "PDF", "word": "Word", "excel": "Excel", "ppt": "PPT", "csv": "CSV",
+    "image": "图片", "html": "网页", "json": "JSON", "text": "文本", "other": "文件",
+}
+
+# 图片自动识别：走和对话同一套 OpenAI 兼容接口，模型可用 GEO_VISION_MODEL 覆盖，
+# 置 off 就关掉，图片只保留原件和用户说明。
+VISION_MODEL = (os.environ.get("GEO_VISION_MODEL") or "Qwen/Qwen3-VL-32B-Instruct").strip()
+VISION_MAX_BYTES = 6 * 1024 * 1024
+VISION_PROMPT = (
+    "你在帮一个中文营销团队整理资料。请用中文说明这张图片是什么、能看出哪些关键信息，"
+    "并逐条转录图片里可见的文字（标题、数字、表格、联系方式优先）。"
+    "只输出正文，不要开场白，不要 Markdown 标题，控制在 600 字以内。"
+)
+
+
+def source_exts() -> set[str]:
+    exts = set(SOURCE_ALL_EXTS)
+    if sourcetext is not None:
+        for attr in ("TEXT_EXTS", "IMAGE_EXTS", "DOC_EXTS"):
+            try:
+                exts |= {str(item).lower() for item in getattr(sourcetext, attr, set())}
+            except Exception:
+                continue
+    return exts
+
+
 def source_name_ok(name: str) -> bool:
-    name = name.strip()
-    if "/" in name or "\\" in name or ".." in name:
+    name = str(name or "").strip()
+    if not name or len(name) > 96 or name.startswith("."):
         return False
-    if not (name.endswith(".md") or name.endswith(".txt")):
+    if any(ch in name for ch in '\\/:*?"<>|') or ".." in name:
         return False
-    stem = name.rsplit(".", 1)[0]
-    return project_id_ok(stem)
+    if any(ord(ch) < 32 for ch in name):
+        return False
+    return Path(name).suffix.lower() in source_exts()
+
+
+def source_kind(name: str) -> str:
+    if sourcetext is not None:
+        try:
+            return str(sourcetext.kind_of(name) or "other")
+        except Exception:
+            pass
+    ext = Path(name).suffix.lower()
+    if ext == ".pdf":
+        return "pdf"
+    if ext in (".docx", ".doc"):
+        return "word"
+    if ext in (".xlsx", ".xls"):
+        return "excel"
+    if ext in (".pptx", ".ppt"):
+        return "ppt"
+    if ext in (".csv", ".tsv"):
+        return "csv"
+    if ext in SOURCE_IMAGE_EXTS:
+        return "image"
+    if ext in (".html", ".htm"):
+        return "html"
+    if ext == ".json":
+        return "json"
+    if ext in SOURCE_TEXT_EXTS:
+        return "text"
+    return "other"
+
+
+def source_content_type(name: str) -> tuple[str, str]:
+    """返回 (Content-Type, inline|attachment)。HTML/SVG 一律附件，避免同源脚本。"""
+    ext = Path(name).suffix.lower()
+    inline = {
+        ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+        ".webp": "image/webp", ".gif": "image/gif", ".bmp": "image/bmp",
+        ".tif": "image/tiff", ".tiff": "image/tiff", ".pdf": "application/pdf",
+        ".md": "text/plain; charset=utf-8", ".markdown": "text/plain; charset=utf-8",
+        ".txt": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8",
+        ".tsv": "text/plain; charset=utf-8", ".json": "text/plain; charset=utf-8",
+    }
+    if ext in inline:
+        return inline[ext], "inline"
+    return "application/octet-stream", "attachment"
+
+
+def source_root(project: Path) -> Path:
+    folder = project / SOURCE_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def source_file(project: Path, name: str) -> Path:
     if not source_name_ok(name):
-        raise ValueError("文件名只接受中文、字母、数字、点、下划线和短横线，并以 .md 或 .txt 结尾")
-    root = (project / SOURCE_DIR).resolve()
+        raise ValueError("不支持这种文件类型，或者文件名里有非法字符")
+    root = source_root(project).resolve()
     dest = (root / name.strip()).resolve()
     dest.relative_to(root)
+    if dest.parent != root:
+        raise ValueError("文件名无效")
     return dest
+
+
+def source_text_file(project: Path, name: str) -> Path:
+    folder = source_root(project) / SOURCE_HIDDEN
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / (name.strip() + ".md")
+
+
+def source_index_read(project: Path) -> dict[str, dict]:
+    file = project / SOURCE_DIR / SOURCE_INDEX
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(items, dict):
+        return {}
+    out: dict[str, dict] = {}
+    for key, val in items.items():
+        if isinstance(key, str) and isinstance(val, dict):
+            out[key] = val
+    return out
+
+
+def source_index_write(project: Path, items: dict[str, dict]) -> None:
+    folder = source_root(project)
+    file = folder / SOURCE_INDEX
+    tmp = folder / (SOURCE_INDEX + ".tmp")
+    tmp.write_text(json.dumps({"items": items}, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, file)
+
+
+def source_index_set(project: Path, name: str, **fields) -> dict:
+    with SOURCE_INDEX_LOCK:
+        items = source_index_read(project)
+        row = dict(items.get(name) or {})
+        row.update({k: v for k, v in fields.items() if v is not None})
+        items[name] = row
+        source_index_write(project, items)
+        return row
+
+
+def source_free_name(project: Path, name: str) -> str:
+    folder = source_root(project)
+    stem, ext = os.path.splitext(name)
+    if not (folder / name).exists():
+        return name
+    for i in range(2, 100):
+        candidate = f"{stem}-{i}{ext}"
+        if not (folder / candidate).exists():
+            return candidate
+    raise ValueError("同名文件太多")
+
+
+def source_now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def decode_source_bytes(data: bytes) -> str:
+    for enc in ("utf-8-sig", "utf-8", "gb18030", "big5", "cp1252"):
+        try:
+            return data.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
+def run_extract(name: str, data: bytes) -> dict:
+    """把一份原件解析成文本；模块缺失或解析炸了都只降级，不抛异常。"""
+    empty = {"text": "", "status": "unsupported", "note": "", "pages": 0, "encoding": ""}
+    if sourcetext is None:
+        empty["note"] = "服务器缺少解析模块，原件已保存但读不到文字"
+        return empty
+    try:
+        res = sourcetext.extract(name, data, SOURCE_TEXT_LIMIT) or {}
+    except Exception as err:  # pragma: no cover
+        log.warning("资料解析失败 %s: %s", name, err)
+        empty["note"] = "解析失败，原件已保存"
+        return empty
+    text = str(res.get("text") or "")
+    return {
+        "text": text,
+        "status": str(res.get("status") or ("ok" if text.strip() else "empty")),
+        "note": str(res.get("note") or ""),
+        "pages": int(res.get("pages") or 0),
+        "encoding": str(res.get("encoding") or ""),
+    }
+
+
+def write_source_text(project: Path, name: str, text: str) -> None:
+    path = source_text_file(project, name)
+    if text and text.strip():
+        path.write_text(text, encoding="utf-8")
+    elif path.is_file():
+        path.unlink()
+
+
+def image_info(data: bytes) -> dict:
+    blank = {"width": 0, "height": 0, "format": ""}
+    if sourcetext is None:
+        return blank
+    try:
+        info = sourcetext.image_info(data) or {}
+    except Exception:
+        return blank
+    return {
+        "width": int(info.get("width") or 0),
+        "height": int(info.get("height") or 0),
+        "format": str(info.get("format") or ""),
+    }
+
+
+def vision_ready() -> bool:
+    return bool(
+        LLM_BASE and LLM_KEY and VISION_MODEL
+        and VISION_MODEL.lower() not in {"off", "none", "0", "-"}
+    )
+
+
+def vision_caption(data: bytes, mime: str) -> str:
+    if not vision_ready():
+        return ""
+    blob = base64.b64encode(data).decode("ascii")
+    payload = {
+        "model": VISION_MODEL,
+        "messages": [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": VISION_PROMPT},
+                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{blob}"}},
+            ],
+        }],
+        "max_tokens": 900,
+        "temperature": 0.2,
+    }
+    req = urllib.request.Request(
+        LLM_BASE + "/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + LLM_KEY},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        body = json.loads(resp.read().decode("utf-8", errors="replace"))
+    choices = body.get("choices") or []
+    if not choices:
+        return ""
+    content = (choices[0].get("message") or {}).get("content")
+    if isinstance(content, list):
+        content = "".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
+    return str(content or "").strip()[:1200]
+
+
+def source_caption_async(project: Path, name: str) -> None:
+    threading.Thread(target=_source_caption_worker, args=(project, name), daemon=True).start()
+
+
+def _source_caption_worker(project: Path, name: str) -> None:
+    try:
+        path = project / SOURCE_DIR / name
+        data = path.read_bytes()
+        ctype, _ = source_content_type(name)
+        caption = vision_caption(data, ctype if ctype.startswith("image/") else "image/jpeg")
+    except Exception as err:  # pragma: no cover
+        log.warning("图片识别失败 %s: %s", name, err)
+        source_index_set(project, name, status="empty", note="自动识别失败，可以补一句说明")
+        return
+    if not caption:
+        source_index_set(project, name, status="empty", note="没识别出文字，可以补一句说明")
+        return
+    source_index_set(project, name, caption=caption, status="ok", note="已自动识别图片内容")
 
 
 def read_agent(project: Path) -> str:
@@ -411,32 +698,197 @@ def write_agent(project: Path, text: str) -> None:
     (project / AGENT_FILE).write_text(text, encoding="utf-8")
 
 
-def list_sources(project: Path) -> list[dict]:
+def source_text(project: Path, name: str, item: dict | None = None) -> str:
+    """一份资料给模型看的正文。图片没有文字层，返回图片元信息 + 识别结果。"""
+    if item is None:
+        item = source_index_read(project).get(name) or {}
+    kind = str(item.get("kind") or source_kind(name))
+    if kind == "image":
+        size = ""
+        if item.get("width") and item.get("height"):
+            size = f"，{int(item['width'])}×{int(item['height'])}"
+        lines = [f"（图片资料：{name}{size}）"]
+        caption = str(item.get("caption") or "").strip()
+        if caption:
+            lines.append("识别内容：" + caption)
+        return "\n".join(lines)
+    text_path = project / SOURCE_DIR / SOURCE_HIDDEN / (name + ".md")
+    if text_path.is_file():
+        try:
+            return text_path.read_text(encoding="utf-8")
+        except OSError:
+            pass
+    original = project / SOURCE_DIR / name
+    if original.is_file() and Path(name).suffix.lower() in SOURCE_TEXT_EXTS:
+        try:
+            return decode_source_bytes(original.read_bytes())
+        except OSError:
+            return ""
+    return ""
+
+
+def source_model_text(project: Path, name: str, item: dict | None = None) -> str:
+    if item is None:
+        item = source_index_read(project).get(name) or {}
+    body = source_text(project, name, item).strip()
+    note = str(item.get("user_note") or "").strip()
+    if note:
+        return (f"（用户说明：{note}）\n\n{body}").strip()
+    return body
+
+
+def list_sources(project: Path, preview: int = SOURCE_PREVIEW) -> list[dict]:
     ensure_layout(project)
+    folder = source_root(project)
+    index = source_index_read(project)
     rows = []
-    folder = project / SOURCE_DIR
     for file in sorted(folder.iterdir()):
-        if not file.is_file() or file.suffix.lower() not in {".md", ".txt"}:
+        if not file.is_file() or file.name.startswith("."):
             continue
         if not source_name_ok(file.name):
             continue
-        text = file.read_text(encoding="utf-8")
-        rows.append({"name": file.name, "chars": len(text.strip()), "body": text})
+        item = index.get(file.name) or {}
+        kind = str(item.get("kind") or source_kind(file.name))
+        try:
+            stat = file.stat()
+            size = stat.st_size
+            added = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stat.st_mtime))
+        except OSError:
+            size, added = 0, ""
+        text = source_text(project, file.name, item)
+        body = text.strip()
+        status = str(item.get("status") or ("ok" if body else "empty"))
+        if kind == "image" and str(item.get("caption") or "").strip():
+            status = "ok"
+        rows.append({
+            "name": file.name,
+            "kind": kind,
+            "kind_label": KIND_LABELS.get(kind, "文件"),
+            "ext": Path(file.name).suffix.lower(),
+            "size": int(item.get("size") or size),
+            "chars": len(body),
+            "status": status,
+            "note": str(item.get("note") or ""),
+            "user_note": str(item.get("user_note") or ""),
+            "caption": str(item.get("caption") or ""),
+            "pages": int(item.get("pages") or 0),
+            "encoding": str(item.get("encoding") or ""),
+            "width": int(item.get("width") or 0),
+            "height": int(item.get("height") or 0),
+            "added": str(item.get("added") or added),
+            "preview": body[:preview],
+        })
+    alive = {row["name"] for row in rows}
+    stale = [name for name in index if name not in alive]
+    if stale:
+        with SOURCE_INDEX_LOCK:
+            current = source_index_read(project)
+            for name in stale:
+                current.pop(name, None)
+                side = project / SOURCE_DIR / SOURCE_HIDDEN / (name + ".md")
+                if side.is_file():
+                    try:
+                        side.unlink()
+                    except OSError:
+                        pass
+            source_index_write(project, current)
     return rows
 
 
-def save_source(project: Path, name: str, text: str) -> None:
+def source_row(project: Path, name: str) -> dict:
+    for row in list_sources(project):
+        if row["name"] == name:
+            return row
+    return {}
+
+
+def save_source(project: Path, name: str, text: str) -> dict:
+    text = str(text if text is not None else "")
     if len(text) > MAX_COMMIT:
         raise ValueError("这份资料过长")
+    name = str(name or "").strip()
+    if not name:
+        raise ValueError("写一个文件名")
+    if Path(name).suffix.lower() not in (".md", ".txt", ".markdown"):
+        name += ".md"
     dest = source_file(project, name)
-    dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(text, encoding="utf-8")
+    side = source_text_file(project, name)
+    if side.is_file():
+        side.unlink()
+    source_index_set(
+        project, name,
+        kind="text", size=len(text.encode("utf-8")), chars=len(text.strip()),
+        status="ok" if text.strip() else "empty", note="", pages=0, encoding="utf-8",
+        added=source_now(), origin="text",
+    )
+    return source_row(project, name)
+
+
+def save_source_upload(project: Path, name: str, data: bytes, user_note: str = "") -> dict:
+    name = str(name or "").strip()
+    if not source_name_ok(name):
+        raise ValueError("不支持这种文件类型，或者文件名里有非法字符")
+    if not data:
+        raise ValueError("文件是空的")
+    if len(data) > SOURCE_MAX_BYTES:
+        raise ValueError(f"单个文件最大 {SOURCE_MAX_BYTES // (1024 * 1024)}MB")
+    folder = source_root(project)
+    count = sum(1 for item in folder.iterdir() if item.is_file() and not item.name.startswith("."))
+    if count >= SOURCE_MAX_ITEMS and not (folder / name).exists():
+        raise ValueError(f"一个项目最多 {SOURCE_MAX_ITEMS} 份资料")
+    name = source_free_name(project, name)
+    dest = source_file(project, name)
+    tmp = folder / (name + ".part")
+    tmp.write_bytes(data)
+    os.replace(tmp, dest)
+    kind = source_kind(name)
+    meta: dict = {
+        "kind": kind, "size": len(data), "added": source_now(), "origin": "upload",
+        "user_note": str(user_note or "").strip()[:SOURCE_NOTE_MAX], "chars": 0,
+        "status": "ok", "note": "", "pages": 0, "encoding": "",
+    }
+    if kind == "image":
+        info = image_info(data)
+        meta.update(width=info["width"], height=info["height"])
+        if vision_ready() and len(data) <= VISION_MAX_BYTES:
+            meta.update(status="pending", note="正在识别图片内容")
+        else:
+            meta.update(status="empty", note="图片已保存，可以补一句说明让模型知道它是什么")
+    else:
+        res = run_extract(name, data)
+        meta.update(
+            chars=len(res["text"].strip()), status=res["status"], note=res["note"],
+            pages=res["pages"], encoding=res["encoding"],
+        )
+        write_source_text(project, name, res["text"])
+    source_index_set(project, name, **meta)
+    if kind == "image" and meta["status"] == "pending":
+        source_caption_async(project, name)
+    return source_row(project, name)
+
+
+def update_source_note(project: Path, name: str, note: str) -> dict:
+    dest = source_file(project, name)
+    if not dest.is_file():
+        raise FileNotFoundError
+    note = str(note or "").strip()[:SOURCE_NOTE_MAX]
+    source_index_set(project, name, user_note=note)
+    return source_row(project, name)
 
 
 def delete_source(project: Path, name: str) -> None:
     dest = source_file(project, name)
     if dest.is_file():
         dest.unlink()
+    side = source_text_file(project, name)
+    if side.is_file():
+        side.unlink()
+    with SOURCE_INDEX_LOCK:
+        items = source_index_read(project)
+        if name in items:
+            items.pop(name, None)
+            source_index_write(project, items)
 
 
 def benchmark_root(project: Path) -> Path:
@@ -798,15 +1250,23 @@ def snapshot(path: Path) -> dict[tuple[str, str], str]:
         pass
     source_root = (root / SOURCE_DIR).resolve()
     if source_root.is_dir():
+        index = source_index_read(root)
         for file in sorted(source_root.iterdir()):
-            if not file.is_file() or file.suffix.lower() not in {".md", ".txt"} or not source_name_ok(file.name):
+            if not file.is_file() or file.name.startswith("."):
+                continue
+            if not source_name_ok(file.name):
                 continue
             resolved = file.resolve()
             try:
                 resolved.relative_to(source_root)
-                data[(SOURCE_DIR, file.name)] = resolved.read_text(encoding="utf-8")[:MAX_COMMIT]
-            except (OSError, ValueError):
+            except ValueError:
                 continue
+            item = index.get(file.name) or {}
+            text = source_text(root, file.name, item)
+            note = str(item.get("user_note") or "").strip()
+            if note:
+                text = (f"（用户说明：{note}）\n\n{text}").strip()
+            data[(SOURCE_DIR, file.name)] = text[:MAX_COMMIT]
     return data
 
 
@@ -817,7 +1277,11 @@ def _project_context(snap: dict[tuple[str, str], str]) -> str:
         chunks.append("【AGENT.md】\n" + agent[:8000])
     used = len(chunks[0]) if chunks else 0
     for fname, text in sorted((name, body) for (slot, name), body in snap.items() if slot == SOURCE_DIR):
-        piece = f"【用户提供：{fname}】\n" + text.strip()[:8000]
+        body = text.strip()
+        if not body:
+            chunks.append(f"【用户提供：{fname}】\n（这份资料没有解析出文字，需要的话可以在「资料」里补一句说明）")
+            continue
+        piece = f"【用户提供：{fname}】\n" + body[:8000]
         if used + len(piece) > 24000:
             chunks.append(f"【用户提供：{fname}】\n（正文较长，请用 read_md 阅读 资料/{fname}）")
             continue
@@ -886,13 +1350,12 @@ class ProjectTools:
             key = ("AGENT", AGENT_FILE)
         else:
             parts = rel.split("/")
-            if (
-                len(parts) != 2
-                or ".." in parts[1]
-                or (parts[0] not in SLOTS and parts[0] != SOURCE_DIR)
-                or not (parts[1].endswith(".md") or parts[1].endswith(".txt"))
-            ):
-                return "只能读 AGENT.md、资料，或信息收集、立项方案、洞察汇总里的 md"
+            if len(parts) != 2 or ".." in parts[1] or parts[0] not in (*SLOTS, SOURCE_DIR):
+                return "只能读 AGENT.md、资料，或信息收集、立项方案、洞察汇总里的稿子"
+            if parts[0] != SOURCE_DIR:
+                # 三个文稿文件夹只放模型自己写的 md，别拿它当任意文件读口
+                if not parts[1].endswith(".md") and not parts[1].endswith(".txt"):
+                    return "只能读 AGENT.md、资料，或信息收集、立项方案、洞察汇总里的稿子"
             key = (parts[0], parts[1])
         if key not in self.snap:
             return "快照里没有这份文件"
@@ -964,7 +1427,7 @@ READ_TOOLS = [
         "type": "function",
         "function": {
             "name": "list_md",
-            "description": "列出快照中的 md：三个文稿文件夹、AGENT.md、用户放进资料夹的文件",
+            "description": "列出快照中的文件：三个文稿文件夹、AGENT.md、用户放进资料夹的文件（含 PDF/Office/图片解析出的文字）",
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
         },
     },
@@ -972,7 +1435,7 @@ READ_TOOLS = [
         "type": "function",
         "function": {
             "name": "read_md",
-            "description": "阅读快照中的一份文件。path 形如 信息收集/某模型.md、AGENT.md、资料/简介.md",
+            "description": "阅读快照中的一份文件。path 形如 信息收集/某模型.md、AGENT.md、资料/简介.md、资料/年报.pdf（读的是解析后的文字）",
             "parameters": {
                 "type": "object",
                 "properties": {"path": {"type": "string"}},
@@ -3945,6 +4408,20 @@ def export_bundle(project: Path) -> bytes:
         agent = read_agent(project)
         if agent.strip():
             zf.writestr(AGENT_FILE, agent)
+        # 用户资料只打包解析后的文字和一份清单，原件体积不可控，留在项目目录里
+        sources = list_sources(project)
+        if sources:
+            lines = ["# 用户资料清单", ""]
+            for row in sources:
+                lines.append(
+                    f"- {row['name']}（{row.get('kind_label') or '文件'}，"
+                    f"{row.get('size', 0)} 字节，{row.get('chars', 0)} 字，状态 {row.get('status')}）"
+                )
+            zf.writestr(f"{SOURCE_DIR}/清单.md", "\n".join(lines) + "\n")
+            for row in sources:
+                text = source_model_text(project, row["name"]).strip()
+                if text:
+                    zf.writestr(f"{SOURCE_DIR}/解析/{row['name']}.md", text)
         for name in (SCORE_FILE, PLAN_FILE, REPAIR_FILE, PROBE_FILE, "copy.json", "selection.json"):
             file = project / "viz" / name
             if file.is_file():
@@ -4931,8 +5408,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_blob(self, path: Path):
-        ctype = {
+    def _send_blob(self, path: Path, ctype: str | None = None, disposition: str | None = None):
+        ctype = ctype or {
             ".png": "image/png",
             ".jpg": "image/jpeg",
             ".jpeg": "image/jpeg",
@@ -4961,7 +5438,10 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Length": str(length),
             "Accept-Ranges": "bytes",
             "Cache-Control": "private, max-age=600",
+            "X-Content-Type-Options": "nosniff",
         }
+        if disposition:
+            headers["Content-Disposition"] = disposition
         if partial:
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
         self.send_response(206 if partial else 200)
@@ -5103,6 +5583,13 @@ class Handler(BaseHTTPRequestHandler):
                     "per_model": SEARCH_MAX_MODEL,
                 },
                 "media": {"ready": media_ready(), "models": len(MEDIA_MODELS)},
+                "sources": {
+                    "ready": sourcetext is not None,
+                    "max_bytes": SOURCE_MAX_BYTES,
+                    "max_items": SOURCE_MAX_ITEMS,
+                    "vision": vision_ready(),
+                    "exts": sorted(source_exts()),
+                },
             })
             return
         if parts == ["models"]:
@@ -5152,6 +5639,26 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {"ok": False, "error": "没有这个文件"})
                 return
             self._send_blob(file)
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "sources" and parts[3] == "file":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                file = source_file(path, (qs.get("name") or [""])[0])
+                if not file.is_file():
+                    raise FileNotFoundError
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个文件"})
+                return
+            ctype, mode = source_content_type(file.name)
+            if (qs.get("dl") or [""])[0] in ("1", "true", "yes"):
+                mode = "attachment"
+            quoted = urllib.parse.quote(file.name)
+            self._send_blob(file, ctype, f"{mode}; filename*=UTF-8''{quoted}")
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "benchmark":
             try:
@@ -5263,8 +5770,75 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._json(404, {"ok": False, "error": "没有这个接口"})
 
+    def _post_sources(self, pid: str) -> None:
+        """资料上传走自己的限额：原件 base64 后可能到十几 MB，不能用 1.5MB 的通用闸门。"""
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            self._json(400, {"ok": False, "error": "请求体无效"})
+            return
+        if length > SOURCE_MAX_POST:
+            # 把超限的包体读干净再回 413，否则客户端还在发、连接被重置，
+            # 浏览器只会看到「网络错误」而不是「文件太大」。
+            self._drain(length, cap=SOURCE_MAX_POST + 8 * 1024 * 1024)
+            self._json(413, {"ok": False, "error": f"文件太大，单个最大 {SOURCE_MAX_BYTES // (1024 * 1024)}MB"})
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8")) or {}
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "JSON 无效"})
+            return
+        if not isinstance(payload, dict):
+            self._json(400, {"ok": False, "error": "JSON 无效"})
+            return
+        try:
+            path = project_dir(pid)
+            if not path.is_dir():
+                raise FileNotFoundError
+            action = str(payload.get("action") or "save")
+            item = None
+            if action == "upload":
+                name = str(payload.get("name") or "").strip()
+                blob = str(payload.get("data") or "")
+                if not blob:
+                    raise ValueError("没有收到文件内容")
+                try:
+                    data = base64.b64decode(blob, validate=False)
+                except (ValueError, binascii.Error) as err:
+                    raise ValueError("文件内容不是合法的 base64") from err
+                item = save_source_upload(
+                    path, name, data, str(payload.get("user_note") or ""),
+                )
+            elif action == "note":
+                item = update_source_note(path, str(payload.get("name") or ""), str(payload.get("note") or ""))
+            elif action == "delete":
+                delete_source(path, str(payload.get("name") or ""))
+            else:
+                item = save_source(
+                    path, str(payload.get("name") or ""),
+                    str(payload.get("text") if payload.get("text") is not None else ""),
+                )
+        except FileNotFoundError:
+            self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
+        except ValueError as err:
+            self._json(400, {"ok": False, "error": str(err)})
+            return
+        except OSError as err:
+            log.warning("资料写入失败 %s: %s", pid, err)
+            self._json(500, {"ok": False, "error": f"写入失败: {err}"})
+            return
+        self._json(200, {
+            "ok": True,
+            "item": item,
+            "sources": list_sources(path),
+            "limits": {"max_bytes": SOURCE_MAX_BYTES, "max_items": SOURCE_MAX_ITEMS},
+        })
+
     def do_POST(self):
         parts, _qs = self._parts()
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "sources":
+            self._post_sources(parts[1])
+            return
         if parts == ["goldenset"]:
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > 1_500_000:
@@ -5465,24 +6039,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True})
-            return
-        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "sources":
-            try:
-                path = project_dir(parts[1])
-                if not path.is_dir():
-                    raise FileNotFoundError
-                name = str(payload.get("name") or "").strip()
-                if str(payload.get("action") or "") == "delete":
-                    delete_source(path, name)
-                else:
-                    save_source(path, name, str(payload.get("text") if payload.get("text") is not None else ""))
-            except FileNotFoundError:
-                self._json(404, {"ok": False, "error": "没有这个项目"})
-                return
-            except ValueError as err:
-                self._json(400, {"ok": False, "error": str(err)})
-                return
-            self._json(200, {"ok": True, "sources": [{"name": row["name"], "chars": row["chars"]} for row in list_sources(path)]})
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "chats":
             try:
