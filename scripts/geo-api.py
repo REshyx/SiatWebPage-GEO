@@ -5118,6 +5118,8 @@ def metrics_query_map(project: Path, queries: list[dict], runs: list[dict]) -> d
     origins = dict(_by(queries, "origin"))
     tables = []
     origin_label = {"collected": "真实采集", "assumed": "模型推演", "user": "用户提供"}
+    dim_label = {"intent": "意图", "topic": "主题", "funnel": "决策阶段",
+                 "channel": "渠道", "origin": "来源"}
     for key, title in (("intent", "意图分布"), ("topic", "主题分布"),
                        ("funnel", "决策阶段分布"), ("channel", "采集渠道分布"),
                        ("origin", "提问来源分布")):
@@ -5125,7 +5127,7 @@ def metrics_query_map(project: Path, queries: list[dict], runs: list[dict]) -> d
         if key == "origin":
             pairs = [(origin_label.get(name, name), n) for name, n in pairs]
         rows = [[name, n, pct(n, total)] for name, n in pairs]
-        tables.append(_table("q-" + key, title, ["值", "条数", "占比%"], rows,
+        tables.append(_table("q-" + key, title, [dim_label[key], "条数", "占比%"], rows,
                              "分母是全部 " + str(total) + " 条提问"))
     covered: dict[str, list[int]] = {}
     for row in queries:
@@ -5446,6 +5448,637 @@ def analysis_state(project: Path) -> dict:
         },
         "models": model_ids(),
     }
+
+
+# ---------- 报告层（V2.2）：模板 + 分析结果 + 模型叙述 ----------
+REPORT_DIR = "报告"
+REPORT_SYSTEM = (
+    "你是 GEO 调研报告的作者。每个章节只能基于给定的事实清单和表格写，"
+    "不得出现事实清单里没有的数字、机构名或结论；证据不足就写「需要补充采集」。"
+)
+REPORT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "geo_report_note",
+        "description": "按章节提交报告正文。每章一段，不复述表格，不写事实清单以外的数字。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "chapters": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string", "description": "章节 id，必须与给定的一致"},
+                            "body": {"type": "string", "description": "该章正文，150-400 字，可分 1-2 段"},
+                        },
+                        "required": ["id", "body"],
+                        "additionalProperties": False,
+                    },
+                }
+            },
+            "required": ["chapters"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+REPORT_TEMPLATES = {
+    "user-search": {
+        "title": "用户搜索洞察报告",
+        "subtitle": "意图 · 主题 · 内容缺口",
+        "recipes": ["query-map"],
+        "chapters": [
+            {"id": "c1", "title": "结论先行：先补什么、为什么",
+             "tables": [], "ask": "直接给出结论：这批提问集中在哪个意图和主题，最该先补哪一块，凭什么。"},
+            {"id": "c2", "title": "搜索意图图谱：意图与决策阶段",
+             "tables": ["q-intent", "q-funnel"], "ask": "解释意图结构与决策阶段分布的含义，指出用户在决策链上的位置。"},
+            {"id": "c3", "title": "主题结构与内容缺口",
+             "tables": ["q-topic", "q-cover"], "ask": "按主题规模排序说明缺口，并指出哪些主题还没采到（覆盖率不足）。"},
+            {"id": "c4", "title": "这批词从哪来：来源与渠道",
+             "tables": ["q-origin", "q-channel"], "ask": "说明真实采集与模型推演的比例，以及渠道分布对可信度的影响。"},
+            {"id": "c5", "title": "行动建议",
+             "tables": [], "ask": "给 3-4 条可执行动作，按优先级排，每条注明为什么现在做。"},
+        ],
+    },
+    "source-ecology": {
+        "title": "AI 答案来源生态与证据链报告",
+        "subtitle": "来源生态 · 引用结构 · 证据缺口",
+        "recipes": ["source-ecology"],
+        "chapters": [
+            {"id": "c1", "title": "结论先行：来源生态与证据链现状",
+             "tables": [], "ask": "一句话说清现在的来源生态状况，指出最薄弱的一环。"},
+            {"id": "c2", "title": "来源规模与平台分布",
+             "tables": ["s-platform"], "ask": "说明各平台引用规模与带引用率的差异，指出样本量带来的边界。"},
+            {"id": "c3", "title": "来源类型与域名集中度",
+             "tables": ["s-type", "s-domain"], "ask": "说明来源类型结构、域名集中度，以及权威来源占比。"},
+            {"id": "c4", "title": "证据链的边界：能说什么、不能说什么",
+             "tables": [], "ask": "明确这份数据的边界：引用是模型自述、平台是接口、品牌自有域名口径未闭合等。"},
+            {"id": "c5", "title": "行动建议",
+             "tables": [], "ask": "给 3-4 条可执行动作，围绕补权威来源、补自有阵地、打通证据链。"},
+        ],
+    },
+    "rec-landscape": {
+        "title": "AI 推荐格局报告",
+        "subtitle": "提及 · 位次 · 一致性",
+        "recipes": ["rec-landscape"],
+        "chapters": [
+            {"id": "c1", "title": "结论先行：品牌在推荐里的位置",
+             "tables": [], "ask": "直接回答：品牌被不被推、排在哪、和竞品什么关系。"},
+            {"id": "c2", "title": "平台表现：提及率与首位率",
+             "tables": ["r-platform"], "ask": "解释提及率与首位率的差异，指出哪个平台更友好。"},
+            {"id": "c3", "title": "实体格局：品牌与竞品",
+             "tables": ["r-entity"], "ask": "说明品牌与竞品的出现频次、覆盖采集数和平均位次。"},
+            {"id": "c4", "title": "提问 × 平台矩阵：推谁、凭什么",
+             "tables": ["r-matrix"], "ask": "从矩阵里读出结构性差异，指出无证据推荐。"},
+            {"id": "c5", "title": "行动建议",
+             "tables": [], "ask": "给 3-4 条动作，围绕提高提及率、首位率和证据支撑。"},
+        ],
+    },
+}
+
+
+def report_root(project: Path) -> Path:
+    root = project / REPORT_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def report_list(project: Path) -> list[dict]:
+    rows: list[dict] = []
+    for file in report_root(project).glob("rp-*.json"):
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            rows.append(data)
+    rows.sort(key=lambda row: str(row.get("at") or ""), reverse=True)
+    return rows
+
+
+def report_write(project: Path, rep: dict) -> None:
+    file = report_root(project) / (str(rep.get("id")) + ".json")
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(file)
+
+
+def report_pack(project: Path) -> dict:
+    root = research_root(project)
+    queries = research_queries(project)
+    runs = jsonl_rows(root / RESEARCH_RUNS)
+    sources = jsonl_rows(root / RESEARCH_SOURCES)
+    recs = jsonl_rows(root / RESEARCH_RECS)
+    return {
+        "queries": queries,
+        "dump": {"queries": len(queries), "runs": len(runs), "sources": len(sources), "recs": len(recs)},
+        "query-map": metrics_query_map(project, queries, runs),
+        "source-ecology": metrics_source_ecology(project, sources, runs),
+        "rec-landscape": metrics_rec_landscape(project, recs, runs),
+    }
+
+
+def report_table(pack: dict, table_id: str) -> dict | None:
+    for recipe in ("query-map", "source-ecology", "rec-landscape"):
+        for table in (pack.get(recipe) or {}).get("tables") or []:
+            if table.get("id") == table_id:
+                return table
+    return None
+
+
+def report_facts(pack: dict, recipes: list[str]) -> list[str]:
+    facts: list[str] = []
+    for recipe in recipes:
+        facts.extend((pack.get(recipe) or {}).get("facts") or [])
+    dump = pack.get("dump") or {}
+    facts.insert(0, "数据规模：提问 %d 条、采集 %d 次、引用 %d 条、推荐 %d 条。" % (
+        dump.get("queries", 0), dump.get("runs", 0), dump.get("sources", 0), dump.get("recs", 0)))
+    return facts[:24]
+
+
+def report_narrative(model: str, template: dict, facts: list[str], tables: list[dict],
+                     effort: str) -> dict:
+    lines = ["【模板】%s（%s）" % (template["title"], template["subtitle"]), "", "【事实清单】"]
+    lines += ["- " + str(item) for item in facts]
+    lines += ["", "【可用表格】"]
+    for table in tables:
+        lines.append("· %s：%s" % (table["title"], " / ".join(table.get("columns") or [])))
+        for row in (table.get("rows") or [])[:6]:
+            lines.append("  " + " | ".join(str(cell) for cell in row))
+    lines += ["", "【章节】"]
+    for chapter in template["chapters"]:
+        lines.append("- %s %s：%s" % (chapter["id"], chapter["title"], chapter.get("ask") or ""))
+    lines += ["", "每章 150-400 字，直接写正文，不要写「本章」两字。",
+              "正文里要引用事实清单里的关键数字（照抄，不要改写口径），但不要整表罗列。",
+              "章节 id 必须与上面一致。最后调用 geo_report_note。"]
+    payload = {
+        "model": model,
+        "temperature": 0.4,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": REPORT_SYSTEM},
+            {"role": "user", "content": "\n".join(lines)},
+        ],
+        "tools": [REPORT_TOOL],
+        "tool_choice": "required",
+        "reasoning_effort": effort,
+    }
+    calls, err = tool_round(payload)
+    call = next((item for item in calls if item.get("name") == "geo_report_note"), None)
+    if not call:
+        raise RuntimeError(err or "模型没有提交报告正文")
+    args = parse_args(call.get("arguments") or "")
+    bodies: dict[str, str] = {}
+    for item in (args.get("chapters") or [])[:12]:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("id") or "").strip()
+        body = str(item.get("body") or "").strip()
+        if cid and body:
+            bodies[cid] = body[:2000]
+    if not bodies:
+        raise RuntimeError("模型提交的章节是空的")
+    return bodies
+
+
+def report_start(project: Path, template_id: str, effort: str = "high") -> dict:
+    if template_id not in REPORT_TEMPLATES:
+        raise ValueError("没有这个报告模板")
+    if not research_queries(project):
+        raise ValueError("提问单还是空的，先加提问")
+    if not llm_available():
+        raise ValueError("还没有配置大模型接口")
+    rid = "rp-%d" % int(time.time() * 1000)
+    rep = {"id": rid, "template": template_id, "at": research_now(),
+           "status": "running", "error": "", "title": REPORT_TEMPLATES[template_id]["title"],
+           "tables": 0, "chapters": 0}
+    report_write(project, rep)
+    threading.Thread(target=report_job, args=(project, rid, template_id, effort), daemon=True).start()
+    return rep
+
+
+def report_job(project: Path, rid: str, template_id: str, effort: str) -> None:
+    rep = next((row for row in report_list(project) if row.get("id") == rid), None)
+    if not rep:
+        return
+    try:
+        template = REPORT_TEMPLATES[template_id]
+        pack = report_pack(project)
+        facts = report_facts(pack, template["recipes"])
+        tables: list[dict] = []
+        for chapter in template["chapters"]:
+            for tid in chapter.get("tables") or []:
+                table = report_table(pack, tid)
+                if table and table not in tables:
+                    tables.append(table)
+        rep["facts"] = facts
+        rep["data"] = {"tables": tables, "dump": pack.get("dump")}
+        rep["status"] = "running"
+        report_write(project, rep)
+        model = model_ids()[0] if model_ids() else ""
+        bodies = report_narrative(model, template, facts, tables, effort)
+        rep["chapters"] = len(template["chapters"])
+        rep["tables"] = len(tables)
+        rep["bodies"] = bodies
+        rep["templateTitle"] = template["title"]
+        rep["subtitle"] = template["subtitle"]
+        rep["status"] = "done"
+        report_write(project, rep)
+        # 落一份可直接打印的 HTML
+        html_text = report_html(project, rep)
+        (report_root(project) / (rid + ".html")).write_text(html_text, encoding="utf-8")
+    except Exception as err:
+        rep["status"] = "failed"
+        rep["error"] = str(err)[:300]
+        report_write(project, rep)
+
+
+def report_html(project: Path, rep: dict) -> str:
+    template = REPORT_TEMPLATES.get(str(rep.get("template") or "")) or {"chapters": []}
+    data = rep.get("data") or {}
+    tables = {table["id"]: table for table in data.get("tables") or []}
+    bodies = rep.get("bodies") or {}
+    facts = rep.get("facts") or []
+    name = str(read_meta(project).get("name") or project.name)
+    stamp = time.strftime("%Y年%m月%d日", time.gmtime(time.time() + 8 * 3600))
+    esc = html.escape
+
+    def render_table(table: dict) -> str:
+        head = "".join("<th>%s</th>" % esc(str(c)) for c in table.get("columns") or [])
+        body = "".join(
+            "<tr>%s</tr>" % "".join("<td>%s</td>" % esc(str(cell)) for cell in row)
+            for row in (table.get("rows") or [])[:40]
+        )
+        note = ('<p class="note">%s</p>' % esc(str(table.get("note")))) if table.get("note") else ""
+        return ('<table><thead><tr>%s</tr></thead><tbody>%s</tbody></table>%s' % (head, body, note))
+
+    chapters_html = []
+    for chapter in template["chapters"]:
+        cid = chapter["id"]
+        body = str(bodies.get(cid) or "").strip()
+        paragraph = "".join("<p>%s</p>" % esc(part.strip()) for part in body.split("\n") if part.strip())
+        tables_html = "".join(render_table(tables[tid]) for tid in chapter.get("tables") or [] if tid in tables)
+        chapters_html.append('<section class="ch"><h2>%s</h2>%s%s</section>' % (esc(chapter["title"]), paragraph, tables_html))
+
+    toc = "".join('<li>%s</li>' % esc(ch["title"]) for ch in template["chapters"])
+    appendix = ""
+    queries = research_queries(project)
+    if queries:
+        rows = "".join(
+            "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+                esc(str(q.get("id"))), esc(str(q.get("text"))), esc(str(q.get("intent") or "")),
+                esc(str(q.get("topic") or "")), esc(str(q.get("origin") or "")))
+            for q in queries[:200]
+        )
+        appendix = ('<section class="ch"><h2>附录：提问清单（%d 条）</h2>'
+                    '<table><thead><tr><th>#</th><th>提问</th><th>意图</th><th>主题</th><th>来源</th></tr></thead>'
+                    '<tbody>%s</tbody></table><p class="note">真实采集 / 模型推演 / 用户提供分开标注，占比不混算。</p></section>'
+                    % (len(queries), rows))
+
+    facts_html = "".join("<li>%s</li>" % html.escape(str(item)) for item in facts) or "<li>无</li>"
+    css = """
+    @page { size: A4; margin: 18mm 16mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px 32px 48px; color: #1a2433;
+      font: 14px/1.85 "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; background: #fff; }
+    .cover { min-height: 640px; display: flex; flex-direction: column; justify-content: center; page-break-after: always; }
+    .eyebrow { color: #1d4e89; letter-spacing: .18em; font-size: 12px; margin: 0 0 14px; }
+    h1 { font-size: 30px; margin: 0 0 8px; }
+    .sub { color: #4a5b70; margin: 0 0 26px; font-size: 15px; }
+    .meta { color: #6b7788; font-size: 12.5px; line-height: 2; }
+    h2 { font-size: 19px; margin: 30px 0 10px; padding-left: 10px; border-left: 4px solid #1d4e89; }
+    .ch { page-break-inside: avoid; }
+    p { margin: 8px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 10px 0; }
+    th, td { border: 1px solid #d7dee8; padding: 5px 7px; text-align: left; vertical-align: top; }
+    th { background: #eef3f9; font-weight: 600; }
+    .note { color: #6b7788; font-size: 12px; margin: 4px 0 0; }
+    .toc { color: #33404f; font-size: 13.5px; }
+    .facts { background: #f6f9fd; border: 1px solid #dbe6f3; border-radius: 8px; padding: 10px 14px 10px 30px; font-size: 12.5px; color: #33404f; }
+    .toolbar { position: fixed; right: 18px; top: 14px; }
+    .toolbar button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid #1d4e89;
+      background: #1d4e89; color: #fff; cursor: pointer; }
+    @media print { .toolbar { display: none; } }
+    """
+    html_doc = (
+        '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        "<title>%s · %s</title><style>%s</style></head><body>"
+        '<div class="toolbar"><button onclick="window.print()">打印 / 另存为 PDF</button></div>'
+        '<section class="cover"><p class="eyebrow">GEO 调研报告</p><h1>%s</h1><p class="sub">%s</p>'
+        '<p class="meta">委托方：%s<br>数据来源：本项目调研 dump（提问 %d 条 / 采集 %d 次 / 引用 %d 条 / 推荐 %d 条）<br>生成日期：%s</p></section>'
+        '<section class="ch"><h2>目录</h2><ol class="toc">%s</ol></section>'
+        '<section class="ch"><h2>数据与口径</h2><ul class="facts">%s</ul></section>'
+        "%s%s"
+        '<p class="note" style="margin-top:28px">本报告由 GEO 工作区生成：指标由服务端计算，解读由模型撰写，数字均可在项目 dump 中回溯。</p>'
+        "</body></html>"
+    ) % (
+        html.escape(str(rep.get("title") or template.get("title") or "报告")), esc(name), css,
+        html.escape(str(rep.get("title") or template.get("title") or "报告")),
+        html.escape(str(rep.get("subtitle") or template.get("subtitle") or "")),
+        esc(name), (data.get("dump") or {}).get("queries", 0), (data.get("dump") or {}).get("runs", 0),
+        (data.get("dump") or {}).get("sources", 0), (data.get("dump") or {}).get("recs", 0),
+        stamp, toc, facts_html, "".join(chapters_html), appendix,
+    )
+    return html_doc
+
+
+def report_review(project: Path, rid: str) -> dict:
+    """把报告当成对象审一遍：数字能不能在事实和表格里对上、章节齐不齐、口径有没有。"""
+    rep = next((row for row in report_list(project) if row.get("id") == rid), None)
+    if not rep:
+        raise FileNotFoundError
+    bodies = rep.get("bodies") or {}
+    text = "\n".join(str(value) for value in bodies.values())
+    data = rep.get("data") or {}
+    pool = " ".join([str(item) for item in (rep.get("facts") or [])])
+    for table in data.get("tables") or []:
+        pool += " " + " ".join(" ".join(str(cell) for cell in row) for row in (table.get("rows") or []))
+    numbers = re.findall(r"\d+(?:\.\d+)?%?", text)
+    checked = [num for num in numbers if num.rstrip("%") in pool]
+    template = REPORT_TEMPLATES.get(str(rep.get("template") or "")) or {"chapters": []}
+    missing = [ch["id"] for ch in template["chapters"] if not str(bodies.get(ch["id"]) or "").strip()]
+    lengths = [len(str(bodies.get(ch["id"]) or "")) for ch in template["chapters"]]
+    return {
+        "report": rid,
+        "title": rep.get("title"),
+        "at": rep.get("at"),
+        "tables": [
+            _table("rv-1", "数字可核对", ["项", "值"], [
+                ["正文里的数字", len(numbers)],
+                ["能在事实/表格里找到", len(checked)],
+                ["核对率%", pct(len(checked), len(numbers))],
+            ], "正文数字逐个在事实清单与表格单元格里找；找不到不代表错，但需要人工核。"),
+            _table("rv-2", "完整性", ["项", "值"], [
+                ["模板章节数", len(template["chapters"])],
+                ["有正文的章节", len([n for n in lengths if n > 0])],
+                ["缺正文的章节", "、".join(missing) or "无"],
+                ["最短章节字数", min(lengths) if lengths else 0],
+                ["最长章节字数", max(lengths) if lengths else 0],
+            ], "章节按模板核对，不判断写得好不好。"),
+        ],
+        "facts": [
+            "正文 %d 字，含数字 %d 处，其中 %d 处能在事实或表格里找到。" % (len(text), len(numbers), len(checked)),
+            "模板 %d 章，有正文 %d 章；缺正文：%s。" % (
+                len(template["chapters"]), len([n for n in lengths if n > 0]), "、".join(missing) or "无"),
+        ],
+        "notes": ["这是确定性核对，不是质量评价；措辞、结构、说服力不在检查范围。",
+                  "数字核对采用字符串包含，口径换算（如 0.5 与 50%）会被记成对不上。"],
+    }
+
+
+def report_state(project: Path) -> dict:
+    rows = report_list(project)
+    slim = [{
+        "id": row.get("id"), "template": row.get("template"), "title": row.get("title"),
+        "at": row.get("at"), "status": row.get("status"), "chapters": row.get("chapters") or 0,
+        "tables": row.get("tables") or 0, "error": (row.get("error") or "")[:200],
+    } for row in rows[:20]]
+    return {
+        "templates": [{"id": key, "title": value["title"], "subtitle": value["subtitle"],
+                       "chapters": len(value["chapters"]), "recipes": value["recipes"]}
+                      for key, value in REPORT_TEMPLATES.items()],
+        "reports": slim,
+        "dump": {
+            "queries": len(research_queries(project)),
+            "runs": len(jsonl_rows(research_root(project) / RESEARCH_RUNS)),
+        },
+    }
+
+
+# ---------- 决策结论（V2.3）：立项 + 平台优先级，由指标推导 ----------
+DECISION_DIR = "决策"
+DECISION_SYSTEM = (
+    "你是 GEO 项目的策略负责人。只能根据给定的调研指标做判断，"
+    "不得引入指标之外的数字；指标不足时把 verdict 定为「先补数据」。"
+)
+DECISION_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "geo_decision",
+        "description": "基于调研指标给出立项判断与平台优先级。平台优先级必须由指标推导，不能凭偏好。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "verdict": {"type": "string", "enum": ["投入", "先补数据", "暂不投入"],
+                            "description": "立项结论"},
+                "reason": {"type": "string", "description": "一句话说明为什么是这个结论"},
+                "focus": {
+                    "type": "array",
+                    "description": "该补的内容方向，按优先级排，1-4 条",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "area": {"type": "string", "description": "补什么，例如「品牌鉴别类权威内容」"},
+                            "why": {"type": "string", "description": "依据哪条指标"},
+                            "priority": {"type": "integer", "minimum": 1, "maximum": 4},
+                        },
+                        "required": ["area", "why"],
+                        "additionalProperties": False,
+                    },
+                },
+                "platforms": {
+                    "type": "array",
+                    "description": "平台优先级：哪个平台先做、做什么，2-4 条",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "platform": {"type": "string", "description": "平台名，取自指标里的 platform"},
+                            "action": {"type": "string", "description": "在这个平台上做什么"},
+                            "why": {"type": "string", "description": "依据哪条指标"},
+                            "priority": {"type": "integer", "minimum": 1, "maximum": 4},
+                        },
+                        "required": ["platform", "action", "why"],
+                        "additionalProperties": False,
+                    },
+                },
+                "budget": {"type": "string", "description": "预算口径建议：先补内容还是先投媒体，一句话"},
+                "risks": {"type": "array", "items": {"type": "string"},
+                          "description": "这份结论的风险与前提，1-3 条"},
+            },
+            "required": ["verdict", "reason", "focus", "platforms"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
+def decision_root(project: Path) -> Path:
+    root = project / DECISION_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def decision_list(project: Path) -> list[dict]:
+    rows = []
+    for file in decision_root(project).glob("d-*.json"):
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            rows.append(data)
+    rows.sort(key=lambda row: str(row.get("at") or ""), reverse=True)
+    return rows
+
+
+def decision_write(project: Path, rec: dict) -> None:
+    file = decision_root(project) / (str(rec.get("id")) + ".json")
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(file)
+
+
+def decision_markdown(rec: dict) -> str:
+    lines = ["# 立项与投放结论", "", "> 依据：本项目调研 dump 的三个分析方案；数字来自服务端计算。", "",
+             "## 结论", "", "- **%s**：%s" % (rec.get("verdict"), rec.get("reason") or ""), ""]
+    focus = rec.get("focus") or []
+    if focus:
+        lines += ["## 先补什么", ""]
+        for i, item in enumerate(focus, 1):
+            lines.append("%d. **%s** —— %s" % (i, item.get("area"), item.get("why")))
+        lines.append("")
+    plats = rec.get("platforms") or []
+    if plats:
+        lines += ["## 平台优先级", "", "| 优先级 | 平台 | 做什么 | 依据 |", "| ---: | --- | --- | --- |"]
+        for i, item in enumerate(plats, 1):
+            lines.append("| %d | %s | %s | %s |" % (i, item.get("platform"), item.get("action"), item.get("why")))
+        lines.append("")
+    if rec.get("budget"):
+        lines += ["## 预算口径", "", rec["budget"], ""]
+    if rec.get("risks"):
+        lines += ["## 风险与前提", ""] + ["- " + str(x) for x in rec["risks"]] + [""]
+    return "\n".join(lines)
+
+
+def decision_job(project: Path, rid: str, effort: str, model: str) -> None:
+    rec = {"id": rid, "at": research_now(), "status": "running", "error": "", "model": model}
+    decision_write(project, rec)
+    try:
+        pack = report_pack(project)
+        facts = report_facts(pack, ["query-map", "source-ecology", "rec-landscape"])
+        tables = []
+        for recipe in ("query-map", "source-ecology", "rec-landscape"):
+            tables.extend((pack.get(recipe) or {}).get("tables") or [])
+        lines = ["【事实清单】"] + ["- " + str(item) for item in facts]
+        lines += ["", "【表格摘要】"]
+        for table in tables[:10]:
+            lines.append("· %s：%s" % (table["title"], " / ".join(table.get("columns") or [])))
+            for row in (table.get("rows") or [])[:5]:
+                lines.append("  " + " | ".join(str(cell) for cell in row))
+        lines += ["", "规则：平台只能从上面出现的 platform 里选；focus 的 why 与 platforms 的 why 都要指向具体指标。",
+                  "最后调用 geo_decision。"]
+        rules = rules_for(project, model)
+        if rules:
+            lines.insert(0, "【本模型的产出规则】\n" + rules[:1500] + "\n")
+        payload = {
+            "model": model, "temperature": 0.3, "stream": False,
+            "messages": [
+                {"role": "system", "content": DECISION_SYSTEM},
+                {"role": "user", "content": "\n".join(lines)},
+            ],
+            "tools": [DECISION_TOOL], "tool_choice": "required", "reasoning_effort": effort,
+        }
+        calls, err = tool_round(payload)
+        call = next((item for item in calls if item.get("name") == "geo_decision"), None)
+        if not call:
+            raise RuntimeError(err or "模型没有提交结论")
+        args = parse_args(call.get("arguments") or "")
+        rec["verdict"] = str(args.get("verdict") or "先补数据")
+        rec["reason"] = str(args.get("reason") or "")[:600]
+        rec["focus"] = [{"area": str(x.get("area") or "")[:120],
+                         "why": str(x.get("why") or "")[:300],
+                         "priority": int(x.get("priority") or 1)}
+                        for x in (args.get("focus") or [])[:4] if isinstance(x, dict)]
+        rec["platforms"] = [{"platform": str(x.get("platform") or "")[:60],
+                             "action": str(x.get("action") or "")[:200],
+                             "why": str(x.get("why") or "")[:300],
+                             "priority": int(x.get("priority") or 1)}
+                            for x in (args.get("platforms") or [])[:4] if isinstance(x, dict)]
+        rec["budget"] = str(args.get("budget") or "")[:300]
+        rec["risks"] = [str(x)[:200] for x in (args.get("risks") or [])][:3]
+        rec["facts"] = facts
+        rec["status"] = "done"
+        decision_write(project, rec)
+        (decision_root(project) / (rid + ".md")).write_text(decision_markdown(rec), encoding="utf-8")
+    except Exception as err:
+        rec["status"] = "failed"
+        rec["error"] = str(err)[:300]
+        decision_write(project, rec)
+
+
+def decision_start(project: Path, effort: str = "high") -> dict:
+    if not research_queries(project):
+        raise ValueError("提问单还是空的，先加提问")
+    if not llm_available():
+        raise ValueError("还没有配置大模型接口")
+    rid = "d-%d" % int(time.time() * 1000)
+    model = model_ids()[0] if model_ids() else ""
+    threading.Thread(target=decision_job, args=(project, rid, effort, model), daemon=True).start()
+    return {"id": rid, "status": "running"}
+
+
+def decision_state(project: Path) -> dict:
+    rows = decision_list(project)
+    return {"runs": rows[:10], "latest": rows[0] if rows else None}
+
+
+# ---------- 模型产出规则（V2.3）：各自隔开、可版本化 ----------
+RULES_DIR = "agents"
+
+
+def rules_root(project: Path) -> Path:
+    root = project / RULES_DIR
+    (root / "history").mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def rules_list(project: Path) -> list[dict]:
+    root = rules_root(project)
+    rows = []
+    for file in sorted(root.glob("*.md")):
+        if file.parent.name == "history":
+            continue
+        try:
+            text = file.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        versions = len(list((root / "history").glob(file.stem + "-*.md")))
+        rows.append({"slug": file.stem, "chars": len(text.strip()), "versions": versions,
+                     "head": text.strip()[:120]})
+    return rows
+
+
+def rules_read(project: Path, slug: str) -> str:
+    file = rules_root(project) / (re.sub(r"[^A-Za-z0-9._+-]+", "_", slug)[:64] + ".md")
+    if not file.is_file():
+        return ""
+    try:
+        return file.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def rules_save(project: Path, slug: str, text: str) -> dict:
+    clean = re.sub(r"[^A-Za-z0-9._+-]+", "_", str(slug or "")).strip("._")[:64]
+    if not clean:
+        raise ValueError("规则名无效")
+    body = str(text or "").strip()
+    if len(body) > 20000:
+        raise ValueError("规则太长")
+    root = rules_root(project)
+    file = root / (clean + ".md")
+    if file.is_file():
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        (root / "history" / ("%s-%s.md" % (clean, stamp))).write_text(
+            file.read_text(encoding="utf-8"), encoding="utf-8")
+    file.write_text(body, encoding="utf-8")
+    return {"slug": clean, "chars": len(body)}
+
+
+def rules_for(project: Path, model: str) -> str:
+    return rules_read(project, platform_slug(model))
 
 
 def build_board(project: Path, kind: str) -> dict:
@@ -6664,6 +7297,85 @@ class Handler(BaseHTTPRequestHandler):
             except FileNotFoundError:
                 self._json(404, {"ok": False, "error": "没有这份分析"})
             return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "reports":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "reports": report_state(path)})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
+        if len(parts) == 5 and parts[0] == "projects" and parts[2] == "reports" and parts[4] == "html":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                rep = next((row for row in report_list(path) if row.get("id") == parts[3]), None)
+                if not rep or rep.get("status") != "done":
+                    raise FileNotFoundError
+                body = report_html(path, rep).encode("utf-8")
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "这份报告还没生成好"})
+                return
+            self.send_response(200)
+            self._cors({"Content-Type": "text/html; charset=utf-8",
+                        "Content-Length": str(len(body)), "Cache-Control": "no-store"})
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "reports":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                rep = next((row for row in report_list(path) if row.get("id") == parts[3]), None)
+                if not rep:
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "report": rep})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这份报告"})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "decision":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "decision": decision_state(path)})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "rules":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "rules": rules_list(path), "models": model_ids()})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "rules":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "slug": parts[3], "text": rules_read(path, parts[3])})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "media":
             try:
                 path = project_dir(parts[1])
@@ -7061,6 +7773,66 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True, "item": item})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "decision" and parts[3] == "run":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                rec = decision_start(path, str(payload.get("effort") or "high"))
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "decision": rec})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "rules":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                saved = rules_save(path, str(payload.get("slug") or ""), str(payload.get("text") or ""))
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "rule": saved})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "reports" and parts[3] == "run":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                rep = report_start(
+                    path,
+                    str(payload.get("template") or ""),
+                    str(payload.get("effort") or "high"),
+                )
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "report": rep})
+            return
+        if len(parts) == 5 and parts[0] == "projects" and parts[2] == "reports" and parts[4] == "review":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                data = report_review(path, parts[3])
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这份报告"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "review": data})
             return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "reports":
             try:

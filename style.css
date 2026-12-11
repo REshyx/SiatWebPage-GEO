@@ -2393,3 +2393,22 @@ button svg { flex: 0 0 auto; }
 .an-empty p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
 
 @media (max-width: 1100px) { .an-recipes { grid-template-columns: 1fr; } }
+
+/* ---------- 报告层（V2.2） ---------- */
+.an-reports { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
+  background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-sm); }
+.an-reports h3 { margin: 0; font-size: 15px; color: var(--ink); }
+.an-rp-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.an-rp-table th { text-align: left; padding: 5px 8px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); }
+.an-rp-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); color: var(--ink-2); }
+.an-rp-table td.dim { color: var(--muted); white-space: nowrap; }
+.rp-review { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px dashed var(--line-2); }
+.rp-review h4 { margin: 0; font-size: 13.5px; color: var(--ink); }
+.rp-review p { margin: 0; font-size: 13px; color: var(--ink-2); }
+
+/* ---------- 规则版本化（V2.3） ---------- */
+.rules-pick { width: 220px; height: 30px; padding: 0 8px; margin: 6px 0; border: 1px solid var(--line-2);
+  border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; }
+.rules-area { width: 100%; margin-top: 6px; padding: 9px 11px; border: 1px solid var(--line-2);
+  border-radius: var(--r-sm); background: var(--paper-2); color: var(--ink-2);
+  font: 13px/1.7 var(--mono); resize: vertical; }

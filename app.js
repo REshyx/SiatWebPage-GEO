@@ -16,7 +16,7 @@
     docs: { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false },
     docTab: "slots",
     research: { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "", detail: {}, mode: "cite" },
-    analysis: { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0 },
+    analysis: { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0, reports: null, decision: null, rpTimer: 0 },
     media: { items: [], models: [], ready: true, loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 },
     sources: []
   };
@@ -1098,6 +1098,65 @@
     reader.readAsText(file, "utf-8");
   }
 
+  function modelSlug(name) {
+    return String(name || "").replace(/[^A-Za-z0-9._+-]+/g, "_").replace(/^[._]+|[._]+$/g, "").slice(0, 64);
+  }
+
+  function rulesCard() {
+    var card = document.createElement("section");
+    card.className = "agent-card";
+    var h = document.createElement("h3");
+    h.textContent = "各模型产出规则";
+    var hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = "每个模型一份，只影响它自己的产出；旧版会存进 agents/history，可回滚。";
+    card.appendChild(h);
+    card.appendChild(hint);
+
+    var pick = document.createElement("select");
+    pick.className = "rules-pick";
+    (state.models || []).forEach(function (m) {
+      var opt = document.createElement("option");
+      opt.value = modelSlug(m);
+      opt.textContent = shortModel(m);
+      pick.appendChild(opt);
+    });
+    var area = document.createElement("textarea");
+    area.className = "rules-area";
+    area.rows = 6;
+    area.placeholder = "# 产出规则\n\n- 结论必须带数字，数字只能来自 dump\n- 不确定的写「需要补充采集」";
+    var row = document.createElement("div");
+    row.className = "row";
+    var note = document.createElement("span");
+    note.className = "hint";
+    note.textContent = "只写「这个模型该怎么产出」，不要写项目事实。";
+    var save = document.createElement("button");
+    save.type = "button";
+    save.textContent = "保存规则";
+    row.appendChild(note);
+    row.appendChild(save);
+
+    function load(slug) {
+      api("projects/" + encodeURIComponent(state.project) + "/rules/" + encodeURIComponent(slug))
+        .then(function (data) { area.value = data.text || ""; })
+        .catch(function () { area.value = ""; });
+    }
+    pick.addEventListener("change", function () { load(pick.value); });
+    save.addEventListener("click", function () {
+      api("projects/" + encodeURIComponent(state.project) + "/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: pick.value, text: area.value })
+      }).then(function () { toast("规则已保存"); })
+        .catch(function (err) { toast(err.message, true); });
+    });
+    card.appendChild(pick);
+    card.appendChild(area);
+    card.appendChild(row);
+    if (pick.value) load(pick.value);
+    return card;
+  }
+
   function loadSettings() {
     var box = $("settings");
     if (!box) return;
@@ -1114,6 +1173,7 @@
       head.appendChild(hint);
       box.appendChild(head);
       box.appendChild(agentCard(state.docs.agent || ""));
+      box.appendChild(rulesCard());
       var profiles = state.docs.profiles || [];
       if (profiles.length) {
         box.appendChild(benchmarkCard(profiles));
@@ -1443,8 +1503,15 @@
 
   function loadAnalysis() {
     if (!state.project) return Promise.resolve();
-    return api("projects/" + encodeURIComponent(state.project) + "/analysis").then(function (data) {
-      state.analysis.data = data.analysis || null;
+    var base = "projects/" + encodeURIComponent(state.project);
+    return Promise.all([
+      api(base + "/analysis"),
+      api(base + "/reports").catch(function () { return { reports: { templates: [], reports: [] } }; }),
+      api(base + "/decision").catch(function () { return { decision: { runs: [], latest: null } }; })
+    ]).then(function (res) {
+      state.analysis.data = (res[0] && res[0].analysis) || null;
+      state.analysis.reports = (res[1] && res[1].reports) || null;
+      state.analysis.decision = (res[2] && res[2].decision) || null;
       renderAnalysisKpis();
       paintAnalysisMeta();
       var runs = (state.analysis.data && state.analysis.data.runs) || [];
@@ -1460,10 +1527,26 @@
           loadAnalysis();
         }, 2500);
       }
+      var rpRunning = ((state.analysis.reports || {}).reports || []).filter(function (r) {
+        return r.status === "running";
+      })[0];
+      if (rpRunning && !state.analysis.rpTimer) {
+        state.analysis.rpTimer = setTimeout(function () {
+          state.analysis.rpTimer = 0;
+          loadAnalysis();
+        }, 4000);
+      }
+      var dcLatest = (state.analysis.decision || {}).latest;
+      if (dcLatest && dcLatest.status === "running" && !state.analysis.rpTimer) {
+        state.analysis.rpTimer = setTimeout(function () {
+          state.analysis.rpTimer = 0;
+          loadAnalysis();
+        }, 4000);
+      }
       if (!target) {
         state.analysis.run = null;
         renderAnalysisV2();
-        return data;
+        return res[0];
       }
       state.analysis.openId = target.id;
       return loadAnalysisRun(target.id);
@@ -1578,7 +1661,143 @@
       }).join("") + "</div>";
     }
     html += renderAnalysisRun(state.analysis.run);
+    html += renderReportBlock();
+    html += renderDecisionBlock();
     box.innerHTML = html;
+  }
+
+  function renderDecisionBlock() {
+    var data = state.analysis.decision;
+    if (!data) return "";
+    var latest = data.latest;
+    var running = latest && latest.status === "running";
+    var html = '<section class="an-reports"><h3>立项与投放结论</h3>' +
+      '<p class="hint">由三个分析方案的指标推导：先回答做不做，再排平台优先级与预算口径。平台只从指标里出现过的那几个里选。</p>' +
+      '<div class="an-actions"><button type="button" data-dc-run="1"' + (running ? " disabled" : "") + ">" +
+      (running ? "生成中…" : "生成结论") + "</button></div>";
+    if (latest && latest.status === "done") {
+      html += '<p class="an-summary"><b>' + esc(latest.verdict) + "</b> · " + esc(latest.reason) + "</p>";
+      if ((latest.focus || []).length) {
+        html += '<div class="an-facts"><h4>先补什么</h4><ul>' + latest.focus.map(function (item, i) {
+          return "<li><b>" + esc(item.area) + "</b> —— " + esc(item.why) + "</li>";
+        }).join("") + "</ul></div>";
+      }
+      if ((latest.platforms || []).length) {
+        html += '<table class="an-rp-table"><thead><tr><th>平台</th><th>做什么</th><th>依据</th></tr></thead><tbody>' +
+          latest.platforms.map(function (item) {
+            return "<tr><td>" + esc(item.platform) + "</td><td>" + esc(item.action) + "</td>" +
+              '<td class="dim">' + esc(item.why) + "</td></tr>";
+          }).join("") + "</tbody></table>";
+      }
+      if (latest.budget) html += '<p class="an-notes">预算口径：' + esc(latest.budget) + "</p>";
+      if ((latest.risks || []).length) {
+        html += '<div class="an-facts"><h4>风险与前提</h4><ul>' +
+          latest.risks.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>";
+      }
+    } else if (latest && latest.status === "failed") {
+      html += '<p class="an-error">' + esc(latest.error || "生成失败") + "</p>";
+    } else if (!latest) {
+      html += '<p class="hint">还没有结论。</p>';
+    }
+    return html + "</section>";
+  }
+
+  function runDecision() {
+    api("projects/" + encodeURIComponent(state.project) + "/decision/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    }).then(function () {
+      toast("生成结论中，约 30 秒");
+      if (state.analysis.rpTimer) {
+        clearTimeout(state.analysis.rpTimer);
+        state.analysis.rpTimer = 0;
+      }
+      loadAnalysis();
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  function renderReportBlock() {
+    var data = state.analysis.reports;
+    if (!data) return "";
+    var html = '<section class="an-reports"><h3>研究报告</h3>' +
+      '<p class="hint">模板决定章节，指标来自分析结果，正文由模型写；生成后在新窗口打开可直接打印成 PDF。</p>' +
+      '<div class="an-recipes">';
+    (data.templates || []).forEach(function (t) {
+      html += '<section class="an-card"><h3>' + esc(t.title) + "</h3>" +
+        '<p class="hint">' + esc(t.subtitle) + " · " + t.chapters + " 章</p>" +
+        '<p class="an-needs">数据：' + esc((t.recipes || []).join(" / ")) + "</p>" +
+        '<div class="an-actions"><button type="button" data-rp-run="' + esc(t.id) + '">生成报告</button></div></section>';
+    });
+    html += "</div>";
+    var list = data.reports || [];
+    if (list.length) {
+      html += '<table class="an-rp-table"><thead><tr><th>报告</th><th>时间</th><th>状态</th><th>章 / 表</th><th></th></tr></thead><tbody>';
+      list.forEach(function (row) {
+        var label = { done: "完成", running: "生成中", failed: "失败" }[row.status] || row.status;
+        html += "<tr><td>" + esc(row.title) + "</td>" +
+          '<td class="dim">' + esc(shortStamp(row.at) || "") + "</td>" +
+          '<td class="dim">' + esc(label) + "</td>" +
+          '<td class="dim">' + (row.chapters || 0) + " / " + (row.tables || 0) + "</td>" +
+          "<td>" + (row.status === "done"
+            ? '<button type="button" class="mini" data-rp-open="' + esc(row.id) + '">打开</button> ' +
+              '<button type="button" class="mini" data-rp-review="' + esc(row.id) + '">审读</button>'
+            : "") + "</td></tr>";
+      });
+      html += "</tbody></table>";
+    } else {
+      html += '<p class="hint">还没有报告。</p>';
+    }
+    html += '<div id="rp-review" class="rp-review" hidden></div></section>';
+    return html;
+  }
+
+  function runReport(template) {
+    api("projects/" + encodeURIComponent(state.project) + "/reports/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ template: template })
+    }).then(function () {
+      toast("报告生成中，约 1 分钟");
+      if (state.analysis.rpTimer) {
+        clearTimeout(state.analysis.rpTimer);
+        state.analysis.rpTimer = 0;
+      }
+      loadAnalysis();
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  function openReportHtml(id) {
+    window.open("/geo/api/projects/" + encodeURIComponent(state.project) +
+      "/reports/" + encodeURIComponent(id) + "/html", "_blank");
+  }
+
+  function reviewReport(id) {
+    var box = $("rp-review");
+    if (!box) return;
+    box.hidden = false;
+    box.innerHTML = '<p class="hint">审读中…</p>';
+    api("projects/" + encodeURIComponent(state.project) + "/reports/" + encodeURIComponent(id) + "/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    }).then(function (data) {
+      var rv = data.review || {};
+      var html = "<h4>审读这份报告</h4>";
+      (rv.facts || []).forEach(function (line) { html += "<p>" + esc(line) + "</p>"; });
+      (rv.tables || []).forEach(function (table) {
+        html += '<section class="an-table"><h4>' + esc(table.title) + "</h4><table><thead><tr>" +
+          (table.columns || []).map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") +
+          "</tr></thead><tbody>" +
+          (table.rows || []).map(function (row) {
+            return "<tr>" + row.map(function (cell) { return "<td>" + esc(cell) + "</td>"; }).join("") + "</tr>";
+          }).join("") + "</tbody></table></section>";
+      });
+      if ((rv.notes || []).length) html += '<p class="an-notes">' + rv.notes.map(esc).join("；") + "</p>";
+      box.innerHTML = html;
+    }).catch(function (err) {
+      box.innerHTML = '<p class="an-error">' + esc(err.message) + "</p>";
+    });
   }
 
   function runAnalysis(recipe, interpret) {
@@ -1603,6 +1822,25 @@
   function onAnalysisClick(ev) {
     var target = ev.target;
     if (!target || !target.closest) return;
+    var rpRun = target.closest("[data-rp-run]");
+    if (rpRun) {
+      runReport(rpRun.getAttribute("data-rp-run"));
+      return;
+    }
+    var rpOpen = target.closest("[data-rp-open]");
+    if (rpOpen) {
+      openReportHtml(rpOpen.getAttribute("data-rp-open"));
+      return;
+    }
+    var rpReview = target.closest("[data-rp-review]");
+    if (rpReview) {
+      reviewReport(rpReview.getAttribute("data-rp-review"));
+      return;
+    }
+    if (target.closest("[data-dc-run]")) {
+      runDecision();
+      return;
+    }
     var run = target.closest("[data-an-run]");
     if (run) {
       runAnalysis(run.getAttribute("data-an-run"), run.getAttribute("data-interpret") === "1");
