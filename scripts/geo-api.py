@@ -30,9 +30,7 @@ MIN_COMMIT_CHARS = 120
 AGENT_FILE = "AGENT.md"
 SOURCE_DIR = "资料"
 SKILLS = {
-    "sources": "信源 / 证据收集",
     "brief": "立项",
-    "insight": "洞察 / 汇总",
     "media": "媒体提示词",
     "score": "GEO 评分",
     "plan": "投放排期",
@@ -177,7 +175,7 @@ SKILL_TEXT = {
     "sources": """【技能·信源 / 证据收集】补全用户没写明的收集要求，不代表必须先做这一步。
 一条信源要有：URL 或出处、标题、日期或「日期不明」、和品牌/关键词的关系、你为什么留它。
 「资料」夹里的文件是用户提供的，引用时写「用户提供：文件名」，不要写成自己检索到的网页。
-时效写明。豆包偏 .gov.cn / .edu.cn / 36氪，半衰期短；DeepSeek 偏行业垂直；元宝偏 .gov.cn、qq.com、公众号，半衰期长。
+时效写明。**来源偏好不预设**：哪个平台偏哪类源，由本项目的采集结果统计得出，不要先验断言，也不要在写稿时引用「某平台偏某类站」这类结论。
 如果快照里其他模型已经收过同一个 URL，标成「他人已收：模型名」，再补充它没写到的点，不要假装是自己第一次发现。
 检索要覆盖到：品牌词、品类词、竞品词，以及一个真实的用户长尾提问。需要限定站点写 site:域名，需要时效写 after:2026。
 检索结果里的 S 编号属于本项目的信源库，引用写 [S12]；编号对不上会被删掉，所以别自己编号。
@@ -4909,6 +4907,10 @@ def research_run_job(project: Path, batch_id: str, queries: list[dict], models: 
         batch["error"] = str(err)[:300]
     finally:
         batch_write(project, batch)
+        try:
+            materialize_sources(project)  # 信息收集是 dump 的视图，采完就刷新
+        except Exception:
+            pass
 
 
 def research_start(project: Path, query_ids: list[str], models: list[str], mode: str = "cite") -> dict:
@@ -5000,6 +5002,7 @@ def research_state(project: Path) -> dict:
         "batches": batches,
         "sourcesTop": sorted(dom_count.values(), key=lambda row: row["n"], reverse=True)[:15],
         "recsTop": sorted(rec_count.values(), key=lambda row: row["n"], reverse=True)[:15],
+        "probes": query_probe_list(project),
         "models": model_ids(),
     }
 
@@ -5301,10 +5304,16 @@ ANALYSIS_RECIPES = {
         "desc": "提及率与首位率、实体排行、提问 × 平台推荐矩阵",
         "fn": metrics_rec_landscape,
     },
+    "matrix": {
+        "title": "三维矩阵", "needs": "提问 + 采集 + 引用 + 推荐",
+        "desc": "一次观测同时看问法、来源与推荐：观测矩阵 + 意图×提及 + 来源×提及",
+        # metrics_matrix 定义在下面，用 lambda 延迟解析，避免导入期 NameError
+        "fn": lambda *args, **kwargs: metrics_matrix(*args, **kwargs),
+    },
 }
 
 
-def analysis_insight(model: str, recipe: str, result: dict, effort: str) -> dict:
+def analysis_insight(project: Path, model: str, recipe: str, result: dict, effort: str) -> dict:
     lines = ["【方案】%s（%s）" % (ANALYSIS_RECIPES[recipe]["title"], recipe), "", "【事实清单】"]
     lines += ["- " + str(item) for item in result.get("facts") or []]
     lines += ["", "【口径】"] + ["- " + str(item) for item in result.get("notes") or []]
@@ -5368,6 +5377,10 @@ def analysis_job(project: Path, run_id: str, recipe: str, interpret: bool, effor
             result = metrics_query_map(project, queries, runs)
         elif recipe == "source-ecology":
             result = metrics_source_ecology(project, jsonl_rows(root / RESEARCH_SOURCES), runs)
+        elif recipe == "matrix":
+            result = metrics_matrix(project, queries, runs,
+                                    jsonl_rows(root / RESEARCH_SOURCES),
+                                    jsonl_rows(root / RESEARCH_RECS))
         else:
             result = metrics_rec_landscape(project, jsonl_rows(root / RESEARCH_RECS), runs)
         run["result"] = result
@@ -5375,11 +5388,15 @@ def analysis_job(project: Path, run_id: str, recipe: str, interpret: bool, effor
         if interpret and llm_available():
             model = model_ids()[0] if model_ids() else ""
             try:
-                run["insights"] = analysis_insight(model, recipe, result, effort)
+                run["insights"] = analysis_insight(project, model, recipe, result, effort)
             except Exception as err:  # 解读失败不影响指标结果
                 run["error"] = "解读没跑成：" + str(err)[:200]
         run["status"] = "done"
         analysis_write(project, run)
+        try:
+            materialize_insights(project)  # 洞察汇总是分析的视图
+        except Exception:
+            pass
     except Exception as err:
         run["status"] = "failed"
         run["error"] = str(err)[:300]
@@ -5547,6 +5564,44 @@ def report_root(project: Path) -> Path:
     return root
 
 
+def report_templates(project: Path) -> dict:
+    """内置模板 + 项目里的 报告模板/*.json；后者可新增任意题目、任意章节。"""
+    out = dict(REPORT_TEMPLATES)
+    folder = project / "报告模板"
+    if not folder.is_dir():
+        return out
+    for file in sorted(folder.glob("*.json")):
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        tid = str(data.get("id") or file.stem).strip()[:40]
+        chapters = []
+        for chapter in data.get("chapters") or []:
+            if not isinstance(chapter, dict):
+                continue
+            cid = str(chapter.get("id") or "").strip()[:20]
+            title = str(chapter.get("title") or "").strip()[:60]
+            if not cid or not title:
+                continue
+            chapters.append({
+                "id": cid, "title": title,
+                "ask": str(chapter.get("ask") or "")[:240],
+                "tables": [str(t) for t in (chapter.get("tables") or [])][:6],
+            })
+        if not tid or not chapters:
+            continue
+        out[tid] = {
+            "title": str(data.get("title") or tid)[:60],
+            "subtitle": str(data.get("subtitle") or "")[:60],
+            "recipes": [str(r) for r in (data.get("recipes") or [])][:4] or ["query-map"],
+            "chapters": chapters[:12],
+        }
+    return out
+
+
 def report_list(project: Path) -> list[dict]:
     rows: list[dict] = []
     for file in report_root(project).glob("rp-*.json"):
@@ -5649,7 +5704,7 @@ def report_narrative(project: Path, model: str, template: dict, facts: list[str]
 
 
 def report_start(project: Path, template_id: str, effort: str = "high") -> dict:
-    if template_id not in REPORT_TEMPLATES:
+    if template_id not in report_templates(project):
         raise ValueError("没有这个报告模板")
     if not research_queries(project):
         raise ValueError("提问单还是空的，先加提问")
@@ -5657,7 +5712,7 @@ def report_start(project: Path, template_id: str, effort: str = "high") -> dict:
         raise ValueError("还没有配置大模型接口")
     rid = "rp-%d" % int(time.time() * 1000)
     rep = {"id": rid, "template": template_id, "at": research_now(),
-           "status": "running", "error": "", "title": REPORT_TEMPLATES[template_id]["title"],
+           "status": "running", "error": "", "title": report_templates(project)[template_id]["title"],
            "tables": 0, "chapters": 0}
     report_write(project, rep)
     threading.Thread(target=report_job, args=(project, rid, template_id, effort), daemon=True).start()
@@ -5669,7 +5724,7 @@ def report_job(project: Path, rid: str, template_id: str, effort: str) -> None:
     if not rep:
         return
     try:
-        template = REPORT_TEMPLATES[template_id]
+        template = report_templates(project)[template_id]
         pack = report_pack(project)
         facts = report_facts(pack, template["recipes"])
         tables: list[dict] = []
@@ -5701,7 +5756,7 @@ def report_job(project: Path, rid: str, template_id: str, effort: str) -> None:
 
 
 def report_html(project: Path, rep: dict) -> str:
-    template = REPORT_TEMPLATES.get(str(rep.get("template") or "")) or {"chapters": []}
+    template = report_templates(project).get(str(rep.get("template") or "")) or {"chapters": []}
     data = rep.get("data") or {}
     tables = {table["id"]: table for table in data.get("tables") or []}
     bodies = rep.get("bodies") or {}
@@ -5803,7 +5858,7 @@ def report_review(project: Path, rid: str) -> dict:
         pool += " " + " ".join(" ".join(str(cell) for cell in row) for row in (table.get("rows") or []))
     numbers = re.findall(r"\d+(?:\.\d+)?%?", text)
     checked = [num for num in numbers if num.rstrip("%") in pool]
-    template = REPORT_TEMPLATES.get(str(rep.get("template") or "")) or {"chapters": []}
+    template = report_templates(project).get(str(rep.get("template") or "")) or {"chapters": []}
     missing = [ch["id"] for ch in template["chapters"] if not str(bodies.get(ch["id"]) or "").strip()]
     lengths = [len(str(bodies.get(ch["id"]) or "")) for ch in template["chapters"]]
     return {
@@ -5844,7 +5899,7 @@ def report_state(project: Path) -> dict:
     return {
         "templates": [{"id": key, "title": value["title"], "subtitle": value["subtitle"],
                        "chapters": len(value["chapters"]), "recipes": value["recipes"]}
-                      for key, value in REPORT_TEMPLATES.items()],
+                      for key, value in report_templates(project).items()],
         "reports": slim,
         "dump": {
             "queries": len(research_queries(project)),
@@ -6008,6 +6063,10 @@ def decision_job(project: Path, rid: str, effort: str, model: str) -> None:
         rec["status"] = "done"
         decision_write(project, rec)
         (decision_root(project) / (rid + ".md")).write_text(decision_markdown(rec), encoding="utf-8")
+        try:
+            materialize_decision(project)  # 立项方案是决策的视图
+        except Exception:
+            pass
     except Exception as err:
         rec["status"] = "failed"
         rec["error"] = str(err)[:300]
@@ -6087,6 +6146,438 @@ def rules_for(project: Path, model: str) -> str:
     return rules_read(project, platform_slug(model))
 
 
+# ---------- 提问调研 / 素材化 / 三维矩阵（V2.5） ----------
+# 把旧流程的三份稿换成「dump 生成的视图」：信息收集来自采集，洞察汇总来自分析，
+# 立项方案来自决策。模型不再写这三类文件，写稿技能只保留立项的补充编辑。
+def _md_table(columns: list[str], rows: list[list]) -> str:
+    head = "| " + " | ".join(columns) + " |"
+    sep = "| " + " | ".join("---" for _ in columns) + " |"
+    body = ["| " + " | ".join(str(cell) for cell in row) + " |" for row in rows]
+    return "\n".join([head, sep] + body)
+
+
+def platform_stats(project: Path) -> list[dict]:
+    root = research_root(project)
+    runs = jsonl_rows(root / RESEARCH_RUNS)
+    sources = jsonl_rows(root / RESEARCH_SOURCES)
+    out: dict[str, dict] = {}
+    for run in runs:
+        slug = str(run.get("platform") or "")
+        if not slug:
+            continue
+        slot = out.setdefault(slug, {"platform": slug, "runs": 0, "ok": 0, "cites": 0, "with": 0,
+                                     "types": {}, "domains": {}})
+        slot["runs"] += 1
+        if run.get("ok"):
+            slot["ok"] += 1
+            slot["cites"] += int(run.get("citations") or 0)
+            slot["with"] += 1 if int(run.get("citations") or 0) else 0
+    for src in sources:
+        slug = str(src.get("platform") or "")
+        slot = out.get(slug)
+        if not slot:
+            continue
+        label = str(src.get("type") or "未分类")
+        domain = str(src.get("domain") or "")
+        slot["types"][label] = slot["types"].get(label, 0) + 1
+        if domain:
+            slot["domains"][domain] = slot["domains"].get(domain, 0) + 1
+    return sorted(out.values(), key=lambda row: -row["cites"])
+
+
+def materialize_sources(project: Path) -> dict:
+    """信息收集不再是模型写稿：每个平台一份信源偏好，服务端从 dump 生成。"""
+    folder = project / "信息收集"
+    folder.mkdir(parents=True, exist_ok=True)
+    stats = platform_stats(project)
+    written: list[str] = []
+    for slot in stats:
+        lines = [
+            "# 信源偏好｜%s" % slot["platform"],
+            "",
+            "> 本文件由调研 dump 生成（不是模型写稿）。口径：采集 %d 次、成功 %d 次、引用 %d 条、带引用 %d 次。" % (
+                slot["runs"], slot["ok"], slot["cites"], slot["with"]),
+            "",
+            "## 来源类型分布",
+            "",
+            _md_table(["类型", "引用数", "占比%"],
+                      [[t, n, pct(n, slot["cites"])] for t, n in
+                       sorted(slot["types"].items(), key=lambda kv: -kv[1])]),
+            "",
+            "## 域名 Top10",
+            "",
+            _md_table(["域名", "引用数"],
+                      [[d, n] for d, n in sorted(slot["domains"].items(), key=lambda kv: -kv[1])[:10]]),
+            "",
+            "## 口径",
+            "",
+            "- 来源类型是域名规则的确定性映射，不是模型判断。",
+            "- 引用是模型在答案里自述的来源，可达性与正文一致性未校验。",
+            "- 平台指调用接口的模型，不等于网页版。",
+            "",
+        ]
+        name = "信源偏好-%s.md" % platform_slug(slot["platform"])
+        (folder / name).write_text("\n".join(lines), encoding="utf-8")
+        written.append(name)
+    if len(stats) > 1:
+        rows = [[s["platform"], s["runs"], s["cites"], pct(s["with"], s["ok"] or 1),
+                 (sorted(s["types"].items(), key=lambda kv: -kv[1])[0][0] if s["types"] else "—")]
+                for s in stats]
+        head = ["# 信源偏好｜平台对照", "",
+                "> 由调研 dump 生成，数字可回到 调研/sources.jsonl。", "",
+                _md_table(["平台", "采集", "引用", "带引用率%", "最主要类型"], rows), ""]
+        (folder / "信源偏好-总表.md").write_text("\n".join(head), encoding="utf-8")
+        written.append("信源偏好-总表.md")
+    return {"files": written, "platforms": len(stats)}
+
+
+def materialize_insights(project: Path) -> dict:
+    """洞察汇总不再是模型写稿：汇最新一份分析结果（含解读）。"""
+    latest: dict[str, dict] = {}
+    for run in analysis_runs(project):
+        if run.get("status") != "done":
+            continue
+        key = str(run.get("recipe") or "")
+        if key and key not in latest:
+            latest[key] = run
+    if not latest:
+        return {"files": [], "recipes": 0}
+    lines = ["# 洞察汇总", "",
+             "> 由分析运行时生成（不是模型写稿）。每段都能回到 分析/an-*.json 的 facts 与表格。", ""]
+    for recipe, run in latest.items():
+        title = ANALYSIS_RECIPES.get(recipe, {}).get("title", recipe)
+        result = run.get("result") or {}
+        ins = run.get("insights") or {}
+        lines += ["## %s" % title, ""]
+        if ins.get("summary"):
+            lines += [ins["summary"], ""]
+        for item in ins.get("findings") or []:
+            lines += ["- **%s** %s" % (item.get("title"), item.get("body")), ""]
+        if ins.get("gaps"):
+            lines += ["### 还答不了", ""] + ["- " + str(x) for x in ins["gaps"]] + [""]
+        if ins.get("actions"):
+            lines += ["### 下一步", ""] + ["- " + str(x) for x in ins["actions"]] + [""]
+        facts = result.get("facts") or []
+        if facts:
+            lines += ["### 事实清单", ""] + ["- " + str(x) for x in facts] + [""]
+        lines += ["<sub>%s · %s</sub>" % (run.get("id"), run.get("at")), ""]
+    folder = project / "洞察汇总"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "分析洞察.md").write_text("\n".join(lines), encoding="utf-8")
+    return {"files": ["分析洞察.md"], "recipes": len(latest)}
+
+
+def materialize_decision(project: Path) -> dict:
+    """立项方案改成决策的产物：由指标推导，不靠写稿。"""
+    rows = decision_list(project)
+    rec = rows[0] if rows else None
+    if not rec or rec.get("status") != "done":
+        return {"files": [], "verdict": ""}
+    folder = project / "立项方案"
+    folder.mkdir(parents=True, exist_ok=True)
+    body = decision_markdown(rec) + "\n> 由决策运行时生成；平台优先级只取自指标里出现过的平台。\n"
+    (folder / "立项结论.md").write_text(body, encoding="utf-8")
+    return {"files": ["立项结论.md"], "verdict": rec.get("verdict")}
+
+
+QUERY_PROBE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "geo_query_set",
+        "description": "给出用户可能真实搜索的问句清单。只出问句，不评价、不排名。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "queries": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "text": {"type": "string", "description": "用户会输入的问句，18-40 字"},
+                            "intent": {"type": "string", "enum": list(QUERY_INTENTS)},
+                            "topic": {"type": "string", "description": "主题类目，如 品牌鉴别/价格咨询"},
+                            "funnel": {"type": "string", "enum": list(QUERY_FUNNELS)},
+                        },
+                        "required": ["text"],
+                        "additionalProperties": False,
+                    },
+                },
+                "note": {"type": "string", "description": "这批问句的假设来源，一句话"},
+            },
+            "required": ["queries"],
+            "additionalProperties": False,
+        },
+    },
+}
+QUERY_PROBE_SYSTEM = (
+    "你是搜索行为研究员。只凭给定的品牌与品类常识，推演真实用户会怎么搜，"
+    "不要预设任何平台的来源偏好，不要编造数据。"
+)
+
+
+def query_probe_prompt(project: Path, count: int) -> str:
+    brand, comps, _ = fact_terms(project)
+    agent = read_agent(project)[:1500]
+    return (
+        "项目信息：\n" + agent + "\n\n"
+        "品牌：%s\n竞品：%s\n\n" % (brand, "、".join(comps) or "未给")
+        + "请给出 %d 条中文用户会真实输入的问句，覆盖：品牌鉴别、产品评价、价格渠道、竞品对比、"
+          "功效/风险、科普。每条标注意图、主题类目、决策阶段（认知期/考虑期/决策期）。\n"
+          "要求：像真人输入（带品牌词或品类词），不要写成标题，不要重复。最后调用 geo_query_set。" % count
+    )
+
+
+def query_probe_job(project: Path, pid: str, models: list[str], per_model: int, effort: str) -> None:
+    root = research_root(project)
+    (root / "probes").mkdir(parents=True, exist_ok=True)
+    rec = {"id": pid, "at": research_now(), "status": "running", "error": "", "models": {},
+           "total": len(models), "done": 0, "added": 0}
+    (root / "probes" / (pid + ".json")).write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        for model in models:
+            try:
+                payload = {
+                    "model": model, "temperature": 0.6, "stream": False,
+                    "messages": [
+                        {"role": "system", "content": QUERY_PROBE_SYSTEM},
+                        {"role": "user", "content": query_probe_prompt(project, per_model)},
+                    ],
+                    "tools": [QUERY_PROBE_TOOL], "tool_choice": "required", "reasoning_effort": effort,
+                }
+                calls, err = tool_round(payload)
+                call = next((item for item in calls if item.get("name") == "geo_query_set"), None)
+                if not call:
+                    raise RuntimeError(err or "模型没有提交问句")
+                args = parse_args(call.get("arguments") or "")
+                rows = []
+                for item in (args.get("queries") or [])[:60]:
+                    if not isinstance(item, dict):
+                        continue
+                    text = " ".join(str(item.get("text") or "").split())[:200]
+                    if len(text) < 4:
+                        continue
+                    rows.append({
+                        "text": text, "origin": "assumed", "channel": platform_slug(model),
+                        "intent": item.get("intent") if item.get("intent") in QUERY_INTENTS else "",
+                        "topic": str(item.get("topic") or "")[:40],
+                        "funnel": item.get("funnel") if item.get("funnel") in QUERY_FUNNELS else "",
+                        "note": "模型推演：%s" % model,
+                    })
+                result = query_add(project, rows)
+                rec["models"][model] = {"added": len(result["added"]), "skipped": len(result["skipped"]),
+                                        "note": str(args.get("note") or "")[:200]}
+                rec["added"] += len(result["added"])
+            except Exception as err:
+                rec["models"][model] = {"added": 0, "skipped": 0, "error": str(err)[:200]}
+            rec["done"] += 1
+            (root / "probes" / (pid + ".json")).write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+        rec["status"] = "done"
+    except Exception as err:
+        rec["status"] = "failed"
+        rec["error"] = str(err)[:300]
+    (root / "probes" / (pid + ".json")).write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def query_probe_start(project: Path, models: list[str], per_model: int, effort: str = "high") -> dict:
+    if not llm_available():
+        raise ValueError("还没有配置大模型接口")
+    known = set(model_ids())
+    models = [m for m in dict.fromkeys(models) if m]
+    if not models:
+        raise ValueError("至少选一个平台")
+    for model in models:
+        if model not in known:
+            raise ValueError("未配置的模型: " + model)
+    per_model = max(5, min(int(per_model or 20), 40))
+    pid = "p-%d" % int(time.time() * 1000)
+    rec = {"id": pid, "at": research_now(), "status": "running", "models": {}, "total": len(models),
+           "done": 0, "added": 0, "perModel": per_model}
+    threading.Thread(target=query_probe_job, args=(project, pid, models, per_model, effort), daemon=True).start()
+    return rec
+
+
+def query_probe_list(project: Path) -> list[dict]:
+    root = research_root(project) / "probes"
+    rows = []
+    for file in sorted(root.glob("p-*.json"), reverse=True)[:5]:
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            rows.append(data)
+    return rows
+
+
+def metrics_matrix(project: Path, queries: list[dict], runs: list[dict],
+                   sources: list[dict], recs: list[dict]) -> dict:
+    """三维矩阵：一条观测（提问 × 平台）上，同时看它引了什么源、推了谁。"""
+    qmap = {str(q.get("id")): q for q in queries}
+    cite_by_run: dict[str, list[str]] = {}
+    for src in sources:
+        run_id = str(src.get("runId") or "")
+        cite_by_run.setdefault(run_id, []).append(str(src.get("type") or "未分类"))
+    brand_rank: dict[str, int] = {}
+    brand_bound: dict[str, bool] = {}
+    for rec in recs:
+        if rec.get("entityType") != "brand":
+            continue
+        run_id = str(rec.get("runId") or "")
+        brand_rank[run_id] = int(rec.get("rank") or 0)
+        brand_bound[run_id] = bool(rec.get("supportedBy"))
+    ok_runs = [r for r in runs if r.get("ok")]
+    tables = []
+    rows = []
+    for run in sorted(ok_runs, key=lambda r: (str(r.get("queryId") or ""), str(r.get("platform") or "")))[:60]:
+        run_id = str(run.get("id") or "")
+        types = cite_by_run.get(run_id) or []
+        top = sorted(set(types), key=lambda t: -types.count(t))[:2]
+        rows.append([
+            str(run.get("queryId") or ""), str(run.get("platform") or ""),
+            "#%d" % brand_rank[run_id] if run_id in brand_rank else "未提及",
+            int(run.get("citations") or 0), "、".join(top) or "—",
+            "有" if brand_bound.get(run_id) else "无",
+            (qmap.get(str(run.get("queryId") or "")) or {}).get("intent") or "未标",
+        ])
+    tables.append(_table("m-runs", "观测矩阵（提问 × 平台 × 来源 × 推荐）",
+                         ["提问", "平台", "品牌位次", "引用数", "主要来源类型", "品牌有据", "意图"], rows,
+                         "一行是一次观测；来源类型取该次采集引用里最多的两类"))
+    by_intent: dict[str, list[int]] = {}
+    for run in ok_runs:
+        q = qmap.get(str(run.get("queryId") or "")) or {}
+        key = str(q.get("intent") or "未标")
+        slot = by_intent.setdefault(key, [0, 0])
+        slot[0] += 1
+        slot[1] += 1 if run.get("brandMentioned") else 0
+    rows = [[k, n, m, pct(m, n)] for k, (n, m) in sorted(by_intent.items(), key=lambda kv: -kv[1][0])]
+    tables.append(_table("m-intent", "意图 × 品牌提及", ["意图", "采集", "提及品牌", "提及率%"], rows))
+    by_type: dict[str, list[int]] = {}
+    for run in ok_runs:
+        run_id = str(run.get("id") or "")
+        for t in set(cite_by_run.get(run_id) or []):
+            slot = by_type.setdefault(t, [0, 0])
+            slot[0] += 1
+            slot[1] += 1 if run.get("brandMentioned") else 0
+    rows = [[t, n, m, pct(m, n)] for t, (n, m) in sorted(by_type.items(), key=lambda kv: -kv[1][0])]
+    tables.append(_table("m-type", "来源类型 × 品牌提及", ["来源类型", "涉及采集", "提及品牌", "提及率%"], rows,
+                         "一次采集引用过该类型即计入；可重复计数"))
+    covered = sum(1 for run in ok_runs if cite_by_run.get(str(run.get("id") or "")))
+    facts = [
+        "观测 %d 次，其中有引用的 %d 次，占 %.1f%%。" % (len(ok_runs), covered, pct(covered, len(ok_runs))),
+        "品牌在 %d 次观测里被提及，占 %.1f%%。" % (
+            sum(1 for r in ok_runs if r.get("brandMentioned")),
+            pct(sum(1 for r in ok_runs if r.get("brandMentioned")), len(ok_runs))),
+        "品牌推荐带附近引用的观测 %d 次。" % sum(1 for v in brand_bound.values() if v),
+    ]
+    if by_type:
+        top = sorted(by_type.items(), key=lambda kv: -kv[1][0])[0]
+        facts.append("出现最多的来源类型是「%s」，涉及 %d 次采集。" % (top[0], top[1][0]))
+    return {
+        "recipe": "matrix", "tables": tables, "facts": facts,
+        "inputs": {"queries": len(queries), "runs": len(runs), "sources": len(sources), "recs": len(recs)},
+        "notes": ["矩阵按观测 join：提问来自提问单，来源与推荐来自同一次采集。",
+                  "「品牌有据」＝品牌推荐记录在提及 400 字内有引用，只是弱绑定。",
+                  "来源类型 × 提及是可重复计数，一次采集引用多类会各计一次。"],
+    }
+
+
+# ---------- 通用对象审读（V2.5）：报告 / 资料 / 媒体 走同一套确定性检查 ----------
+def _source_index(project: Path) -> dict:
+    file = project / SOURCE_DIR / ".index.json"
+    if not file.is_file():
+        return {}
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    items = data.get("items") if isinstance(data, dict) else {}
+    return items if isinstance(items, dict) else {}
+
+
+def source_object(project: Path, name: str) -> dict:
+    idx = _source_index(project)
+    item = idx.get(name) or {}
+    # 复用给模型看的同一条取文逻辑：文本读原件、Office 读解析、图片读识别结果
+    text = source_text(project, name, item or None) or ""
+    return {"name": name, "text": text, "meta": item}
+
+
+def object_review(project: Path, kind: str, target: str) -> dict:
+    """确定性审读：只数得出来的东西，不做质量评价。"""
+    if kind == "report":
+        return report_review(project, target)
+    if kind == "source":
+        obj = source_object(project, target)
+        text = obj["text"]
+        if not text.strip():
+            raise FileNotFoundError
+        urls = urls_of(text)
+        numbers = re.findall(r"\d+(?:\.\d+)?%?", text)
+        sourced = len(re.findall(r"来源|出处|据", text))
+        brand, comps, _ = fact_terms(project)
+        brands = text.count(brand) if brand else 0
+        absolutes = sum(claimed_hits(text, word) for word in ABS_PATTERNS)
+        meta = obj["meta"]
+        tables = [
+            _table("ob-1", "这份资料有什么", ["项", "值"], [
+                ["类型", meta.get("kind") or "text"],
+                ["字数", len(text)],
+                ["链接", len(urls)],
+                ["数字", len(numbers)],
+                ["出处词", sourced],
+                ["品牌提及", brands],
+                ["绝对化词", absolutes],
+            ], "只数不改；是否可信要人看内容"),
+            _table("ob-2", "能不能当证据用", ["检查", "结果"], [
+                ["有链接或出处的判断", "有" if urls or sourced else "无"],
+                ["有可核验数字", "有" if numbers else "无"],
+                ["出现广告法绝对化词", "是（%d 处）" % absolutes if absolutes else "否"],
+                ["和本项目品牌相关", "是（%d 次）" % brands if brands else "否"],
+            ], "四项都「有」才适合直接当证据；否则当背景资料"),
+        ]
+        facts = [
+            "资料「%s」共 %d 字，链接 %d 条、数字 %d 处、出处词 %d 处。" % (
+                target, len(text), len(urls), len(numbers), sourced),
+            "品牌「%s」出现 %d 次；绝对化词 %d 处。" % (brand, brands, absolutes),
+        ]
+        return {"object": {"kind": "source", "name": target, "chars": len(text)},
+                "tables": tables, "facts": facts,
+                "notes": ["资料审读只看可核验性，不判断内容对不对。",
+                          "扫描版 PDF 没有文字层时读不到正文，只能看手填说明。"]}
+    if kind == "media":
+        data = media_load(project)
+        item = next((row for row in data.get("items") or [] if str(row.get("id")) == target), None)
+        if not item:
+            raise FileNotFoundError
+        prompt = str(item.get("prompt") or "")
+        negative = str(item.get("negative") or "")
+        elements = [key for key in ("主体", "场景", "光线", "构图", "镜头", "风格", "颜色", "受众") if key in prompt]
+        absolutes = sum(claimed_hits(prompt + negative, word) for word in ABS_PATTERNS)
+        tables = [
+            _table("ob-1", "提示词体检", ["项", "值"], [
+                ["类型", item.get("kind") or ""],
+                ["模型", item.get("model") or ""],
+                ["提示词字数", len(prompt)],
+                ["命中的要素", "、".join(elements) or "无"],
+                ["反向词字数", len(negative)],
+                ["绝对化词", absolutes],
+                ["参考图", item.get("ref_title") or ("有" if item.get("ref") else "无")],
+                ["尺寸/时长", item.get("size") or item.get("duration") or ""],
+            ], "要素是关键词命中，不是质量评分"),
+        ]
+        facts = [
+            "这条%s提示词 %d 字，命中 %d 个要素（%s）。" % (
+                "图片" if item.get("kind") == "image" else "视频", len(prompt), len(elements),
+                "、".join(elements) or "无"),
+            "绝对化词 %d 处；%s。" % (absolutes, "有参考图" if item.get("ref") else "没有参考图"),
+        ]
+        return {"object": {"kind": "media", "name": item.get("title") or target, "chars": len(prompt)},
+                "tables": tables, "facts": facts,
+                "notes": ["提示词体检只看要素是否齐全，不预测生成效果。",
+                          "成品质量要看画廊里的实际结果。"]}
+    raise ValueError("kind 只能是 report / source / media")
+
+
 def build_board(project: Path, kind: str) -> dict:
     ensure_layout(project)
     meta = read_meta(project)
@@ -6104,6 +6595,8 @@ def build_board(project: Path, kind: str) -> dict:
                 "model": model,
                 "slot": slot,
                 "chars": len(text.strip()),
+                "generated": (file.name.startswith("信源偏好-")
+                              or file.name in ("分析洞察.md", "立项结论.md")),
                 "headings": headings(text),
                 "urls": urls_of(text),
                 "excerpt": text.strip()[:700],
@@ -7718,6 +8211,44 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "batch": batch})
             return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "probe":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                models = payload.get("models") if isinstance(payload.get("models"), list) else []
+                rec = query_probe_start(
+                    path,
+                    [str(item) for item in models],
+                    int(payload.get("perModel") or 20),
+                    str(payload.get("effort") or "high"),
+                )
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "probe": rec})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "materialize":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                out = {
+                    "sources": materialize_sources(path),
+                    "insights": materialize_insights(path),
+                    "decision": materialize_decision(path),
+                }
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "materialized": out})
+            return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "analysis" and parts[3] == "run":
             try:
                 path = project_dir(parts[1])
@@ -7793,6 +8324,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True, "decision": rec})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "review-object":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                data = object_review(
+                    path,
+                    str(payload.get("kind") or ""),
+                    str(payload.get("target") or ""),
+                )
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个对象"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "review": data})
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "rules":
             try:

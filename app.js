@@ -16,7 +16,7 @@
     docs: { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false },
     docTab: "slots",
     research: { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "", detail: {}, mode: "cite" },
-    analysis: { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0, reports: null, decision: null, rpTimer: 0 },
+    analysis: { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null },
     media: { items: [], models: [], ready: true, loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 },
     sources: []
   };
@@ -597,6 +597,7 @@
     ]).then(function (res) {
       var board = (res[0] && res[0].board) || {};
       state.docs.files = board.files || [];
+      state.docs.sources = board.sources || [];
       state.docs.scores = board.scores || [];
       state.docs.agent = board.agent || "";
       state.docs.dims = board.dim_meta || [];
@@ -662,8 +663,10 @@
       if (rows.length) {
         var chars = rows.reduce(function (acc, r) { return acc + (r.chars || 0); }, 0);
         var models = {};
-        rows.forEach(function (r) { models[r.model] = 1; });
-        meta.textContent = Object.keys(models).length + " 个模型 · " + chars + " 字";
+        var gens = 0;
+        rows.forEach(function (r) { models[r.model] = 1; if (r.generated) gens += 1; });
+        meta.textContent = (gens ? "dump/分析生成 · " : "") +
+          Object.keys(models).length + " 个模型 · " + chars + " 字";
       } else {
         meta.textContent = "还没有内容";
       }
@@ -748,6 +751,13 @@
     }
 
     var rec = docScoreOf(slotNow, current.model);
+    if (current.generated) {
+      var gpill = document.createElement("span");
+      gpill.className = "doc-reader-score";
+      gpill.textContent = "由 dump / 分析生成";
+      gpill.title = "不是模型写稿，内容来自调研 dump 或分析/决策结果";
+      head.appendChild(gpill);
+    }
     if (rec) {
       var pill = document.createElement("span");
       pill.className = "doc-reader-score";
@@ -891,6 +901,19 @@
       (batch ? "进度 " + (batch.done || 0) + "/" + (batch.total || 0) : "一次最多 " + 40 + " 次调用") +
       "</span></div></section>";
 
+    var probe = (data.probes || [])[0];
+    var perModel = state.research.perModel || 20;
+    html += '<section class="dump-card"><header><h3>先问模型：用户会怎么搜</h3>' +
+      '<p class="hint">用上面选中的平台，各自推演用户会输入的问句；生成结果标为「模型推演」，' +
+      "和真实采集的占比分开算，报告里不混。</p></header>" +
+      '<div class="dump-row"><label>每个模型 <input id="dump-per" type="number" min="5" max="40" value="' +
+      perModel + '"></label>' +
+      '<button type="button" data-probe-run="1"' + (probe && probe.status === "running" ? " disabled" : "") + ">" +
+      (probe && probe.status === "running" ? "生成中…" : "生成问句") + "</button>" +
+      '<span class="hint">' + (probe
+        ? "上次：" + (probe.done || 0) + "/" + (probe.total || 0) + " 个模型，新增 " + (probe.added || 0) + " 条"
+        : "还没有跑过；建议先跑一次，再补真实搜索词") + "</span></div></section>";
+
     html += '<section class="dump-card"><header><h3>提问单（' + queries.length + '）</h3></header>';
     if (!queries.length) {
       html += '<p class="proj-empty">还没有提问。</p>';
@@ -1018,6 +1041,42 @@
     });
   }
 
+  function runQueryProbe() {
+    var picked = Object.keys(researchPicked()).filter(function (name) { return researchPicked()[name]; });
+    if (!picked.length) {
+      toast("先选一个平台", true);
+      return;
+    }
+    var per = parseInt(($("dump-per") && $("dump-per").value) || "20", 10);
+    if (!per || per < 5) per = 20;
+    state.research.perModel = per;
+    api("projects/" + encodeURIComponent(state.project) + "/research/probe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ models: picked, perModel: per })
+    }).then(function () {
+      toast("正在让 " + picked.length + " 个模型推演问句，约 30 秒");
+      pollProbe(0);
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  function pollProbe(n) {
+    if (n > 40) return;
+    setTimeout(function () {
+      loadResearch(true).then(function () {
+        var probe = (((state.research.data || {}).probes) || [])[0];
+        if (probe && probe.status === "running") {
+          pollProbe(n + 1);
+          return;
+        }
+        if (state.docTab === "dump") {
+          toast(probe ? ("问句生成完成 · 新增 " + (probe.added || 0) + " 条") : "问句生成结束");
+          renderDump();
+        }
+      });
+    }, 3000);
+  }
+
   function toggleRun(id, tr) {
     var next = tr.nextElementSibling;
     if (!next || next.getAttribute("data-detail") !== id) return;
@@ -1076,6 +1135,10 @@
     }
     if (target.closest("#btn-dump-run")) {
       dumpRun();
+      return;
+    }
+    if (target.closest("[data-probe-run]")) {
+      runQueryProbe();
       return;
     }
     var run = target.closest("[data-run]");
@@ -1451,6 +1514,7 @@
       if (empty) empty.hidden = true;
       if (v2) v2.hidden = false;
       loadAnalysis();
+      loadMedia(true);
       renderAnalysisKpis();
       paintAnalysisMeta();
       return;
@@ -1663,6 +1727,7 @@
     html += renderAnalysisRun(state.analysis.run);
     html += renderReportBlock();
     html += renderDecisionBlock();
+    html += renderObjectReviewBlock();
     box.innerHTML = html;
   }
 
@@ -1714,6 +1779,79 @@
         state.analysis.rpTimer = 0;
       }
       loadAnalysis();
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+
+  function objectOptions(kind) {
+    if (kind === "report") {
+      var reps = ((state.analysis.reports || {}).reports || []).filter(function (r) {
+        return r.status === "done";
+      });
+      return reps.map(function (r) {
+        return { id: r.id, label: (r.title || r.id) + " · " + (shortStamp(r.at) || "") };
+      });
+    }
+    if (kind === "source") {
+      return (state.docs.sources || []).map(function (row) {
+        return { id: row.name, label: row.name };
+      });
+    }
+    if (kind === "media") {
+      return (state.media.items || []).filter(function (it) { return it.id; }).map(function (it) {
+        return {
+          id: it.id,
+          label: String(it.title || it.prompt || it.id).slice(0, 28) + (it.file ? "" : "（草稿）")
+        };
+      });
+    }
+    return [];
+  }
+
+  function renderObjectReviewBlock() {
+    var kind = state.analysis.objKind || "report";
+    var opts = objectOptions(kind);
+    var kinds = [["report", "报告"], ["source", "资料"], ["media", "媒体"]];
+    var html = '<section class="an-reports"><h3>对象审读</h3>' +
+      '<p class="hint">报告、上传资料、媒体走同一套确定性检查：有没有链接、数字、出处，有没有绝对化词。</p>' +
+      '<div class="dump-row"><label>对象 <select id="obj-kind">' +
+      kinds.map(function (pair) {
+        return '<option value="' + pair[0] + '"' + (pair[0] === kind ? " selected" : "") + ">" + pair[1] + "</option>";
+      }).join("") + "</select></label>" +
+      '<label>选 <select id="obj-target">' +
+      (opts.length ? opts.map(function (opt) {
+        return '<option value="' + esc(opt.id) + '">' + esc(opt.label) + "</option>";
+      }).join("") : '<option value="">（没有可审的对象）</option>') +
+      "</select></label>" +
+      '<button type="button" data-obj-run="1">审读</button></div>';
+    var rv = state.analysis.objResult;
+    if (rv) {
+      (rv.facts || []).forEach(function (line) {
+        html += '<p class="an-summary" style="margin-top:8px">' + esc(line) + "</p>";
+      });
+      (rv.tables || []).forEach(function (table) { html += anTable(table); });
+      if ((rv.notes || []).length) {
+        html += '<p class="an-notes">' + rv.notes.map(esc).join("；") + "</p>";
+      }
+    }
+    return html + "</section>";
+  }
+
+  function reviewObject() {
+    var kind = state.analysis.objKind || "report";
+    var sel = $("obj-target");
+    var target = sel ? sel.value : "";
+    if (!target) {
+      toast("先选一个对象", true);
+      return;
+    }
+    api("projects/" + encodeURIComponent(state.project) + "/review-object", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: kind, target: target })
+    }).then(function (data) {
+      state.analysis.objResult = data.review || null;
+      renderAnalysisV2();
     }).catch(function (err) { toast(err.message, true); });
   }
 
@@ -1839,6 +1977,10 @@
     }
     if (target.closest("[data-dc-run]")) {
       runDecision();
+      return;
+    }
+    if (target.closest("[data-obj-run]")) {
+      reviewObject();
       return;
     }
     var run = target.closest("[data-an-run]");
@@ -2486,7 +2628,7 @@
     return Object.keys(map).filter(function (k) { return map[k]; });
   }
 
-  var WRITE_SKILLS = ["sources", "brief", "insight"];
+  var WRITE_SKILLS = ["brief"];
 
   function skillLabel(id) {
     var hit = null;
@@ -2609,7 +2751,16 @@
   }
 
   var analysisV2 = $("analysis-v2");
-  if (analysisV2) analysisV2.addEventListener("click", onAnalysisClick);
+  if (analysisV2) {
+    analysisV2.addEventListener("click", onAnalysisClick);
+    analysisV2.addEventListener("change", function (ev) {
+      if (ev.target && ev.target.id === "obj-kind") {
+        state.analysis.objKind = ev.target.value;
+        state.analysis.objResult = null;
+        renderAnalysisV2();
+      }
+    });
+  }
 
   var composingName = false;
   $("proj-name").addEventListener("compositionstart", function () { composingName = true; });
