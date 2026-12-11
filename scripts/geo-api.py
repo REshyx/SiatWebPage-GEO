@@ -4446,6 +4446,580 @@ def export_bundle(project: Path) -> bytes:
     return buf.getvalue()
 
 
+# ---------- 调研 dump（V2.0）：提问单 → 采集 → 引用 / 推荐 ----------
+# 只记录，不解读：回答原样存，引用按域名归类，推荐按提及抽。
+# 任何解读都留给分析层（V2.1），这里不许出现结论字段。
+RESEARCH_DIR = "调研"
+RESEARCH_QUERIES = "queries.jsonl"
+RESEARCH_RUNS = "runs.jsonl"
+RESEARCH_SOURCES = "sources.jsonl"
+RESEARCH_RECS = "recs.jsonl"
+RESEARCH_MAX_RUNS = int(os.environ.get("GEO_RESEARCH_MAX_RUNS", "40"))
+RESEARCH_WORKERS = max(1, int(os.environ.get("GEO_RESEARCH_WORKERS", "2")))
+RESEARCH_MAX_CHARS = 60_000
+QUERY_ORIGINS = ("collected", "assumed", "user")
+QUERY_INTENTS = ("信息型", "评估型", "交易型", "对比型", "推荐型", "科普型", "风险型")
+QUERY_FUNNELS = ("认知期", "考虑期", "决策期")
+
+# 来源类型是确定性映射，不是模型判断；顺序敏感，先匹配先得。
+SOURCE_TYPE_RULES = (
+    (r"(\.gov\.cn|\.gov|\.mil)$", "政府信源"),
+    (r"^(baike\.baidu\.com|zh\.wikipedia\.org|wikipedia\.org|baike\.so\.com|baike\.com|wiki\.mbalib\.com)$", "百科"),
+    (r"(qcc\.com|qixin\.com|tianyancha\.com|aiqicha\.baidu\.com|qichacha\.com)$", "企业查询"),
+    (r"(douyin\.com|iesdouyin\.com|kuaishou\.com|xiaohongshu\.com|xhslink\.com|bilibili\.com|weibo\.com)$", "短视频/社交"),
+    (r"(zhihu\.com)$", "问答社区"),
+    (r"(mp\.weixin\.qq\.com|weixin\.qq\.com|qq\.com)$", "公众号/腾讯系"),
+    (r"(sohu\.com|sina\.com\.cn|sina\.cn|163\.com|ifeng\.com|thepaper\.cn|jiemian\.com|yicai\.com|caixin\.com|36kr\.com)$", "媒体"),
+    (r"(taobao\.com|tmall\.com|jd\.com|pinduoduo\.com|1688\.com|alibaba\.com)$", "电商"),
+    (r"(\.edu\.cn|\.edu)$", "教育学术"),
+)
+
+
+def research_now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def research_root(project: Path) -> Path:
+    root = project / RESEARCH_DIR
+    (root / "answers").mkdir(parents=True, exist_ok=True)
+    (root / "batches").mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def jsonl_rows(path: Path) -> list[dict]:
+    rows: list[dict] = []
+    if not path.is_file():
+        return rows
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return rows
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(item, dict):
+            rows.append(item)
+    return rows
+
+
+def jsonl_append(path: Path, rows) -> None:
+    if not rows:
+        return
+    if isinstance(rows, dict):
+        rows = [rows]  # 防止把一条记录当可迭代对象，写成 "id"、"batchId" 这种键
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def platform_slug(model: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9._+-]+", "_", str(model or "")).strip("._")[:64]
+    if not slug:
+        raise ValueError("平台名无效")
+    return slug
+
+
+def query_key(text: str) -> str:
+    """去重键：忽略空白、大小写，以及行首 1–3 位清单序号。
+
+    序号只在算键时忽略，原文照原样存 —— 混进来的个别序号不该把措辞改掉。
+    """
+    clean = re.sub(r"^\s*\d{1,3}[.、)]?\s+", "", str(text or ""))
+    return re.sub(r"\s+", "", clean).lower()
+
+
+def research_queries(project: Path) -> list[dict]:
+    return jsonl_rows(research_root(project) / RESEARCH_QUERIES)
+
+
+def query_parse_text(text: str, origin: str = "user", channel: str = "") -> list[dict]:
+    """一行一条；支持 `query | 意图 | 主题 | 漏斗 | 渠道`，也接受制表符分隔。
+
+    从 PDF 复制出来的清单常常带行首序号（`1 示例…`、`120 广西…`）。只有整段
+    过半的行都以 1–3 位数字开头时才当序号剥掉，避免把「5100 矿泉水」削成「矿泉水」。
+    """
+    origin = origin if origin in QUERY_ORIGINS else "user"
+    raw_lines = [line.replace("\u3000", " ").strip() for line in str(text or "").splitlines()]
+    raw_lines = [line for line in raw_lines if line]
+    numbered = [line for line in raw_lines if re.match(r"^\s*\d{1,3}[.、)]?\s+\S", line)]
+    strip_seq = len(raw_lines) >= 3 and len(numbered) >= len(raw_lines) * 0.6
+    rows: list[dict] = []
+    for raw in raw_lines:
+        line = raw
+        if strip_seq:
+            line = re.sub(r"^\s*\d{1,3}[.、)]?\s+", "", line)
+        line = re.sub(r"^\s*(?:[-*·•]|\d+[.、)])\s*", "", line)
+        if not line:
+            continue
+        if "搜索词" in line and ("意图" in line or "渠道" in line):
+            continue  # 表头
+        parts = [part.strip().strip('"“”') for part in re.split(r"\s*[|\t]\s*", line)]
+        text_cell = parts[0][:200]
+        if len(text_cell) < 2:
+            continue
+        row = {"text": text_cell, "origin": origin, "channel": channel}
+        if len(parts) > 1 and parts[1] in QUERY_INTENTS:
+            row["intent"] = parts[1]
+        elif len(parts) > 1 and parts[1] in ("信息", "交易", "对比", "评估", "推荐", "科普", "风险"):
+            row["intent"] = parts[1] + "型"
+        if len(parts) > 2:
+            row["topic"] = parts[2][:40]
+        if len(parts) > 3 and parts[3] in QUERY_FUNNELS:
+            row["funnel"] = parts[3]
+        if len(parts) > 4 and not channel:
+            row["channel"] = parts[4][:40]
+        rows.append(row)
+        if len(rows) >= 2000:
+            break
+    return rows
+
+
+def query_add(project: Path, rows: list[dict]) -> dict:
+    root = research_root(project)
+    file = root / RESEARCH_QUERIES
+    existing = jsonl_rows(file)
+    seen = {query_key(row.get("text")) for row in existing}
+    seq = 0
+    for row in existing:
+        match = re.fullmatch(r"q-(\d+)", str(row.get("id") or ""))
+        if match:
+            seq = max(seq, int(match.group(1)))
+    added: list[dict] = []
+    skipped: list[str] = []
+    now = research_now()
+    for row in rows:
+        text = " ".join(str(row.get("text") or "").split())[:200]
+        if not text:
+            continue
+        key = query_key(text)
+        if key in seen:
+            skipped.append(text)
+            continue
+        seen.add(key)
+        seq += 1
+        try:
+            value = round(float(row.get("value")), 1)
+        except (TypeError, ValueError):
+            value = None
+        origin = str(row.get("origin") or "user")
+        item = {
+            "id": "q-%03d" % seq,
+            "text": text,
+            "intent": row.get("intent") if row.get("intent") in QUERY_INTENTS else "",
+            "topic": str(row.get("topic") or "")[:40],
+            "funnel": row.get("funnel") if row.get("funnel") in QUERY_FUNNELS else "",
+            "origin": origin if origin in QUERY_ORIGINS else "user",
+            "channel": str(row.get("channel") or "")[:40],
+            "value": value,
+            "note": str(row.get("note") or "")[:200],
+            "added": now,
+        }
+        added.append(item)
+    jsonl_append(file, added)
+    return {"added": added, "skipped": skipped, "total": len(existing) + len(added)}
+
+
+def query_delete(project: Path, qid: str) -> bool:
+    file = research_root(project) / RESEARCH_QUERIES
+    rows = jsonl_rows(file)
+    kept = [row for row in rows if str(row.get("id") or "") != qid]
+    if len(kept) == len(rows):
+        return False
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in kept), encoding="utf-8")
+    tmp.replace(file)
+    return True
+
+
+def research_batches(project: Path) -> list[dict]:
+    rows: list[dict] = []
+    for file in sorted((research_root(project) / "batches").glob("*.json")):
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            rows.append(data)
+    rows.sort(key=lambda row: str(row.get("id") or ""), reverse=True)
+    return rows
+
+
+def batch_write(project: Path, batch: dict) -> None:
+    file = research_root(project) / "batches" / (str(batch.get("id") or "b") + ".json")
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(batch, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(file)
+
+
+def domain_of(url: str) -> str:
+    try:
+        host = urllib.parse.urlparse(url).hostname or ""
+    except ValueError:
+        return ""
+    host = host.lower().strip(".")
+    return re.sub(r"^(www|m|wap)\.", "", host)
+
+
+def source_type(domain: str) -> str:
+    for pattern, label in SOURCE_TYPE_RULES:
+        if re.search(pattern, domain):
+            return label
+    return "其他"
+
+
+def fact_terms(project: Path) -> tuple[str, list[str], list[str]]:
+    """从 AGENT.md 里读品牌和竞品；读不到就用项目名当品牌。"""
+    text = read_agent(project)
+    name = str(read_meta(project).get("name") or project.name)
+
+    def grab(keys: tuple[str, ...]) -> str:
+        for key in keys:
+            match = re.search(rf"{key}\s*[：:]\s*([^\n]+)", text)
+            if match:
+                return match.group(1).strip()
+        return ""
+
+    brand = grab(("品牌", "客户", "委托方", "名称")) or name
+    brand = re.split(r"[，,。；;、/]", brand)[0].strip()[:30]
+    raw = grab(("竞品", "竞争对手", "同类品牌"))
+    comps: list[str] = []
+    for part in re.split(r"[，,。；;、/\s]+", raw):
+        part = part.strip()[:30]
+        if part and part not in comps and part != brand:
+            comps.append(part)
+    return brand, comps[:12], []
+
+
+def url_spans(text: str) -> list[tuple[str, int]]:
+    """URL 和它在正文里的位置；位置用来判断「这条引用是不是挨着这个说法」。"""
+    out: list[tuple[str, int]] = []
+    seen: set[str] = set()
+    for match in re.finditer(r"https?://[^\s)>\]]+", text):
+        url = match.group(0).rstrip("，。；、）】\"'")
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        out.append((url, match.start()))
+        if len(out) >= 40:
+            break
+    return out
+
+
+def extract_recs(text: str, brand: str, comps: list[str], run_id: str,
+                 query_id: str, platform: str, citations: list[dict]) -> tuple[list[dict], bool]:
+    """抽推荐：只看提及与位次，不做情绪判断。
+
+    `supportedBy` 只认「提及位置 400 字以内的引用」，算弱绑定；没有就是 `unbound`。
+    宁可标空，也不把整篇的引用硬塞给每个实体。
+    """
+    entities: list[tuple[str, str]] = [(brand, "brand")] + [(name, "competitor") for name in comps]
+    hits: list[dict] = []
+    for entity, etype in entities:
+        if not entity:
+            continue
+        count = text.count(entity)
+        if not count:
+            continue
+        hits.append({
+            "entity": entity,
+            "entityType": etype,
+            "count": count,
+            "firstIndex": text.find(entity),
+        })
+    hits.sort(key=lambda row: (row["firstIndex"], -row["count"]))
+    rows: list[dict] = []
+    for rank, hit in enumerate(hits, 1):
+        near = [
+            cite for cite in citations
+            if abs(int(cite.get("start") or 0) - hit["firstIndex"]) <= 400
+        ]
+        supported = ["%s-s%d" % (run_id, int(cite["n"])) for cite in near][:5]
+        rows.append({
+            "id": "%s-r%d" % (run_id, rank),
+            "runId": run_id,
+            "queryId": query_id,
+            "platform": platform,
+            "entity": hit["entity"],
+            "entityType": hit["entityType"],
+            "rank": rank,
+            "count": hit["count"],
+            "firstIndex": hit["firstIndex"],
+            "supportedBy": supported,
+            "evidence": "nearby" if supported else "unbound",
+            "extractor": "rule-v1",
+        })
+    mentioned = any(row["entityType"] == "brand" for row in rows)
+    return rows, mentioned
+
+
+RESEARCH_SYSTEM = (
+    "你是用户正在使用的一个 AI 助手。直接、完整地回答用户的问题，"
+    "不要说明自己是模型，不要输出与问题无关的元信息。"
+)
+RESEARCH_CITE_HINT = "\n\n回答完成后，另起一行写「来源：」，列出你依据的主要网页链接，每条一行。"
+
+
+def research_answer(model: str, query: str, mode: str) -> str:
+    ask = query + (RESEARCH_CITE_HINT if mode == "cite" else "")
+    payload = {
+        "model": model,
+        "temperature": 0.7,
+        "stream": True,
+        "messages": [
+            {"role": "system", "content": RESEARCH_SYSTEM},
+            {"role": "user", "content": ask},
+        ],
+    }
+    parts: list[str] = []
+    for kind, data in stream_chat(payload):
+        if kind == "content":
+            parts.append(str(data or ""))
+        elif kind == "done":
+            content = str(data.get("content") or "")
+            if content and not "".join(parts):
+                parts.append(content)
+    return "".join(parts).strip()
+
+
+def research_one(project: Path, batch_id: str, query: dict, model: str, mode: str) -> dict:
+    """采一次：回答原样存，引用与推荐分开落表。失败也落一条。"""
+    root = research_root(project)
+    slug = platform_slug(model)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    run_id = "run-%s-%s-%03d" % (stamp, str(query.get("id") or "q").replace("-", ""), int(time.time() * 1000) % 1000)
+    at = research_now()
+    answer, error = "", ""
+    try:
+        answer = research_answer(model, str(query.get("text") or ""), mode)
+    except Exception as err:  # 单条失败不影响整批
+        error = str(err)[:300]
+    answer = answer[:RESEARCH_MAX_CHARS]
+    brands, comps, _ = fact_terms(project)
+    citations: list[dict] = []
+    for idx, (url, start) in enumerate(url_spans(answer), 1):
+        domain = domain_of(url)
+        citations.append({
+            "n": idx,
+            "url": url,
+            "domain": domain,
+            "type": source_type(domain),
+            "start": start,
+        })
+    recs, mentioned = extract_recs(answer, brands, comps, run_id, str(query.get("id") or ""), model, citations)
+    ok = bool(answer) and not error
+    record = {
+        "id": run_id,
+        "batchId": batch_id,
+        "queryId": str(query.get("id") or ""),
+        "query": str(query.get("text") or ""),
+        "platform": slug,
+        "model": model,
+        "mode": mode,
+        "at": at,
+        "ok": ok,
+        "error": error,
+        "chars": len(answer),
+        "citations": len(citations),
+        "brandMentioned": mentioned,
+        "recCount": len(recs),
+    }
+    folder = root / "answers" / slug
+    folder.mkdir(parents=True, exist_ok=True)
+    detail = dict(record, answer=answer, citationRows=citations)
+    (folder / (run_id + ".json")).write_text(json.dumps(detail, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    brand_domains = set(read_meta(project).get("brand_domains") or [])
+    source_rows: list[dict] = []
+    for cite in citations:
+        source_rows.append({
+            "id": "%s-s%d" % (run_id, int(cite["n"])),
+            "runId": run_id,
+            "queryId": record["queryId"],
+            "platform": slug,
+            "url": cite["url"],
+            "domain": cite["domain"],
+            "type": cite["type"],
+            "authority": None,
+            "depth": "cited",
+            "isBrandOwned": cite["domain"] in brand_domains,
+            "firstSeen": at[:10],
+        })
+    if source_rows:
+        jsonl_append(root / RESEARCH_SOURCES, source_rows)
+    if recs:
+        jsonl_append(root / RESEARCH_RECS, recs)
+    jsonl_append(root / RESEARCH_RUNS, [record])
+    return record
+
+
+def research_run_job(project: Path, batch_id: str, queries: list[dict], models: list[str], mode: str) -> None:
+    total = len(queries) * len(models)
+    batch = {
+        "id": batch_id,
+        "at": research_now(),
+        "status": "running",
+        "mode": mode,
+        "queries": [str(q.get("id") or "") for q in queries],
+        "models": models,
+        "total": total,
+        "done": 0,
+        "ok": 0,
+        "failed": 0,
+        "runs": [],
+        "error": "",
+    }
+    batch_write(project, batch)
+    try:
+        with ThreadPoolExecutor(max_workers=min(RESEARCH_WORKERS, total or 1)) as pool:
+            futs = {
+                pool.submit(research_one, project, batch_id, q, model, mode): (q, model)
+                for q in queries for model in models
+            }
+            for fut in as_completed(futs):
+                try:
+                    record = fut.result()
+                except Exception as err:
+                    query, model = futs[fut]
+                    record = {
+                        "id": "", "queryId": str(query.get("id") or ""), "query": str(query.get("text") or ""),
+                        "platform": platform_slug(model), "model": model, "mode": mode,
+                        "at": research_now(), "ok": False, "error": str(err)[:300],
+                        "chars": 0, "citations": 0, "brandMentioned": False, "recCount": 0,
+                    }
+                batch["done"] += 1
+                if record.get("ok"):
+                    batch["ok"] += 1
+                else:
+                    batch["failed"] += 1
+                batch["runs"].append({
+                    "id": record.get("id"), "queryId": record.get("queryId"),
+                    "platform": record.get("platform"), "ok": record.get("ok"),
+                    "citations": record.get("citations"), "chars": record.get("chars"),
+                })
+                batch_write(project, batch)
+        batch["status"] = "done"
+    except Exception as err:
+        batch["status"] = "failed"
+        batch["error"] = str(err)[:300]
+    finally:
+        batch_write(project, batch)
+
+
+def research_start(project: Path, query_ids: list[str], models: list[str], mode: str = "cite") -> dict:
+    if not llm_available():
+        raise ValueError("还没有配置大模型接口")
+    known = set(model_ids())
+    models = [model for model in dict.fromkeys(models) if model]
+    if not models:
+        raise ValueError("至少选一个平台")
+    for model in models:
+        if model not in known:
+            raise ValueError(f"未配置的模型: {model}")
+    queries = research_queries(project)
+    if query_ids:
+        picked = [row for row in queries if str(row.get("id") or "") in set(query_ids)]
+    else:
+        picked = queries
+    if not picked:
+        raise ValueError("提问单还是空的")
+    if len(picked) > 60:
+        raise ValueError("一次最多采 60 条提问")
+    trimmed = 0
+    if len(picked) * len(models) > RESEARCH_MAX_RUNS:
+        # 超预算不报错，按「还没采过的优先」截断，并在批次里如实标出来。
+        done_count: dict[str, int] = {}
+        for row in jsonl_rows(research_root(project) / RESEARCH_RUNS):
+            key = str(row.get("queryId") or "")
+            done_count[key] = done_count.get(key, 0) + 1
+        picked.sort(key=lambda row: (done_count.get(str(row.get("id") or ""), 0), str(row.get("id") or "")))
+        keep = max(1, RESEARCH_MAX_RUNS // len(models))
+        trimmed = len(picked) - keep
+        picked = picked[:keep]
+    mode = mode if mode in ("cite", "native") else "cite"
+    batch_id = "b-%d" % int(time.time() * 1000)
+    threading.Thread(
+        target=research_run_job, args=(project, batch_id, picked, models, mode), daemon=True
+    ).start()
+    return {
+        "id": batch_id, "status": "running", "mode": mode,
+        "queries": [str(row.get("id") or "") for row in picked],
+        "models": models, "total": len(picked) * len(models), "done": 0, "trimmed": trimmed,
+    }
+
+
+def research_state(project: Path) -> dict:
+    root = research_root(project)
+    queries = jsonl_rows(root / RESEARCH_QUERIES)
+    runs = jsonl_rows(root / RESEARCH_RUNS)
+    sources = jsonl_rows(root / RESEARCH_SOURCES)
+    recs = jsonl_rows(root / RESEARCH_RECS)
+    batches = research_batches(project)[:8]
+    by_origin = {"collected": 0, "assumed": 0, "user": 0}
+    for row in queries:
+        key = str(row.get("origin") or "user")
+        by_origin[key] = by_origin.get(key, 0) + 1
+    dom_count: dict[str, dict] = {}
+    for row in sources:
+        domain = str(row.get("domain") or "")
+        if not domain:
+            continue
+        slot = dom_count.setdefault(domain, {"domain": domain, "type": row.get("type") or "", "n": 0})
+        slot["n"] += 1
+    rec_count: dict[str, dict] = {}
+    for row in recs:
+        entity = str(row.get("entity") or "")
+        if not entity:
+            continue
+        slot = rec_count.setdefault(entity, {
+            "entity": entity, "entityType": row.get("entityType") or "", "n": 0,
+        })
+        slot["n"] += 1
+    platforms: dict[str, int] = {}
+    for row in runs:
+        key = str(row.get("platform") or "")
+        platforms[key] = platforms.get(key, 0) + 1
+    recent = sorted(runs, key=lambda row: str(row.get("at") or ""), reverse=True)[:80]
+    return {
+        "stats": {
+            "queries": len(queries),
+            "byOrigin": by_origin,
+            "runs": len(runs),
+            "ok": sum(1 for row in runs if row.get("ok")),
+            "sources": len(sources),
+            "recs": len(recs),
+            "platforms": [{"platform": key, "runs": val} for key, val in sorted(platforms.items())],
+        },
+        "queries": queries[:400],
+        "runs": recent,
+        "batches": batches,
+        "sourcesTop": sorted(dom_count.values(), key=lambda row: row["n"], reverse=True)[:15],
+        "recsTop": sorted(rec_count.values(), key=lambda row: row["n"], reverse=True)[:15],
+        "models": model_ids(),
+    }
+
+
+def research_run_detail(project: Path, run_id: str) -> dict:
+    slug = ""
+    record = next((row for row in jsonl_rows(research_root(project) / RESEARCH_RUNS)
+                   if row.get("id") == run_id), None)
+    if not record:
+        raise FileNotFoundError
+    slug = str(record.get("platform") or "")
+    file = research_root(project) / "answers" / slug / (run_id + ".json")
+    if not file.is_file():
+        raise FileNotFoundError
+    try:
+        return json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise FileNotFoundError
+
+
 def build_board(project: Path, kind: str) -> dict:
     ensure_layout(project)
     meta = read_meta(project)
@@ -5615,6 +6189,28 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "project": read_meta(path), "board": build_board(path, "files")})
             return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "research":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "research": research_state(path)})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
+        if len(parts) == 5 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "runs":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "run": research_run_detail(path, parts[4])})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这一条采集"})
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "media":
             try:
                 path = project_dir(parts[1])
@@ -5894,6 +6490,62 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             self._json(400, {"ok": False, "error": "JSON 无效"})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "queries":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                action = str(payload.get("action") or "add")
+                if action == "delete":
+                    if not query_delete(path, str(payload.get("id") or "")):
+                        raise ValueError("没有这条提问")
+                    self._json(200, {"ok": True, "deleted": str(payload.get("id") or "")})
+                    return
+                rows = payload.get("rows") if isinstance(payload.get("rows"), list) else None
+                if rows is None:
+                    rows = query_parse_text(
+                        str(payload.get("text") or ""),
+                        str(payload.get("origin") or "user"),
+                        str(payload.get("channel") or ""),
+                    )
+                if not rows:
+                    raise ValueError("没有解析出提问，一行一条")
+                result = query_add(path, rows)
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {
+                "ok": True,
+                "added": len(result["added"]),
+                "skipped": len(result["skipped"]),
+                "total": result["total"],
+                "rows": result["added"][:50],
+            })
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "run":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                ids = payload.get("queryIds") if isinstance(payload.get("queryIds"), list) else []
+                models = payload.get("platforms") if isinstance(payload.get("platforms"), list) else []
+                batch = research_start(
+                    path,
+                    [str(item) for item in ids],
+                    [str(item) for item in models],
+                    str(payload.get("mode") or "cite"),
+                )
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "batch": batch})
             return
         if parts == ["projects"]:
             try:

@@ -14,6 +14,8 @@
     agentEditing: false,
     busy: false,
     docs: { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false },
+    docTab: "slots",
+    research: { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "", detail: {}, mode: "cite" },
     analysis: { view: "copy", board: null, loading: false },
     media: { items: [], models: [], ready: true, loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 },
     sources: []
@@ -618,6 +620,14 @@
   }
 
   function renderDocs() {
+    if (state.docTab === "dump") {
+      if ($("docs")) $("docs").hidden = true;
+      if ($("dump")) $("dump").hidden = false;
+      renderDump();
+      return;
+    }
+    if ($("docs")) $("docs").hidden = false;
+    if ($("dump")) $("dump").hidden = true;
     var box = $("docs");
     if (!box) return;
     box.innerHTML = "";
@@ -752,6 +762,340 @@
     renderMd(body, stripHeading(current.body || "", [slotNow]));
     reader.appendChild(body);
     box.appendChild(reader);
+  }
+
+  // ---------- 调研 dump：提问单 → 采集 → 引用 / 推荐 ----------
+
+  var DUMP_ORIGIN = { collected: "真实采集", assumed: "模型推演", user: "用户给的" };
+
+  function dumpStat(label, value, note) {
+    return '<div class="dump-stat"><b>' + esc(value) + "</b><span>" + esc(label) + "</span><em>" + esc(note) + "</em></div>";
+  }
+
+  function loadResearch(quiet) {
+    if (!state.project) return Promise.resolve();
+    var box = $("dump");
+    if (box && !state.research.loaded && !quiet) box.innerHTML = '<p class="proj-empty">读取中…</p>';
+    return api("projects/" + encodeURIComponent(state.project) + "/research").then(function (data) {
+      state.research.data = data.research || null;
+      state.research.loaded = true;
+      var rows = (state.research.data && state.research.data.queries) || [];
+      var badge = $("dump-count");
+      if (badge) badge.textContent = rows.length ? String(rows.length) : "";
+      if (state.docTab === "dump") renderDump();
+      scheduleResearchPoll();
+      return data;
+    }).catch(function (err) {
+      state.research.loaded = false;
+      if (box) {
+        box.innerHTML = "";
+        box.appendChild(emptyState({ icon: "inbox", title: "读取失败", text: err.message }));
+      }
+    });
+  }
+
+  function runningBatch() {
+    var list = (state.research.data && state.research.data.batches) || [];
+    return list.filter(function (row) { return row.status === "running"; })[0] || null;
+  }
+
+  function scheduleResearchPoll() {
+    if (state.research.timer) return;
+    var batch = runningBatch();
+    if (!batch) return;
+    var at = Date.parse(String(batch.at || ""));
+    if (!at || Date.now() - at > 30 * 60 * 1000) return;  // 卡住的批次不再轮询
+    state.research.timer = setTimeout(function () {
+      state.research.timer = 0;
+      var keep = runningBatch();
+      loadResearch(true).then(function () {
+        if (keep && !runningBatch()) {
+          toast("采集完成 · 引用和推荐已经落表");
+          loadDocs();
+        }
+      });
+    }, 2500);
+  }
+
+  function researchModels() {
+    var data = state.research.data;
+    return (data && data.models) || [];
+  }
+
+  function researchPicked() {
+    var models = researchModels();
+    if (!state.research.pickedInit && models.length) {
+      state.research.picked = {};
+      state.research.picked[models[0]] = 1;
+      state.research.pickedInit = true;
+    }
+    return state.research.picked || {};
+  }
+
+  function renderDump() {
+    var box = $("dump");
+    if (!box) return;
+    var data = state.research.data;
+    if (!data) {
+      box.innerHTML = "";
+      box.appendChild(emptyState({
+        icon: "inbox",
+        title: "还没有调研数据",
+        text: "先把提问加进来，选平台跑一次采集。",
+        suggests: []
+      }));
+      return;
+    }
+    var st = data.stats || {};
+    var by = st.byOrigin || {};
+    var queries = data.queries || [];
+    var runs = data.runs || [];
+    var batch = runningBatch();
+    var picked = researchPicked();
+    var models = researchModels();
+
+    var html = "";
+    html += '<div class="dump-stats">' +
+      dumpStat("提问", st.queries || 0, "真实 " + (by.collected || 0) + " · 推演 " + (by.assumed || 0) + " · 用户 " + (by.user || 0)) +
+      dumpStat("采集", st.runs || 0, "成功 " + (st.ok || 0)) +
+      dumpStat("引用", st.sources || 0, "去重域名 " + ((data.sourcesTop || []).length)) +
+      dumpStat("推荐", st.recs || 0, "实体 " + ((data.recsTop || []).length)) +
+      "</div>";
+
+    html += '<section class="dump-card">' +
+      '<header><h3>提问单</h3><p class="hint">一行一条；可写 <code>query | 意图 | 主题 | 漏斗 | 渠道</code>。' +
+      "真实采集和模型推演分开标，报告里不混算。</p></header>" +
+      '<textarea id="dump-input" rows="5" placeholder="示例泉水矿泉水是正规品牌吗 | 信息型 | 品牌鉴别 | 考虑期 | baidu_paa"></textarea>' +
+      '<div class="dump-row">' +
+      '<label>来源 <select id="dump-origin">' +
+      '<option value="collected">真实采集</option><option value="assumed">模型推演</option><option value="user">用户给的</option>' +
+      "</select></label>" +
+      '<input id="dump-channel" placeholder="渠道，如 baidu_paa" aria-label="渠道">' +
+      '<button type="button" class="mini" id="btn-dump-file">从文件导入</button>' +
+      '<input type="file" id="dump-file" accept=".txt,.md,.csv,.tsv" hidden>' +
+      '<button type="button" id="btn-dump-add">加入提问单</button>' +
+      "</div></section>";
+
+    var chips = models.map(function (name) {
+      return '<button type="button" class="chip' + (picked[name] ? " on" : "") + '" data-plat="' + esc(name) + '" title="' + esc(name) + '">' + esc(shortModel(name)) + "</button>";
+    }).join("");
+    html += '<section class="dump-card">' +
+      '<header><h3>采集</h3><p class="hint">每条提问 × 每个平台各问一次；回答原样存，引用按域名归类，推荐只记提及与位次。</p></header>' +
+      '<div class="dump-row"><div class="chips" id="dump-platforms">' + chips + "</div>" +
+      '<label>模式 <select id="dump-mode">' +
+      '<option value="cite">带来源追问</option><option value="native">原生提问</option>' +
+      "</select></label>" +
+      '<button type="button" id="btn-dump-run"' + (batch ? " disabled" : "") + ">" +
+      (batch ? "采集中…" : "跑采集") + "</button>" +
+      '<span class="hint" id="dump-progress">' +
+      (batch ? "进度 " + (batch.done || 0) + "/" + (batch.total || 0) : "一次最多 " + 40 + " 次调用") +
+      "</span></div></section>";
+
+    html += '<section class="dump-card"><header><h3>提问单（' + queries.length + '）</h3></header>';
+    if (!queries.length) {
+      html += '<p class="proj-empty">还没有提问。</p>';
+    } else {
+      html += '<table class="dump-table"><thead><tr><th>#</th><th>提问</th><th>意图 / 主题</th><th>来源</th><th>采集</th><th></th></tr></thead><tbody>';
+      var runCount = {};
+      runs.forEach(function (row) { runCount[row.queryId] = (runCount[row.queryId] || 0) + 1; });
+      queries.forEach(function (row) {
+        var tags = [row.intent, row.topic].filter(Boolean).join(" · ");
+        html += "<tr>" +
+          '<td class="dim">' + esc(row.id) + "</td>" +
+          "<td>" + esc(row.text) + "</td>" +
+          '<td class="dim">' + esc(tags || "—") + "</td>" +
+          '<td class="dim">' + esc(DUMP_ORIGIN[row.origin] || row.origin || "") + (row.channel ? " · " + esc(row.channel) : "") + "</td>" +
+          '<td class="dim">' + (runCount[row.id] || 0) + "</td>" +
+          '<td><button type="button" class="mini" data-del-query="' + esc(row.id) + '">删</button></td>' +
+          "</tr>";
+      });
+      html += "</tbody></table>";
+    }
+    html += "</section>";
+
+    html += '<section class="dump-card"><header><h3>最近采集（' + runs.length + '）</h3>' +
+      '<p class="hint">点一行看原始回答。引用数和推荐数是这一条回答里数出来的，不是估的。</p></header>';
+    if (!runs.length) {
+      html += '<p class="proj-empty">还没有采集记录。</p>';
+    } else {
+      html += '<table class="dump-table"><thead><tr><th>平台</th><th>提问</th><th>引用</th><th>推荐</th><th>品牌</th><th>时间</th></tr></thead><tbody>';
+      runs.forEach(function (row) {
+        html += '<tr class="dump-run" data-run="' + esc(row.id) + '">' +
+          '<td class="dim">' + esc(shortModel(row.model || row.platform || "")) + "</td>" +
+          "<td>" + esc(String(row.query || "").slice(0, 34)) + "</td>" +
+          '<td class="dim">' + (row.citations || 0) + "</td>" +
+          '<td class="dim">' + (row.recCount || 0) + "</td>" +
+          '<td class="dim">' + (row.brandMentioned ? "✓" : "—") + "</td>" +
+          '<td class="dim">' + esc(shortStamp(row.at) || "") + "</td></tr>";
+        html += '<tr class="dump-detail" data-detail="' + esc(row.id) + '" hidden></tr>';
+      });
+      html += "</tbody></table>";
+    }
+    html += "</section>";
+
+    var src = data.sourcesTop || [];
+    var recs = data.recsTop || [];
+    html += '<div class="dump-grid">';
+    html += '<section class="dump-card"><header><h3>引用来源 Top</h3></header>';
+    if (!src.length) html += '<p class="proj-empty">还没有引用。</p>';
+    else {
+      html += '<table class="dump-table"><thead><tr><th>域名</th><th>类型</th><th>次数</th></tr></thead><tbody>';
+      src.forEach(function (row) {
+        html += '<tr><td>' + esc(row.domain) + '</td><td class="dim">' + esc(row.type || "") + '</td><td class="dim">' + row.n + "</td></tr>";
+      });
+      html += "</tbody></table>";
+    }
+    html += "</section>";
+    html += '<section class="dump-card"><header><h3>推荐实体 Top</h3></header>';
+    if (!recs.length) html += '<p class="proj-empty">还没有推荐记录。</p>';
+    else {
+      html += '<table class="dump-table"><thead><tr><th>实体</th><th>类型</th><th>次数</th></tr></thead><tbody>';
+      recs.forEach(function (row) {
+        html += '<tr><td>' + esc(row.entity) + '</td><td class="dim">' +
+          (row.entityType === "brand" ? "品牌" : "竞品") + '</td><td class="dim">' + row.n + "</td></tr>";
+      });
+      html += "</tbody></table>";
+    }
+    html += "</section></div>";
+
+    box.innerHTML = html;
+    var mode = $("dump-mode");
+    if (mode) mode.value = state.research.mode || "cite";
+  }
+
+  function dumpImport() {
+    var input = $("dump-input");
+    var text = input ? input.value : "";
+    if (!text.trim()) {
+      toast("先把提问粘进来", true);
+      return;
+    }
+    var origin = ($("dump-origin") && $("dump-origin").value) || "user";
+    var channel = ($("dump-channel") && $("dump-channel").value.trim()) || "";
+    api("projects/" + encodeURIComponent(state.project) + "/research/queries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text, origin: origin, channel: channel })
+    }).then(function (data) {
+      if (input) input.value = "";
+      toast("加入 " + data.added + " 条" + (data.skipped ? "，跳过重复 " + data.skipped + " 条" : ""));
+      return loadResearch();
+    }).catch(function (err) {
+      toast(err.message, true);
+    });
+  }
+
+  function dumpDelete(id) {
+    api("projects/" + encodeURIComponent(state.project) + "/research/queries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete", id: id })
+    }).then(function () {
+      return loadResearch();
+    }).catch(function (err) {
+      toast(err.message, true);
+    });
+  }
+
+  function dumpRun() {
+    var picked = Object.keys(researchPicked()).filter(function (name) { return researchPicked()[name]; });
+    if (!picked.length) {
+      toast("先选一个平台", true);
+      return;
+    }
+    var mode = ($("dump-mode") && $("dump-mode").value) || "cite";
+    state.research.mode = mode;
+    api("projects/" + encodeURIComponent(state.project) + "/research/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platforms: picked, mode: mode })
+    }).then(function (data) {
+      var note = data.batch.trimmed ? "（超预算，少采 " + data.batch.trimmed + " 条）" : "";
+      toast("已开始采集 · 共 " + (data.batch.total || 0) + " 次调用" + note);
+      return loadResearch(true);
+    }).catch(function (err) {
+      toast(err.message, true);
+    });
+  }
+
+  function toggleRun(id, tr) {
+    var next = tr.nextElementSibling;
+    if (!next || next.getAttribute("data-detail") !== id) return;
+    if (!next.hidden) {
+      next.hidden = true;
+      return;
+    }
+    var paint = function (detail) {
+      var rows = (detail.citationRows || []).map(function (row) {
+        return "[" + row.n + "] " + row.type + " · " + row.url;
+      }).join("\n");
+      next.innerHTML = '<td colspan="6"><div class="dump-answer"><pre>' + esc(detail.answer || "（空）") +
+        "</pre>" + (rows ? '<pre class="dump-cites">' + esc(rows) + "</pre>" : "") + "</div></td>";
+      next.hidden = false;
+    };
+    if (state.research.detail[id]) {
+      paint(state.research.detail[id]);
+      return;
+    }
+    next.innerHTML = '<td colspan="6"><p class="proj-empty">读取中…</p></td>';
+    next.hidden = false;
+    api("projects/" + encodeURIComponent(state.project) + "/research/runs/" + encodeURIComponent(id))
+      .then(function (data) {
+        state.research.detail[id] = data.run;
+        paint(data.run);
+      })
+      .catch(function (err) {
+        next.innerHTML = '<td colspan="6"><p class="proj-empty">' + esc(err.message) + "</p></td>";
+      });
+  }
+
+  function onDumpClick(ev) {
+    var target = ev.target;
+    if (!target || !target.closest) return;
+    var del = target.closest("[data-del-query]");
+    if (del) {
+      dumpDelete(del.getAttribute("data-del-query"));
+      return;
+    }
+    var plat = target.closest("[data-plat]");
+    if (plat) {
+      var name = plat.getAttribute("data-plat");
+      var picked = researchPicked();
+      picked[name] = picked[name] ? 0 : 1;
+      plat.classList.toggle("on", !!picked[name]);
+      return;
+    }
+    if (target.closest("#btn-dump-add")) {
+      dumpImport();
+      return;
+    }
+    if (target.closest("#btn-dump-file")) {
+      var file = $("dump-file");
+      if (file) file.click();
+      return;
+    }
+    if (target.closest("#btn-dump-run")) {
+      dumpRun();
+      return;
+    }
+    var run = target.closest("[data-run]");
+    if (run) {
+      toggleRun(run.getAttribute("data-run"), run);
+    }
+  }
+
+  function onDumpChange(ev) {
+    var target = ev.target;
+    if (!target || target.id !== "dump-file") return;
+    var file = target.files && target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var input = $("dump-input");
+      if (input) input.value = String(reader.result || "").slice(0, 200000);
+      toast("已读入 " + file.name + "，确认后点「加入提问单」");
+    };
+    reader.readAsText(file, "utf-8");
   }
 
   function loadSettings() {
@@ -1449,6 +1793,8 @@
       state.messages = [];
       state.chats = [];
       state.docs = { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false };
+      state.docTab = "slots";
+      state.research = { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "", detail: {}, mode: "cite" };
       state.analysis = { view: "copy", board: null, loading: false };
       state.media.items = [];
       state.media.loaded = false;
@@ -1772,6 +2118,35 @@
     route();
   }
 
+  var docsTabs = $("docs-tabs");
+  if (docsTabs) {
+    docsTabs.addEventListener("click", function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest("[data-dtab]") : null;
+      if (!btn) return;
+      state.docTab = btn.getAttribute("data-dtab") === "dump" ? "dump" : "slots";
+      docsTabs.querySelectorAll("button").forEach(function (b) {
+        var on = b === btn;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      if (state.docTab === "dump") {
+        if ($("docs")) $("docs").hidden = true;
+        if ($("dump")) $("dump").hidden = false;
+        loadResearch();
+      } else {
+        if ($("dump")) $("dump").hidden = true;
+        if ($("docs")) $("docs").hidden = false;
+        renderDocs();
+      }
+    });
+  }
+
+  var dumpBox = $("dump");
+  if (dumpBox) {
+    dumpBox.addEventListener("click", onDumpClick);
+    dumpBox.addEventListener("change", onDumpChange);
+  }
+
   var composingName = false;
   $("proj-name").addEventListener("compositionstart", function () { composingName = true; });
   $("proj-name").addEventListener("compositionend", function () { composingName = false; });
@@ -1870,7 +2245,10 @@
     var head = $("tb-head");
     if (head) head.textContent = meta.head;
     if (name === "chat") renderChatSide();
-    if (name === "docs") loadDocs();
+    if (name === "docs") {
+      loadDocs();
+      if (state.docTab === "dump") loadResearch();
+    }
     if (name === "sources") loadSources();
     if (name === "media") loadMedia();
     if (name === "analysis") openAnalysis(state.analysis.view);
