@@ -8284,6 +8284,24 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "sources" and parts[3] == "text":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                name = (qs.get("name") or [""])[0]
+                item = source_index_read(path).get(name) or {}
+                text = source_text(path, name, item or None)
+                if not text and not item:
+                    raise FileNotFoundError
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这份资料"})
+                return
+            self._json(200, {"ok": True, "name": name, "chars": len(text), "text": text})
+            return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "sources" and parts[3] == "file":
             try:
                 path = project_dir(parts[1])

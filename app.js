@@ -187,6 +187,14 @@
     return d.innerHTML;
   }
 
+  function hydrateMd(root) {
+    if (!root) return;
+    root.querySelectorAll("[data-md]").forEach(function (el) {
+      renderMd(el, el.getAttribute("data-md") || "");
+      el.removeAttribute("data-md");
+    });
+  }
+
   function renderMd(el, src) {
     var text = String(src || "");
     el.classList.add("md");
@@ -931,8 +939,10 @@
       var rows = (detail.citationRows || []).map(function (row) {
         return "[" + row.n + "] " + row.type + " · " + row.url;
       }).join("\n");
-      next.innerHTML = '<td colspan="6"><div class="dump-answer"><pre>' + esc(detail.answer || "（空）") +
-        "</pre>" + (rows ? '<pre class="dump-cites">' + esc(rows) + "</pre>" : "") + "</div></td>";
+      next.innerHTML = '<td colspan="6"><div class="dump-answer"><div class="md" data-md="' +
+        esc(detail.answer || "（空）") + '"></div>' +
+        (rows ? '<pre class="dump-cites">' + esc(rows) + "</pre>" : "") + "</div></td>";
+      hydrateMd(next);
       next.hidden = false;
     };
     if (state.research.detail[id]) {
@@ -1418,9 +1428,10 @@
     if (run.error) html += '<p class="an-error">' + esc(run.error) + "</p>";
     var ins = run.insights;
     if (ins) {
-      html += '<p class="an-summary">' + esc(ins.summary) + "</p>";
+      html += '<div class="an-summary md" data-md="' + esc(ins.summary) + '"></div>';
       (ins.findings || []).forEach(function (finding) {
-        html += '<div class="an-finding"><h4>' + esc(finding.title) + "</h4><p>" + esc(finding.body) + "</p>";
+        html += '<div class="an-finding"><h4>' + esc(finding.title) + '</h4><div class="md" data-md="' +
+          esc(finding.body) + '"></div>';
         if ((finding.evidence || []).length) {
           html += '<ul class="an-evidence">' + finding.evidence.map(function (ev) {
             return "<li>" + esc(ev) + "</li>";
@@ -1497,6 +1508,7 @@
     html += renderDecisionBlock();
     html += renderObjectReviewBlock();
     box.innerHTML = html;
+    hydrateMd(box);
   }
 
   function renderDecisionBlock() {
@@ -1509,7 +1521,8 @@
       '<div class="an-actions"><button type="button" data-dc-run="1"' + (running ? " disabled" : "") + ">" +
       (running ? "生成中…" : "生成结论") + "</button></div>";
     if (latest && latest.status === "done") {
-      html += '<p class="an-summary"><b>' + esc(latest.verdict) + "</b> · " + esc(latest.reason) + "</p>";
+      html += '<div class="an-summary"><b>' + esc(latest.verdict) + '</b><div class="md" data-md="' +
+        esc(latest.reason) + '"></div></div>';
       if ((latest.focus || []).length) {
         html += '<div class="an-facts"><h4>先补什么</h4><ul>' + latest.focus.map(function (item, i) {
           return "<li><b>" + esc(item.area) + "</b> —— " + esc(item.why) + "</li>";
@@ -1522,7 +1535,8 @@
               '<td class="dim">' + esc(item.why) + "</td></tr>";
           }).join("") + "</tbody></table>";
       }
-      if (latest.budget) html += '<p class="an-notes">预算口径：' + esc(latest.budget) + "</p>";
+      if (latest.budget) html += '<div class="an-notes">预算口径：<div class="md" data-md="' +
+        esc(latest.budget) + '"></div></div>';
       if ((latest.risks || []).length) {
         html += '<div class="an-facts"><h4>风险与前提</h4><ul>' +
           latest.risks.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>";
@@ -2806,14 +2820,20 @@
         : "解析预览 · " + (row.chars || 0) + " 字";
       det.appendChild(sum);
       var body = document.createElement("div");
-      if (row.kind === "text" || row.kind === "html" || row.kind === "json") {
-        body.className = "src-preview md";
-        renderMd(body, row.preview);
-      } else {
-        body.className = "src-preview";
-        body.textContent = row.preview;
-      }
+      body.className = "src-preview md";
+      renderMd(body, row.preview);
       det.appendChild(body);
+      det.addEventListener("toggle", function () {
+        if (!det.open || det.getAttribute("data-full") === "1") return;
+        if ((row.chars || 0) <= (row.preview || "").length + 40) return;
+        det.setAttribute("data-full", "1");
+        api("projects/" + encodeURIComponent(state.project) + "/sources/text?name=" +
+            encodeURIComponent(row.name)).then(function (data) {
+          renderMd(body, data.text || row.preview || "");
+        }).catch(function () {
+          det.removeAttribute("data-full");
+        });
+      });
       card.appendChild(det);
     }
 

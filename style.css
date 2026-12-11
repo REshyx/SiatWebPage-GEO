@@ -2439,3 +2439,14 @@ button svg { flex: 0 0 auto; }
   background: var(--paper-2); color: var(--accent); text-decoration: none; font-size: 12px; }
 .out-pdf:hover { background: var(--accent-soft); }
 .analysis-tab-static { font-size: 13px; font-weight: 600; color: var(--ink); padding: 4px 0; }
+
+/* Markdown 渲染块：资料预览 / 采集原文 / 分析解读 */
+.src-preview.md { max-height: 460px; overflow: auto; padding: 8px 10px; background: var(--paper-2); border-radius: var(--r-sm); }
+.src-preview.md table { font-size: 12px; width: max-content; min-width: 100%; table-layout: auto; }
+.src-preview.md td, .src-preview.md th { max-width: 340px; }
+.dump-answer .md { max-height: 560px; overflow: auto; padding: 10px 12px; background: var(--paper-2);
+  border-radius: var(--r-sm); font-size: 13.5px; line-height: 1.8; }
+.dump-answer .md table { font-size: 12.5px; }
+.an-summary .md p:last-child, .an-finding .md p:last-child { margin-bottom: 0; }
+.an-notes .md { display: inline-block; }
+.an-notes .md p { margin: 4px 0; }
