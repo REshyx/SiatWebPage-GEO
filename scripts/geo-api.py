@@ -6940,6 +6940,347 @@ def object_review(project: Path, kind: str, target: str) -> dict:
     raise ValueError("kind 只能是 report / source / media")
 
 
+# ---------- 指标 DSL（2026-12-13）：只读执行器 + 指标注册表 ----------
+# 边界：AI 可以写 spec，但不能写任意代码；执行器只认下面这些原语。
+METRIC_DIR = "指标"
+METRIC_ADHOC_DIR = "ad-hoc"
+
+METRIC_SOURCES = {
+    "queries": {
+        "label": "提问单",
+        "rows": lambda p: research_queries(p),
+        "fields": {
+            "id": "str", "text": "str", "intent": "str", "topic": "str",
+            "funnel": "str", "channel": "str", "origin": "str",
+        },
+    },
+    "runs": {
+        "label": "采集",
+        "rows": lambda p: jsonl_rows(research_root(p) / RESEARCH_RUNS),
+        "fields": {
+            "id": "str", "queryId": "str", "platform": "str", "mode": "str",
+            "ok": "bool", "citations": "num", "recCount": "num",
+            "brandMentioned": "bool",
+        },
+    },
+    "sources": {
+        "label": "引用",
+        "rows": lambda p: jsonl_rows(research_root(p) / RESEARCH_SOURCES),
+        "fields": {
+            "runId": "str", "queryId": "str", "platform": "str", "url": "str",
+            "domain": "str", "type": "str",
+        },
+    },
+    "recs": {
+        "label": "推荐",
+        "rows": lambda p: jsonl_rows(research_root(p) / RESEARCH_RECS),
+        "fields": {
+            "runId": "str", "queryId": "str", "platform": "str", "entity": "str",
+            "entityType": "str", "rank": "num", "supportedBy": "str",
+        },
+    },
+}
+
+METRIC_KINDS = {
+    "count": "条数",
+    "distinct": "去重数",
+    "sum": "合计",
+    "avg": "平均",
+}
+METRIC_FILTER_OPS = ("=", "!=", "in", "contains", "gt", "gte", "lt", "lte", "empty", "not_empty")
+METRIC_FIELD_LABELS = {
+    "id": "编号", "text": "提问", "intent": "意图", "topic": "主题", "funnel": "决策阶段",
+    "channel": "渠道", "origin": "来源", "queryId": "提问编号", "platform": "平台",
+    "mode": "模式", "ok": "成功", "citations": "引用数", "recCount": "推荐数",
+    "brandMentioned": "提及品牌", "runId": "采集编号", "url": "链接", "domain": "域名",
+    "type": "来源类型", "entity": "实体", "entityType": "实体类型", "rank": "位次",
+    "supportedBy": "证据",
+}
+
+
+def metric_root(project: Path) -> Path:
+    root = project / METRIC_DIR
+    (root / METRIC_ADHOC_DIR).mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def metric_registry_file(project: Path) -> Path:
+    return metric_root(project) / "registry.json"
+
+
+def metric_registry_read(project: Path) -> dict:
+    file = metric_registry_file(project)
+    if not file.is_file():
+        return {"items": []}
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"items": []}
+    items = data.get("items") if isinstance(data, dict) else []
+    return {"items": items if isinstance(items, list) else []}
+
+
+def metric_registry_write(project: Path, data: dict) -> None:
+    file = metric_registry_file(project)
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(file)
+
+
+def metric_adhoc_file(project: Path, mid: str) -> Path:
+    clean = re.sub(r"[^A-Za-z0-9._-]+", "_", str(mid or ""))[:64]
+    if not clean:
+        raise ValueError("指标编号无效")
+    return metric_root(project) / METRIC_ADHOC_DIR / (clean + ".json")
+
+
+def metric_adhoc_write(project: Path, rec: dict) -> None:
+    file = metric_adhoc_file(project, str(rec.get("id") or ""))
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(file)
+
+
+def metric_adhoc_list(project: Path) -> list[dict]:
+    rows = []
+    for file in sorted((metric_root(project) / METRIC_ADHOC_DIR).glob("m-*.json"), reverse=True):
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            rows.append(data)
+    return rows
+
+
+def metric_sources_public() -> list[dict]:
+    out = []
+    for key, spec in METRIC_SOURCES.items():
+        out.append({
+            "id": key, "label": spec["label"],
+            "fields": [{"id": f, "label": METRIC_FIELD_LABELS.get(f, f), "type": t}
+                       for f, t in spec["fields"].items()],
+        })
+    return out
+
+
+def _metric_text(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _metric_number(value) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _metric_filter(row: dict, flt: dict) -> bool:
+    field = str(flt.get("field") or "")
+    op = str(flt.get("op") or "=")
+    want = flt.get("value")
+    actual = row.get(field)
+    if op == "empty":
+        return actual in (None, "", [], {})
+    if op == "not_empty":
+        return actual not in (None, "", [], {})
+    if op in ("gt", "gte", "lt", "lte"):
+        left, right = _metric_number(actual), _metric_number(want)
+        return {"gt": left > right, "gte": left >= right,
+                "lt": left < right, "lte": left <= right}[op]
+    if op == "in":
+        values = want if isinstance(want, list) else [want]
+        return _metric_text(actual) in {_metric_text(v) for v in values}
+    if op == "contains":
+        return _metric_text(want) in _metric_text(actual)
+    if op == "!=":
+        return _metric_text(actual) != _metric_text(want)
+    return _metric_text(actual) == _metric_text(want)
+
+
+def metric_validate_spec(spec: dict) -> dict:
+    if not isinstance(spec, dict):
+        raise ValueError("spec 必须是对象")
+    source = str(spec.get("source") or "").strip()
+    if source not in METRIC_SOURCES:
+        raise ValueError("source 只能是 " + " / ".join(METRIC_SOURCES))
+    meta = METRIC_SOURCES[source]
+    metric = str(spec.get("metric") or "count").strip()
+    if metric not in METRIC_KINDS:
+        raise ValueError("metric 只能是 " + " / ".join(METRIC_KINDS))
+    group_by = str(spec.get("group_by") or "").strip()
+    field = str(spec.get("field") or "").strip()
+    if group_by and group_by not in meta["fields"]:
+        raise ValueError("group_by 不在 %s 的字段里" % source)
+    if metric in ("distinct", "sum", "avg"):
+        if not field:
+            raise ValueError(metric + " 必须给 field")
+        if field not in meta["fields"]:
+            raise ValueError("field 不在 %s 的字段里" % source)
+        if metric in ("sum", "avg") and meta["fields"][field] != "num":
+            raise ValueError(metric + " 的 field 必须是数值字段")
+    filters = spec.get("filters") or []
+    if not isinstance(filters, list):
+        raise ValueError("filters 必须是数组")
+    clean_filters = []
+    for item in filters[:8]:
+        if not isinstance(item, dict):
+            raise ValueError("filters 的每一项必须是对象")
+        f = str(item.get("field") or "").strip()
+        op = str(item.get("op") or "=").strip()
+        if f not in meta["fields"]:
+            raise ValueError("过滤字段 %s 不在 %s 里" % (f, source))
+        if op not in METRIC_FILTER_OPS:
+            raise ValueError("过滤操作只能是 " + " / ".join(METRIC_FILTER_OPS))
+        clean_filters.append({"field": f, "op": op, "value": item.get("value")})
+    order = str(spec.get("order") or "desc").strip()
+    if order not in ("desc", "asc"):
+        raise ValueError("order 只能是 desc / asc")
+    try:
+        limit = int(spec.get("limit") or 20)
+    except (TypeError, ValueError):
+        raise ValueError("limit 必须是整数")
+    limit = max(1, min(50, limit))
+    title = str(spec.get("title") or "").strip()[:80]
+    return {
+        "source": source, "metric": metric, "group_by": group_by,
+        "field": field, "filters": clean_filters, "order": order,
+        "limit": limit, "title": title,
+    }
+
+
+def _metric_aggregate(rows: list[dict], metric: str, field: str) -> float:
+    if metric == "count":
+        return float(len(rows))
+    if metric == "distinct":
+        return float(len({_metric_text(row.get(field)) for row in rows if _metric_text(row.get(field))}))
+    values = [_metric_number(row.get(field)) for row in rows]
+    if metric == "sum":
+        return round(sum(values), 2)
+    return round(sum(values) / len(values), 2) if values else 0.0
+
+
+def _metric_display(metric: str, value: float):
+    return int(value) if metric in ("count", "distinct") else value
+
+
+def metric_run_spec(project: Path, spec: dict, save: bool = True) -> dict:
+    clean = metric_validate_spec(spec)
+    meta = METRIC_SOURCES[clean["source"]]
+    rows = [row for row in meta["rows"](project) if isinstance(row, dict)]
+    picked = [row for row in rows if all(_metric_filter(row, flt) for flt in clean["filters"])]
+    metric = clean["metric"]
+    field = clean["field"]
+    group_by = clean["group_by"]
+    total = _metric_aggregate(picked, metric, field)
+    if group_by:
+        groups: dict[str, list[dict]] = {}
+        for row in picked:
+            name = _metric_text(row.get(group_by)) or "未标"
+            groups.setdefault(name, []).append(row)
+        computed = [(name, _metric_aggregate(group, metric, field)) for name, group in groups.items()]
+        computed.sort(key=lambda item: item[1], reverse=(clean["order"] == "desc"))
+        computed = computed[:clean["limit"]]
+        show_share = metric in ("count", "sum")
+        columns = [METRIC_FIELD_LABELS.get(group_by, group_by), METRIC_KINDS[metric]]
+        if show_share:
+            columns.append("占比%")
+        out_rows = []
+        for name, value in computed:
+            row = [name, _metric_display(metric, value)]
+            if show_share:
+                row.append(pct(value, total))
+            out_rows.append(row)
+    else:
+        columns = [METRIC_KINDS[metric]]
+        out_rows = [[_metric_display(metric, total)]]
+    title_parts = [meta["label"]]
+    if group_by:
+        title_parts.append(METRIC_FIELD_LABELS.get(group_by, group_by))
+    title_parts.append(METRIC_KINDS[metric])
+    title = clean["title"] or " · ".join(title_parts)
+    result = {
+        "id": "m-%d" % int(time.time() * 1000),
+        "at": research_now(),
+        "source": clean["source"],
+        "sourceLabel": meta["label"],
+        "metric": metric,
+        "groupBy": group_by,
+        "field": field,
+        "title": title,
+        "spec": clean,
+        "columns": columns,
+        "rows": out_rows,
+        "total": _metric_display(metric, total),
+        "matched": len(picked),
+        "scanned": len(rows),
+        "notes": [
+            "口径：%s，过滤后 %d 条，扫描 %d 条。" % (METRIC_KINDS[metric], len(picked), len(rows)),
+            "这是确定性执行结果，同一 spec + 同一份 dump 可复算。",
+        ],
+        "promotedTo": "",
+    }
+    if save:
+        metric_adhoc_write(project, result)
+    return result
+
+
+def metric_promote(project: Path, adhoc_id: str, name: str, desc: str = "") -> dict:
+    rec = next((row for row in metric_adhoc_list(project) if str(row.get("id")) == str(adhoc_id)), None)
+    if not rec:
+        raise FileNotFoundError
+    if rec.get("promotedTo"):
+        return next((item for item in metric_registry_read(project)["items"]
+                     if item.get("id") == rec["promotedTo"]), {"id": rec["promotedTo"]})
+    clean_name = re.sub(r"\s+", " ", str(name or "")).strip()[:40]
+    if len(clean_name) < 2:
+        raise ValueError("指标名至少 2 个字")
+    entry = {
+        "id": "mt-%d" % int(time.time() * 1000),
+        "name": clean_name,
+        "desc": str(desc or "")[:200],
+        "source": rec.get("source"),
+        "spec": rec.get("spec"),
+        "columns": rec.get("columns"),
+        "rows": rec.get("rows"),
+        "status": "active",
+        "version": 1,
+        "created": research_now(),
+        "from": rec.get("id"),
+    }
+    data = metric_registry_read(project)
+    data["items"].insert(0, entry)
+    metric_registry_write(project, data)
+    rec["promotedTo"] = entry["id"]
+    rec["promotedAt"] = entry["created"]
+    metric_adhoc_write(project, rec)
+    return entry
+
+
+def metric_state(project: Path) -> dict:
+    registry = metric_registry_read(project)["items"]
+    adhoc = []
+    for row in metric_adhoc_list(project)[:20]:
+        adhoc.append({
+            "id": row.get("id"), "at": row.get("at"), "title": row.get("title"),
+            "source": row.get("source"), "sourceLabel": row.get("sourceLabel"),
+            "metric": row.get("metric"), "groupBy": row.get("groupBy"),
+            "rows": len(row.get("rows") or []), "promotedTo": row.get("promotedTo") or "",
+        })
+    return {
+        "sources": metric_sources_public(),
+        "kinds": [{"id": k, "label": v} for k, v in METRIC_KINDS.items()],
+        "filters": list(METRIC_FILTER_OPS),
+        "fieldLabels": METRIC_FIELD_LABELS,
+        "registry": registry[:30],
+        "adhoc": adhoc,
+    }
+
+
 def build_board(project: Path, kind: str) -> dict:
     ensure_layout(project)
     meta = read_meta(project)
@@ -8158,6 +8499,17 @@ class Handler(BaseHTTPRequestHandler):
             except FileNotFoundError:
                 self._json(404, {"ok": False, "error": "没有这份分析"})
             return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "metrics":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "metrics": metric_state(path)})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "reports":
             try:
                 path = project_dir(parts[1])
@@ -8650,6 +9002,40 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True, "materialized": out})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "metrics" and parts[3] == "run":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                spec = payload.get("spec") if isinstance(payload.get("spec"), dict) else payload
+                result = metric_run_spec(path, spec)
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "metric": result})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "metrics" and parts[3] == "promote":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                entry = metric_promote(
+                    path,
+                    str(payload.get("id") or payload.get("adhocId") or ""),
+                    str(payload.get("name") or ""),
+                    str(payload.get("desc") or ""),
+                )
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这条指标"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "metric": entry})
             return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "analysis" and parts[3] == "run":
             try:
