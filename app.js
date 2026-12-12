@@ -1208,7 +1208,7 @@
     var card = document.createElement("section");
     card.className = "agent-card";
     var h = document.createElement("h3");
-    h.textContent = "项目";
+    h.textContent = "项目操作";
     var hint = document.createElement("p");
     hint.className = "hint";
     hint.textContent = "导出本项目的交付包，或回到项目列表换一个项目。";
