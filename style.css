@@ -2752,3 +2752,64 @@ button svg { flex: 0 0 auto; }
 @media (max-width: 700px) {
   .wb-slots { max-height: 150px; }
 }
+
+.wb-presets-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; margin-bottom: 8px; }
+.wb-presets { margin-bottom: 0; }
+.wb-preset-add {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--line-2);
+  background: transparent;
+  color: var(--faint);
+  font-size: 12px;
+}
+.wb-preset-add:hover { border-color: var(--accent-line); color: var(--accent); background: var(--accent-soft); }
+.wb-preset-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.wb-preset-custom > button:first-child {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+}
+.wb-preset-del {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 14px;
+  line-height: 1;
+}
+.wb-preset-del:hover { color: var(--bad); background: var(--bad-soft); }
+.wb-history-tools { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.wb-history-tools input { flex: 1 1 180px; min-width: 0; padding: 6px 8px; font-size: 12.5px; }
+.wb-history-tools select { flex: 0 0 auto; width: auto; min-width: 96px; padding: 6px 8px; font-size: 12.5px; }
+.wb-history-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.wb-history-row:last-child { border-bottom: 0; }
+.wb-history-row .grow { flex: 1 1 auto; min-width: 0; }
+.wb-history-row b { display: block; font-size: 12.5px; color: var(--ink); }
+.wb-history-row span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-history-row .mini { flex: 0 0 auto; }
+.wb-history-empty { padding: 18px; text-align: center; color: var(--faint); font-size: 12.5px; }
+@media (max-width: 700px) {
+  .wb-history-row { flex-wrap: wrap; }
+  .wb-history-row .mini { margin-left: 0; }
+}

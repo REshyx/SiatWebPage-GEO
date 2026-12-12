@@ -189,12 +189,16 @@
         <div class="analysis-bar section-toolbar wb-toolbar">
           <span class="analysis-tab-static">立项工作台</span>
           <span class="toolbar-note" id="wb-meta"></span>
+          <button type="button" id="wb-history" class="mini" title="全部运行记录">运行记录</button>
           <button type="button" id="wb-refresh" class="mini" title="重新读取">刷新</button>
         </div>
         <div class="wb-layout">
           <div class="wb-main">
             <section class="wb-card wb-composer">
-              <div class="wb-presets" id="wb-presets"></div>
+              <div class="wb-presets-row">
+                <div class="wb-presets" id="wb-presets"></div>
+                <button type="button" id="wb-save-preset" class="wb-preset-add">+ 存为预设</button>
+              </div>
               <textarea id="wb-prompt" rows="3" placeholder="这一轮想让模型做什么…例如：先算问法分布，再写一份用户搜索报告并保存。"></textarea>
               <div class="wb-slots-head">
                 <span class="label">工具槽</span>

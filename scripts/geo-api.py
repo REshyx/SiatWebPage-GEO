@@ -7424,10 +7424,112 @@ def workbench_slim_run(run: dict, with_steps: bool = True) -> dict:
     return {
         "id": run.get("id"), "at": run.get("at"), "kind": run.get("kind"),
         "status": run.get("status"), "prompt": run.get("prompt") or "",
-        "model": run.get("model") or "", "tools": run.get("tools") or [],
+        "model": run.get("model") or "", "effort": run.get("effort") or "",
+        "tools": run.get("tools") or [],
         "text": str(run.get("text") or "")[:8000], "error": run.get("error") or "",
         "steps": steps, "artifacts": run.get("artifacts") or [],
     }
+
+
+def workbench_run_brief(run: dict) -> dict:
+    steps = [step for step in (run.get("steps") or []) if isinstance(step, dict)]
+    return {
+        "id": run.get("id"), "at": run.get("at"), "kind": run.get("kind"),
+        "status": run.get("status"), "prompt": str(run.get("prompt") or "")[:300],
+        "model": run.get("model") or "", "effort": run.get("effort") or "",
+        "tools": run.get("tools") or [],
+        "text": str(run.get("text") or "")[:300],
+        "stepCount": len(steps),
+        "artifactCount": len(run.get("artifacts") or []),
+        "error": str(run.get("error") or "")[:300],
+    }
+
+
+def workbench_runs_page(project: Path, limit: int = 50, offset: int = 0,
+                        q: str = "", status: str = "", kind: str = "") -> dict:
+    rows = workbench_run_list(project)
+    needle = str(q or "").strip().lower()
+    if status:
+        rows = [row for row in rows if str(row.get("status") or "") == status]
+    if kind:
+        rows = [row for row in rows if str(row.get("kind") or "") == kind]
+    if needle:
+        def hit(row):
+            blob = " ".join([str(row.get("prompt") or ""), " ".join(row.get("tools") or []),
+                             str(row.get("text") or ""), str(row.get("error") or "")]).lower()
+            return needle in blob
+        rows = [row for row in rows if hit(row)]
+    total = len(rows)
+    limit = max(1, min(200, int(limit or 50)))
+    offset = max(0, int(offset or 0))
+    return {
+        "runs": [workbench_run_brief(row) for row in rows[offset:offset + limit]],
+        "total": total, "offset": offset, "limit": limit,
+    }
+
+
+WORKBENCH_PROMPTS = "prompts.json"
+
+
+def workbench_prompt_file(project: Path) -> Path:
+    return workbench_root(project) / WORKBENCH_PROMPTS
+
+
+def workbench_prompts_read(project: Path) -> list[dict]:
+    file = workbench_prompt_file(project)
+    if not file.is_file():
+        return []
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    items = data.get("items") if isinstance(data, dict) else []
+    if not isinstance(items, list):
+        return []
+    return [item for item in items if isinstance(item, dict) and item.get("id")][:20]
+
+
+def workbench_prompts_write(project: Path, items: list[dict]) -> None:
+    file = workbench_prompt_file(project)
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"items": items[:20]}, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(file)
+
+
+def workbench_prompt_save(project: Path, name: str, prompt: str, tools: list[str]) -> dict:
+    clean_name = re.sub(r"\s+", " ", str(name or "")).strip()[:30]
+    text = str(prompt or "").strip()
+    if len(clean_name) < 1:
+        raise ValueError("预设名不能为空")
+    if len(text) < 4:
+        raise ValueError("指令太短")
+    if len(text) > 4000:
+        raise ValueError("指令太长")
+    picked = [tid for tid in (tools or []) if tid in WORKBENCH_TOOLS and WORKBENCH_TOOLS[tid].get("agent")]
+    now = research_now()
+    items = workbench_prompts_read(project)
+    existing = next((item for item in items if str(item.get("name")) == clean_name), None)
+    if existing:
+        existing.update({"prompt": text, "tools": picked, "updated": now})
+        item = existing
+    else:
+        if len(items) >= 20:
+            raise ValueError("自定义预设最多 20 条")
+        item = {"id": "wp-%d" % int(time.time() * 1000), "name": clean_name,
+                "prompt": text, "tools": picked, "created": now, "updated": now}
+        items.insert(0, item)
+    workbench_prompts_write(project, items)
+    return item
+
+
+def workbench_prompt_delete(project: Path, pid: str) -> bool:
+    items = workbench_prompts_read(project)
+    left = [item for item in items if str(item.get("id")) != str(pid)]
+    if len(left) == len(items):
+        return False
+    workbench_prompts_write(project, left)
+    return True
+
 
 
 def workbench_tool_preview(result) -> dict:
@@ -8203,7 +8305,7 @@ def workbench_agent_start(project: Path, prompt: str, tool_ids: list[str],
     rid = "wb-%d" % int(time.time() * 1000)
     run = {
         "id": rid, "at": research_now(), "kind": "agent", "status": "running",
-        "prompt": text, "model": chosen, "tools": enabled,
+        "prompt": text, "model": chosen, "effort": effort, "tools": enabled,
         "steps": [], "text": "", "error": "", "artifacts": [],
     }
     workbench_run_write(project, run)
@@ -8220,7 +8322,7 @@ def workbench_direct_run(project: Path, tool_id: str, args: dict) -> dict:
     rid = "wb-%d" % int(time.time() * 1000)
     run = {
         "id": rid, "at": research_now(), "kind": "tool", "status": "running",
-        "prompt": "", "model": "", "tools": [tid], "steps": [], "text": "", "error": "",
+        "prompt": "", "model": "", "effort": "", "tools": [tid], "steps": [], "text": "", "error": "",
         "artifacts": [],
     }
     started = time.time()
@@ -8267,6 +8369,7 @@ def workbench_state(project: Path) -> dict:
     return {
         "tools": workbench_tools_public(),
         "presets": workbench_presets(),
+        "customPresets": workbench_prompts_read(project),
         "recipes": [{"id": key, "title": value["title"], "desc": value["desc"]}
                     for key, value in ANALYSIS_RECIPES.items()],
         "templates": [{"id": key, "title": value["title"], "subtitle": value["subtitle"],
@@ -9472,6 +9575,25 @@ class Handler(BaseHTTPRequestHandler):
             except FileNotFoundError:
                 self._json(404, {"ok": False, "error": "没有这个项目"})
             return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "workbench" and parts[3] == "runs":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                page = workbench_runs_page(
+                    path,
+                    int((qs.get("limit") or ["50"])[0] or 50),
+                    int((qs.get("offset") or ["0"])[0] or 0),
+                    (qs.get("q") or [""])[0],
+                    (qs.get("status") or [""])[0],
+                    (qs.get("kind") or [""])[0],
+                )
+                self._json(200, {"ok": True, **page})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
         if len(parts) == 5 and parts[0] == "projects" and parts[2] == "workbench" and parts[3] == "runs":
             try:
                 path = project_dir(parts[1])
@@ -10045,6 +10167,32 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "kind": result.get("kind"),
                              "artifact": result.get("artifact")})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "workbench" and parts[3] == "prompts":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                action = str(payload.get("action") or "save")
+                if action == "delete":
+                    deleted = workbench_prompt_delete(path, str(payload.get("id") or ""))
+                    self._json(200, {"ok": True, "deleted": deleted,
+                                     "prompts": workbench_prompts_read(path)})
+                    return
+                item = workbench_prompt_save(
+                    path,
+                    str(payload.get("name") or ""),
+                    str(payload.get("prompt") or ""),
+                    [str(x) for x in (payload.get("tools") or [])],
+                )
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "prompt": item,
+                             "prompts": workbench_prompts_read(path)})
             return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "metrics" and parts[3] == "promote":
             try:
