@@ -16,7 +16,7 @@
     docs: { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false },
     research: { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "", detail: {}, mode: "cite",
       tab: "ask", draft: "", origin: "collected", channel: "", perModel: 20 },
-    analysis: { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null },
+    analysis: { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null, wb: null, wbRun: null, wbDraft: "", wbTools: null, wbPoll: 0, wbModal: null },
     media: { items: [], models: [], loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 },
     sources: []
   };
@@ -1322,23 +1322,840 @@
 
   function openAnalysis() {
     if (!state.project) return;
-    if (!state.docs.loaded) {
-      loadDocs().then(function () { openAnalysis(); });
-      return;
-    }
-    if ($("analysis-v2")) $("analysis-v2").hidden = false;
-    loadAnalysis();
-    loadMedia(true);
-    paintAnalysisMeta();
+    loadWorkbench();
   }
 
-  // ---------- 分析方案：指标由服务端算，模型只写解读 ----------
+  // ---------- 立项工作台：提示词 + 工具槽 + 轨迹 + 产物 ----------
+
+  var WB_DEFAULT_TOOLS = [
+    "analysis.compute", "analysis.save", "report.data", "report.save",
+    "decision.data", "decision.save", "review.object", "metric.run",
+    "artifact.list", "artifact.read", "deliver.materialize"
+  ];
+  var WB_PRESET_TOOLS = {
+    metrics: ["analysis.compute", "analysis.save", "metric.run", "artifact.list"],
+    report: ["report.data", "report.save", "artifact.list"],
+    decision: ["decision.data", "decision.save", "artifact.list"],
+    review: ["report.review", "review.object", "artifact.list"]
+  };
+
+  function wbToolList() {
+    return (state.analysis.wb && state.analysis.wb.tools) || [];
+  }
+
+  function wbTool(id) {
+    return wbToolList().filter(function (row) { return row.id === id; })[0] || null;
+  }
+
+  function defaultWbTools(wb) {
+    var available = {};
+    ((wb && wb.tools) || []).forEach(function (row) {
+      if (row.agent) available[row.id] = true;
+    });
+    var picked = WB_DEFAULT_TOOLS.filter(function (id) { return available[id]; });
+    if (!picked.length) {
+      picked = ((wb && wb.tools) || []).filter(function (row) { return row.agent; })
+        .map(function (row) { return row.id; });
+    }
+    return picked;
+  }
+
+  function wbSetRunBtn(running) {
+    var btn = $("wb-run");
+    if (!btn) return;
+    btn.disabled = !!running;
+    btn.textContent = running ? "运行中…" : "运行";
+  }
+
+  function loadWorkbench(keep) {
+    if (!state.project) return Promise.resolve();
+    var pid = state.project;
+    return api("projects/" + encodeURIComponent(pid) + "/workbench").then(function (data) {
+      if (state.project !== pid) return;
+      var wb = data.workbench || {};
+      state.analysis.wb = wb;
+      if (!state.analysis.wbTools) state.analysis.wbTools = defaultWbTools(wb);
+      var runs = wb.runs || [];
+      var selected = state.analysis.wbRun;
+      if (!selected && runs.length) selected = runs[0];
+      else if (selected) {
+        var hit = runs.filter(function (row) { return row.id === selected.id; })[0];
+        if (hit && (hit.steps || []).length) selected = hit;
+      }
+      state.analysis.wbRun = selected || null;
+      renderWorkbench();
+      wbSetRunBtn(!!wb.running);
+      if (wb.running) startWbPoll(wb.running, pid);
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  function startWbPoll(id, pid, attempt) {
+    attempt = attempt || 0;
+    if (state.analysis.wbPoll) clearTimeout(state.analysis.wbPoll);
+    state.analysis.wbPoll = setTimeout(function () {
+      state.analysis.wbPoll = 0;
+      api("projects/" + encodeURIComponent(pid) + "/workbench/runs/" + encodeURIComponent(id))
+        .then(function (data) {
+          if (state.project !== pid) return;
+          state.analysis.wbRun = data.run;
+          renderWbTrace();
+          if (data.run.status === "running") {
+            startWbPoll(id, pid, 0);
+          } else {
+            wbSetRunBtn(false);
+            loadWorkbench(true);
+            toast(data.run.status === "done" ? "这一轮跑完了" : "这一轮失败了", data.run.status !== "done");
+          }
+        }).catch(function (err) {
+          if (attempt < 3) {
+            startWbPoll(id, pid, attempt + 1);
+          } else {
+            toast("读取运行轨迹失败：" + err.message, true);
+          }
+        });
+    }, 1800);
+  }
+
+  function renderWorkbench() {
+    renderWbMeta();
+    renderWbPresets();
+    renderWbModels();
+    renderWbSlots();
+    renderWbTools();
+    renderWbArtifacts();
+    renderWbMetrics();
+    renderWbTrace();
+    var prompt = $("wb-prompt");
+    if (prompt) prompt.value = state.analysis.wbDraft || "";
+  }
+
+  function renderWbMeta() {
+    var el = $("wb-meta");
+    if (!el) return;
+    var wb = state.analysis.wb || {};
+    var dump = wb.dump || {};
+    var parts = [
+      "提问 " + (dump.queries || 0),
+      "采集 " + (dump.runs || 0),
+      "引用 " + (dump.sources || 0),
+      "推荐 " + (dump.recs || 0)
+    ];
+    if (wb.running) parts.push("运行中");
+    el.textContent = parts.join(" · ");
+  }
+
+  function renderWbPresets() {
+    var box = $("wb-presets");
+    if (!box) return;
+    var presets = (state.analysis.wb && state.analysis.wb.presets) || [];
+    box.innerHTML = presets.map(function (row) {
+      return '<button type="button" data-wb-preset="' + esc(row.id) + '">' + esc(row.label) + "</button>";
+    }).join("");
+  }
+
+  function renderWbModels() {
+    var sel = $("wb-model");
+    if (!sel) return;
+    var models = (state.analysis.wb && state.analysis.wb.models) || state.models || [];
+    var current = sel.value;
+    sel.innerHTML = models.map(function (m) {
+      return '<option value="' + esc(m) + '">' + esc(m) + "</option>";
+    }).join("");
+    if (current && models.indexOf(current) >= 0) sel.value = current;
+  }
+
+  function renderWbSlots() {
+    var box = $("wb-slots");
+    if (!box) return;
+    var picked = state.analysis.wbTools || [];
+    var tools = wbToolList().filter(function (row) { return row.agent; });
+    var html = "";
+    var group = "";
+    tools.forEach(function (row) {
+      if (row.group !== group) {
+        group = row.group;
+        html += '<span class="wb-slot-group">' + esc(group) + "</span>";
+      }
+      var on = picked.indexOf(row.id) >= 0;
+      html += '<button type="button" class="wb-slot' + (on ? " on" : "") + '" data-wb-slot="' +
+        esc(row.id) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' +
+        esc(row.desc) + '">' + esc(row.label) + "</button>";
+    });
+    box.innerHTML = html || '<span class="hint">工具还没加载。</span>';
+  }
+
+  function renderWbTools() {
+    var box = $("wb-tools");
+    if (!box) return;
+    var tools = wbToolList().filter(function (row) { return row.direct; });
+    box.innerHTML = tools.map(function (row) {
+      return '<button type="button" class="wb-tool" data-wb-tool="' + esc(row.id) + '">' +
+        "<b>" + esc(row.label) + "</b><span>" + esc(row.desc) + "</span></button>";
+    }).join("") || '<p class="wb-tools-empty">还没有直接工具。</p>';
+  }
+
+  function renderWbArtifacts() {
+    var box = $("wb-artifacts");
+    if (!box) return;
+    var a = (state.analysis.wb && state.analysis.wb.artifacts) || {};
+    var groups = [
+      ["analyses", "分析", function (row) {
+        return { kind: "analysis", id: row.id, label: (row.recipe || row.id) + " · " + (row.status || ""), meta: shortStamp(row.at) };
+      }],
+      ["reports", "报告", function (row) {
+        return { kind: "report", id: row.id, label: row.title || row.id, meta: row.status || "" };
+      }],
+      ["decisions", "结论", function (row) {
+        return { kind: "decision", id: row.id, label: row.verdict || row.id, meta: shortStamp(row.at) };
+      }],
+      ["deliverables", "交付物", function (row) {
+        return { kind: "deliverable", id: row.id, label: row.title || row.id, meta: (row.chars || 0) + " 字" };
+      }]
+    ];
+    var html = "";
+    groups.forEach(function (g) {
+      var rows = (a[g[0]] || []).slice(0, 6);
+      if (!rows.length) return;
+      html += '<div class="wb-art-group"><h4>' + g[1] + "</h4>" + rows.map(function (row) {
+        var item = g[2](row);
+        return '<button type="button" class="wb-art-item" data-wb-artifact-kind="' + item.kind +
+          '" data-wb-artifact-id="' + esc(item.id) + '"><span>' + esc(item.label) +
+          "</span><em>" + esc(item.meta || "") + "</em></button>";
+      }).join("") + "</div>";
+    });
+    box.innerHTML = html || '<p class="wb-artifacts-empty">还没有产物。跑一轮分析或报告就会出现在这里。</p>';
+    var note = $("wb-artifacts-note");
+    if (note) {
+      var n = ((a.analyses || []).length + (a.reports || []).length +
+        (a.decisions || []).length + (a.deliverables || []).length);
+      note.textContent = n ? n + " 项" : "";
+    }
+  }
+
+  function renderWbMetrics() {
+    var box = $("wb-metrics");
+    if (!box) return;
+    var m = (state.analysis.wb && state.analysis.wb.metrics) || {};
+    var registry = m.registry || [];
+    var adhoc = m.adhoc || [];
+    var html = "";
+    if (registry.length) {
+      html += '<h4 class="wb-art-group-title">正式</h4>' + registry.slice(0, 8).map(function (row) {
+        return '<button type="button" class="wb-art-item" data-wb-artifact-kind="metric" data-wb-artifact-id="' +
+          esc(row.id) + '"><span>' + esc(row.name || row.id) + "</span><em>" + esc(row.source || "") + "</em></button>";
+      }).join("");
+    }
+    if (adhoc.length) {
+      html += '<h4 class="wb-art-group-title">临时</h4>' + adhoc.slice(0, 8).map(function (row) {
+        return '<button type="button" class="wb-art-item" data-wb-artifact-kind="metric" data-wb-artifact-id="' +
+          esc(row.id) + '"><span>' + esc(row.title || row.id) + "</span><em>" +
+          (row.promotedTo ? "已晋级" : "ad-hoc") + "</em></button>";
+      }).join("");
+    }
+    box.innerHTML = html || '<p class="wb-artifacts-empty">还没有指标。用 DSL 跑一个临时指标。</p>';
+  }
+
+  function wbTable(table) {
+    if (!table) return "";
+    var cols = table.columns || [];
+    var rows = table.rows || [];
+    return '<table class="wb-result-table"><thead><tr>' +
+      cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") +
+      "</tr></thead><tbody>" +
+      rows.slice(0, 10).map(function (row) {
+        return "<tr>" + row.map(function (cell) { return "<td>" + esc(cell) + "</td>"; }).join("") + "</tr>";
+      }).join("") + "</tbody></table>" +
+      (rows.length > 10 ? '<p class="hint">只显示前 10 行，共 ' + rows.length + " 行。</p>" : "") +
+      (table.note ? '<p class="hint">' + esc(table.note) + "</p>" : "");
+  }
+
+  function wbFacts(facts) {
+    if (!facts || !facts.length) return "";
+    return '<ul class="wb-facts">' + facts.slice(0, 12).map(function (x) {
+      return "<li>" + esc(x) + "</li>";
+    }).join("") + "</ul>";
+  }
+
+  function wbArtifactButton(kind, id, label) {
+    return '<button type="button" class="mini" data-wb-artifact-kind="' + esc(kind) +
+      '" data-wb-artifact-id="' + esc(id) + '">' + esc(label || (kind + " " + id)) + "</button>";
+  }
+
+  function wbResultHtml(result, compact) {
+    if (!result) return "";
+    if (result.error && !result.facts && !result.tables && !result.metric) {
+      return '<p class="an-error">' + esc(result.error) + "</p>";
+    }
+    var html = "";
+    if (result.facts) html += wbFacts(result.facts);
+    if (result.review) {
+      html += '<div class="wb-review">' + wbFacts(result.review.facts) +
+        ((result.review.tables || []).length
+          ? (compact
+            ? '<details class="wb-tables"><summary>审读表格（' + result.review.tables.length + '）</summary>' +
+              result.review.tables.map(wbTable).join("") + "</details>"
+            : result.review.tables.map(wbTable).join(""))
+          : "") + "</div>";
+    }
+    if (result.metric) {
+      html += '<div class="wb-metric-result"><b>' + esc(result.metric.title || result.metric.id) + "</b>" +
+        wbTable({ columns: result.metric.columns, rows: result.metric.rows, note: result.metric.notes && result.metric.notes[0] }) +
+        '<p class="hint">' + esc(result.metric.notes ? result.metric.notes.join("；") : "") + "</p></div>";
+    }
+    if (result.tables && result.tables.length) {
+      if (compact) {
+        html += '<details class="wb-tables"><summary>表格（' + result.tables.length + "）</summary>" +
+          result.tables.map(wbTable).join("") + "</details>";
+      } else {
+        html += result.tables.map(wbTable).join("");
+      }
+    }
+    if (result.text) html += '<pre class="wb-step-text">' + esc(result.text) + "</pre>";
+    if (result.body) html += '<pre class="wb-step-text">' + esc(result.body) + "</pre>";
+    if (result.url) {
+      html += '<p><a class="mini" href="' + esc(result.url) + '" target="_blank" rel="noopener">打开下载</a></p>';
+    }
+    if (result.runId) html += wbArtifactButton("analysis", result.runId, "查看分析 " + result.runId);
+    if (result.reportId) html += wbArtifactButton("report", result.reportId, "查看报告 " + result.reportId);
+    if (result.decisionId) html += wbArtifactButton("decision", result.decisionId, "查看结论 " + result.decisionId);
+    if (result.errors && result.errors.length) {
+      html += '<p class="an-error">' + result.errors.map(esc).join("；") + "</p>";
+    }
+    return html;
+  }
+
+  function wbStepHtml(step) {
+    if (step.type === "assistant") {
+      return '<div class="wb-step"><div class="wb-step-text">' + esc(step.text || "") + "</div></div>";
+    }
+    var ok = step.ok !== false;
+    return '<div class="wb-step">' +
+      '<div class="wb-step-head"><b>' + esc(step.label || step.name || "工具") + "</b>" +
+      '<span class="' + (ok ? "ok" : "bad") + '">' + (ok ? "成功" : "失败") + "</span>" +
+      (step.ms ? '<span class="hint">' + step.ms + "ms</span>" : "") +
+      "</div>" +
+      (step.error ? '<p class="an-error">' + esc(step.error) + "</p>" : "") +
+      wbResultHtml(step.result || {}, true) +
+      '<details><summary>参数 / 原始结果</summary><pre class="wb-step-text">' +
+      esc(JSON.stringify({ args: step.args || {}, result: step.result || {} }, null, 2).slice(0, 12000)) +
+      "</pre></details></div>";
+  }
+
+  function wbRunCard(run, compact) {
+    if (!run) return "";
+    var status = run.status || "done";
+    var statusLabel = status === "running" ? "运行中" : status === "failed" ? "失败" : "完成";
+    var kind = run.kind === "agent" ? "Agent" : "直接工具";
+    var html = '<div class="wb-run-card ' + esc(status) + '">' +
+      '<div class="wb-run-head"><b>' + esc(kind) + "</b>" +
+      '<span class="wb-run-status ' + esc(status) + '">' + statusLabel + "</span>" +
+      (run.model ? '<span class="hint">' + esc(run.model) + "</span>" : "") +
+      '<span class="hint">' + esc(shortStamp(run.at)) + "</span></div>";
+    if (run.prompt) html += '<p class="wb-run-prompt">' + esc(run.prompt) + "</p>";
+    if (!compact) {
+      (run.steps || []).forEach(function (step) { html += wbStepHtml(step); });
+      if (run.text && !(run.steps || []).some(function (s) { return s.type === "assistant" && s.text === run.text; })) {
+        html += '<div class="wb-run-text">' + esc(run.text) + "</div>";
+      }
+      if (status === "running") html += '<p class="hint">还在跑，页面会自动刷新…</p>';
+      if (run.error) html += '<p class="an-error">' + esc(run.error) + "</p>";
+    }
+    if (run.artifacts && run.artifacts.length) {
+      html += '<div class="wb-run-actions">' + run.artifacts.map(function (a) {
+        return wbArtifactButton(a.kind, a.id, "打开 " + (a.kind === "analysis" ? "分析" : a.kind === "report" ? "报告" : a.kind === "decision" ? "结论" : a.kind));
+      }).join("") + "</div>";
+    }
+    return html + "</div>";
+  }
+
+  function renderWbTrace() {
+    var box = $("wb-trace");
+    if (!box) return;
+    var run = state.analysis.wbRun;
+    var runs = (state.analysis.wb && state.analysis.wb.runs) || [];
+    var html = "";
+    if (!run) {
+      html += '<div class="wb-card"><p class="proj-empty">还没有运行。写一句指令，或从右侧工具架直接算一个指标。</p></div>';
+    } else {
+      html += wbRunCard(run, false);
+    }
+    var history = runs.filter(function (row) { return !run || row.id !== run.id; }).slice(0, 5);
+    if (history.length) {
+      html += '<div class="wb-card"><header class="wb-card-head"><h3>最近运行</h3><span class="hint">点一条看轨迹</span></header>' +
+        '<div class="wb-history">' + history.map(function (row) {
+          return '<button type="button" data-wb-run="' + esc(row.id) + '"><span>' +
+            esc(row.prompt || (row.tools && row.tools[0]) || row.id) + "</span><em>" +
+            esc(shortStamp(row.at)) + " · " + esc(row.status) + "</em></button>";
+        }).join("") + "</div></div>";
+    }
+    box.innerHTML = html;
+  }
+
+
+  function wbFieldOptions(key) {
+    var wb = state.analysis.wb || {};
+    if (key === "recipes") return (wb.recipes || []).map(function (r) { return { value: r.id, label: r.title }; });
+    if (key === "templates") return (wb.templates || []).map(function (r) { return { value: r.id, label: r.title }; });
+    if (key === "reports") return ((wb.reviewTargets || {}).reports || []).map(function (r) {
+      return { value: r.id, label: r.title || r.id };
+    });
+    if (key === "sources") return ((wb.reviewTargets || {}).sources || []).map(function (r) {
+      return { value: r.id, label: r.label || r.id };
+    });
+    if (key === "media") return ((wb.reviewTargets || {}).media || []).map(function (r) {
+      return { value: r.id, label: r.label || r.id };
+    });
+    if (Array.isArray(key)) return key.map(function (x) { return { value: x, label: x }; });
+    return [];
+  }
+
+  function wbSelect(name, options, value, extra) {
+    return '<select name="' + esc(name) + '"' + (extra || "") + ">" + options.map(function (opt) {
+      var v = typeof opt === "string" ? opt : opt.value;
+      var label = typeof opt === "string" ? opt : opt.label;
+      return '<option value="' + esc(v) + '"' + (String(v) === String(value) ? " selected" : "") + ">" +
+        esc(label) + "</option>";
+    }).join("") + "</select>";
+  }
+
+  function wbField(field) {
+    var name = field.id;
+    var label = '<span>' + esc(field.label) + (field.required ? " *" : "") + "</span>";
+    if (field.type === "select") {
+      return "<label>" + label + wbSelect(name, wbFieldOptions(field.options), "") + "</label>";
+    }
+    if (field.type === "textarea") {
+      return "<label>" + label + '<textarea name="' + esc(name) + '" rows="3"></textarea></label>';
+    }
+    if (field.type === "json") {
+      return "<label>" + label + '<textarea name="' + esc(name) + '" rows="5" placeholder="JSON，例如 []"></textarea></label>';
+    }
+    return "<label>" + label + '<input name="' + esc(name) + '" type="text"></label>';
+  }
+
+  function wbToolForm(tool) {
+    var fields = (tool.fields || []).map(wbField).join("");
+    return '<form class="wb-form" data-wb-form="' + esc(tool.id) + '">' +
+      '<p class="hint">' + esc(tool.desc) + "</p>" + fields +
+      '<div class="wb-form-actions"><button type="button" class="mini" data-wb-modal-cancel="1">取消</button>' +
+      '<button type="submit" class="wb-run-btn">运行</button></div></form>';
+  }
+
+  function wbMetricForm() {
+    var m = (state.analysis.wb && state.analysis.wb.metrics) || {};
+    var sources = m.sources || [];
+    var kinds = m.kinds || [];
+    var first = sources[0] || { fields: [] };
+    var groupOptions = [{ value: "", label: "不分组" }].concat(first.fields.map(function (f) {
+      return { value: f.id, label: f.label };
+    }));
+    return '<form class="wb-form" data-wb-form="metric.run">' +
+      '<p class="hint">只读 DSL：选数据源、指标、分组和过滤；不会执行任意代码。结果标 ad-hoc，可人工晋级。</p>' +
+      '<div class="wb-row">' +
+      '<label><span>数据源</span>' + wbSelect("source", sources.map(function (s) {
+        return { value: s.id, label: s.label };
+      }), first.id || "", ' id="wb-metric-source"') + "</label>" +
+      '<label><span>指标</span>' + wbSelect("metric", kinds.map(function (k) {
+        return { value: k.id, label: k.label };
+      }), "count", ' id="wb-metric-kind"') + "</label>" +
+      "</div>" +
+      '<div class="wb-row">' +
+      '<label><span>分组字段</span><select name="group_by" id="wb-metric-group">' +
+      groupOptions.map(function (o) {
+        return '<option value="' + esc(o.value) + '">' + esc(o.label) + "</option>";
+      }).join("") + "</select></label>" +
+      '<label><span>计算字段（distinct/sum/avg 用）</span><select name="field" id="wb-metric-field"></select></label>' +
+      "</div>" +
+      '<div class="wb-row">' +
+      '<label><span>过滤字段（可选）</span><select name="filter_field" id="wb-metric-filter-field"></select></label>' +
+      '<label><span>操作</span>' + wbSelect("filter_op", (m.filters || ["="]).map(function (x) {
+        return { value: x, label: x };
+      }), "=", ' id="wb-metric-filter-op"') + "</label>" +
+      '<label><span>值</span><input name="filter_value" id="wb-metric-filter-value" type="text"></label>' +
+      "</div>" +
+      '<div class="wb-row">' +
+      '<label><span>排序</span>' + wbSelect("order", [{ value: "desc", label: "从大到小" }, { value: "asc", label: "从小到大" }], "desc") + "</label>" +
+      '<label><span>最多行数</span><input name="limit" type="number" min="1" max="50" value="20"></label>' +
+      '<label><span>标题</span><input name="title" type="text" placeholder="可选"></label>' +
+      "</div>" +
+      '<div class="wb-form-actions"><button type="button" class="mini" data-wb-modal-cancel="1">取消</button>' +
+      '<button type="submit" class="wb-run-btn">运行</button></div></form>';
+  }
+
+  function wbReviewForm(tool) {
+    var kind = "report";
+    var targets = wbFieldOptions("reports");
+    return '<form class="wb-form" data-wb-form="' + esc(tool.id) + '">' +
+      '<p class="hint">' + esc(tool.desc) + "</p>" +
+      '<div class="wb-row"><label><span>对象类型</span>' +
+      wbSelect("kind", [{ value: "report", label: "报告" }, { value: "source", label: "资料" }, { value: "media", label: "媒体" }],
+        kind, ' id="wb-review-kind"') + "</label>" +
+      '<label><span>对象</span><select name="target" id="wb-review-target">' +
+      targets.map(function (o) {
+        return '<option value="' + esc(o.value) + '">' + esc(o.label) + "</option>";
+      }).join("") + "</select></label></div>" +
+      '<div class="wb-form-actions"><button type="button" class="mini" data-wb-modal-cancel="1">取消</button>' +
+      '<button type="submit" class="wb-run-btn">审读</button></div></form>';
+  }
+
+  function openWbModal(title, html) {
+    var modal = $("wb-modal");
+    if (!modal) return;
+    $("wb-modal-title").textContent = title;
+    $("wb-modal-body").innerHTML = html;
+    modal.hidden = false;
+  }
+
+  function closeWbModal() {
+    var modal = $("wb-modal");
+    if (modal) modal.hidden = true;
+    if ($("wb-modal-body")) $("wb-modal-body").innerHTML = "";
+  }
+
+  function openWbTool(toolId) {
+    var tool = wbTool(toolId);
+    if (!tool) return;
+    if (toolId === "metric.run") {
+      openWbModal(tool.label, wbMetricForm());
+      wbSyncMetricFields();
+      return;
+    }
+    if (toolId === "review.object") {
+      openWbModal(tool.label, wbReviewForm(tool));
+      return;
+    }
+    openWbModal(tool.label, wbToolForm(tool));
+  }
+
+  function wbSyncMetricFields() {
+    var m = (state.analysis.wb && state.analysis.wb.metrics) || {};
+    var sourceId = ($("wb-metric-source") && $("wb-metric-source").value) || "";
+    var source = (m.sources || []).filter(function (s) { return s.id === sourceId; })[0] ||
+      (m.sources || [])[0] || { fields: [] };
+    var fields = source.fields || [];
+    var group = $("wb-metric-group");
+    if (group) {
+      group.innerHTML = '<option value="">不分组</option>' + fields.map(function (f) {
+        return '<option value="' + esc(f.id) + '">' + esc(f.label) + "</option>";
+      }).join("");
+    }
+    var field = $("wb-metric-field");
+    if (field) {
+      field.innerHTML = '<option value="">（不需要）</option>' + fields.map(function (f) {
+        return '<option value="' + esc(f.id) + '">' + esc(f.label) + " · " + f.type + "</option>";
+      }).join("");
+    }
+    var filterField = $("wb-metric-filter-field");
+    if (filterField) {
+      filterField.innerHTML = '<option value="">不过滤</option>' + fields.map(function (f) {
+        return '<option value="' + esc(f.id) + '">' + esc(f.label) + "</option>";
+      }).join("");
+    }
+  }
+
+  function wbMetricSpecFromForm(form) {
+    var read = function (name) {
+      var el = form.querySelector('[name="' + name + '"]');
+      return el ? el.value : "";
+    };
+    var spec = {
+      source: read("source"),
+      metric: read("metric"),
+      group_by: read("group_by"),
+      field: read("field"),
+      order: read("order"),
+      limit: Number(read("limit") || 20),
+      title: read("title")
+    };
+    var filterField = read("filter_field");
+    if (filterField) {
+      spec.filters = [{ field: filterField, op: read("filter_op") || "=", value: read("filter_value") }];
+    }
+    return spec;
+  }
+
+  function wbRunDirect(toolId, args) {
+    if (!state.project) return;
+    var pid = state.project;
+    var tool = wbTool(toolId);
+    toast((tool ? tool.label : toolId) + " 运行中…");
+    api("projects/" + encodeURIComponent(pid) + "/workbench/tool", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tool: toolId, args: args || {} })
+    }).then(function (data) {
+      if (state.project !== pid) return;
+      state.analysis.wbRun = data.run;
+      renderWbTrace();
+      closeWbModal();
+      var step = (data.run.steps || [])[0] || {};
+      var result = step.result || {};
+      if (toolId === "deliver.export" && result.url) window.open(result.url, "_blank");
+      loadWorkbench(true);
+      toast(result.error ? result.error : "完成", !!result.error);
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  function runWorkbench() {
+    if (!state.project) return;
+    var prompt = $("wb-prompt") ? $("wb-prompt").value.trim() : "";
+    state.analysis.wbDraft = prompt;
+    if (prompt.length < 4) {
+      toast("先写一句要做什么", true);
+      return;
+    }
+    var tools = state.analysis.wbTools || [];
+    if (!tools.length) {
+      toast("至少选一个工具槽", true);
+      return;
+    }
+    var pid = state.project;
+    var model = $("wb-model") ? $("wb-model").value : "";
+    var effort = $("wb-effort") ? $("wb-effort").value : "high";
+    wbSetRunBtn(true);
+    api("projects/" + encodeURIComponent(pid) + "/workbench/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: prompt, tools: tools, model: model, effort: effort })
+    }).then(function (data) {
+      if (state.project !== pid) return;
+      state.analysis.wbRun = data.run;
+      renderWbTrace();
+      startWbPoll(data.run.id, pid);
+      toast("已交给 agent，页面会自动刷新");
+    }).catch(function (err) {
+      toast(err.message, true);
+      wbSetRunBtn(false);
+    });
+  }
+
+  function wbOpenArtifact(kind, id) {
+    if (!state.project) return;
+    var pid = state.project;
+    api("projects/" + encodeURIComponent(pid) + "/workbench/artifact", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: kind, id: id })
+    }).then(function (data) {
+      if (state.project !== pid) return;
+      var artifact = data.artifact || {};
+      var html = wbArtifactHtml(kind, artifact);
+      if (kind === "metric" && id && String(id).indexOf("m-") === 0 && !artifact.promotedTo) {
+        html += '<div class="wb-promote"><h4>晋级为正式指标</h4>' +
+          '<p class="hint">正式指标会进注册表；报告/结论仍只引用已算出的数字。</p>' +
+          '<div class="wb-row"><input id="wb-promote-name" placeholder="指标名（≥2 字）">' +
+          '<input id="wb-promote-desc" placeholder="说明（可选）">' +
+          '<button type="button" class="mini" data-wb-promote="' + esc(id) + '">晋级</button></div></div>';
+      }
+      openWbModal(kind === "analysis" ? "分析结果" : kind === "report" ? "报告" :
+        kind === "decision" ? "立项结论" : kind === "deliverable" ? "交付物" : "指标", html);
+      var md = document.querySelectorAll("#wb-modal-body [data-wb-md]");
+      md.forEach(function (el) { renderMd(el, el.getAttribute("data-wb-md") || ""); });
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  function wbArtifactHtml(kind, a) {
+    if (kind === "analysis") {
+      var ins = a.insights || {};
+      var html = "<p class=\"hint\">" + esc(a.recipe || "") + " · " + esc(a.status || "") + " · " +
+        esc(shortStamp(a.at)) + "</p>" + wbFacts((a.result || {}).facts || []);
+      html += ((a.result || {}).tables || []).map(wbTable).join("");
+      if (ins.summary) html += '<h4>解读</h4><div class="wb-md" data-wb-md="' + esc(ins.summary) + '"></div>';
+      if ((ins.findings || []).length) {
+        html += '<h4>发现</h4>' + ins.findings.map(function (f) {
+          return '<p><b>' + esc(f.title) + "</b><br>" + esc(f.body) + "</p>";
+        }).join("");
+      }
+      if ((ins.gaps || []).length) html += '<h4>缺口</h4>' + wbFacts(ins.gaps);
+      if ((ins.actions || []).length) html += '<h4>下一步</h4>' + wbFacts(ins.actions);
+      return html;
+    }
+    if (kind === "report") {
+      var repHtml = "<p class=\"hint\">" + esc(a.title || "") + " · " + esc(a.status || "") + " · " +
+        esc(shortStamp(a.at)) + "</p>";
+      if (a.review) repHtml += "<h4>审读</h4>" + wbFacts(a.review.facts) +
+        (a.review.tables || []).map(wbTable).join("");
+      var bodies = a.bodies || {};
+      Object.keys(bodies).forEach(function (cid) {
+        repHtml += '<h4>' + esc(cid) + '</h4><div class="wb-md" data-wb-md="' + esc(bodies[cid]) + '"></div>';
+      });
+      if (!Object.keys(bodies).length) repHtml += '<p class="hint">报告还没有正文。</p>';
+      return repHtml;
+    }
+    if (kind === "decision") {
+      var d = '<p class="hint">' + esc(a.status || "") + " · " + esc(shortStamp(a.at)) + "</p>" +
+        '<h4>' + esc(a.verdict || "") + "</h4><p>" + esc(a.reason || "") + "</p>";
+      d += "<h4>先补什么</h4>" + ((a.focus || []).map(function (x) {
+        return "<p><b>" + esc(x.area) + "</b> —— " + esc(x.why) + "</p>";
+      }).join("") || '<p class="hint">没有。</p>');
+      d += "<h4>平台优先级</h4>" + ((a.platforms || []).map(function (x) {
+        return "<p><b>" + esc(x.platform) + "</b>：" + esc(x.action) + "（" + esc(x.why) + "）</p>";
+      }).join("") || '<p class="hint">没有。</p>');
+      if (a.budget) d += "<h4>预算口径</h4><p>" + esc(a.budget) + "</p>";
+      if ((a.risks || []).length) d += "<h4>风险与前提</h4>" + wbFacts(a.risks);
+      return d;
+    }
+    if (kind === "deliverable") {
+      return '<div class="wb-md" data-wb-md="' + esc(a.body || "") + '"></div>';
+    }
+    if (kind === "metric") {
+      return "<p class=\"hint\">" + esc(a.title || a.name || a.id) + " · " + esc(a.source || "") +
+        (a.promotedTo ? " · 已晋级" : "") + "</p>" +
+        wbTable({ columns: a.columns, rows: a.rows, note: (a.notes || []).join("；") });
+    }
+    return "<pre>" + esc(JSON.stringify(a, null, 2)) + "</pre>";
+  }
+
+  function wbPromote(id) {
+    var name = ($("wb-promote-name") && $("wb-promote-name").value.trim()) || "";
+    var desc = ($("wb-promote-desc") && $("wb-promote-desc").value.trim()) || "";
+    if (name.length < 2) { toast("指标名至少 2 个字", true); return; }
+    api("projects/" + encodeURIComponent(state.project) + "/metrics/promote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: id, name: name, desc: desc })
+    }).then(function () {
+      toast("已晋级为正式指标");
+      closeWbModal();
+      loadWorkbench(true);
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  function loadWbRun(id) {
+    if (!state.project || !id) return;
+    var pid = state.project;
+    api("projects/" + encodeURIComponent(pid) + "/workbench/runs/" + encodeURIComponent(id))
+      .then(function (data) {
+        if (state.project !== pid) return;
+        state.analysis.wbRun = data.run;
+        renderWbTrace();
+        var trace = $("wb-trace");
+        if (trace) trace.scrollIntoView({ block: "start", behavior: "smooth" });
+      }).catch(function (err) { toast(err.message, true); });
+  }
+
+  function onWbPresetsClick(ev) {
+    var btn = ev.target.closest("[data-wb-preset]");
+    if (!btn) return;
+    var id = btn.getAttribute("data-wb-preset");
+    var preset = ((state.analysis.wb && state.analysis.wb.presets) || [])
+      .filter(function (row) { return row.id === id; })[0];
+    if (!preset) return;
+    if ($("wb-prompt")) $("wb-prompt").value = preset.prompt;
+    state.analysis.wbDraft = preset.prompt;
+    if (WB_PRESET_TOOLS[id]) {
+      state.analysis.wbTools = WB_PRESET_TOOLS[id].filter(function (tid) { return wbTool(tid); });
+      renderWbSlots();
+    }
+    if ($("wb-prompt")) $("wb-prompt").focus();
+  }
+
+  function onWbSlotsClick(ev) {
+    var btn = ev.target.closest("[data-wb-slot]");
+    if (!btn) return;
+    var id = btn.getAttribute("data-wb-slot");
+    var picked = (state.analysis.wbTools || []).slice();
+    var at = picked.indexOf(id);
+    if (at >= 0) picked.splice(at, 1);
+    else picked.push(id);
+    state.analysis.wbTools = picked;
+    renderWbSlots();
+  }
+
+  function onWbTraceClick(ev) {
+    var art = ev.target.closest("[data-wb-artifact-kind]");
+    if (art) {
+      wbOpenArtifact(art.getAttribute("data-wb-artifact-kind"), art.getAttribute("data-wb-artifact-id"));
+      return;
+    }
+    var run = ev.target.closest("[data-wb-run]");
+    if (run) loadWbRun(run.getAttribute("data-wb-run"));
+  }
+
+  function onWbSideClick(ev) {
+    var tool = ev.target.closest("[data-wb-tool]");
+    if (tool) {
+      openWbTool(tool.getAttribute("data-wb-tool"));
+      return;
+    }
+    var art = ev.target.closest("[data-wb-artifact-kind]");
+    if (art) {
+      wbOpenArtifact(art.getAttribute("data-wb-artifact-kind"), art.getAttribute("data-wb-artifact-id"));
+    }
+  }
+
+  function onWbModalSubmit(ev) {
+    var form = ev.target.closest("[data-wb-form]");
+    if (!form) return;
+    ev.preventDefault();
+    var toolId = form.getAttribute("data-wb-form");
+    var args;
+    if (toolId === "metric.run") {
+      args = { spec: wbMetricSpecFromForm(form) };
+    } else {
+      args = {};
+      form.querySelectorAll("[name]").forEach(function (el) {
+        var name = el.getAttribute("name");
+        var value = el.value;
+        var field = (wbTool(toolId) || {}).fields || [];
+        var meta = field.filter(function (f) { return f.id === name; })[0];
+        if (meta && meta.type === "json") {
+          try { value = value.trim() ? JSON.parse(value) : []; }
+          catch (err) { toast(name + " 不是合法 JSON", true); throw err; }
+        } else if (name === "limit") {
+          value = Number(value || 20);
+        }
+        args[name] = value;
+      });
+    }
+    wbRunDirect(toolId, args);
+  }
+
+  function wbReviewTargetsFor(kind) {
+    var targets = (state.analysis.wb && state.analysis.wb.reviewTargets) || {};
+    if (kind === "source") return targets.sources || [];
+    if (kind === "media") return targets.media || [];
+    return targets.reports || [];
+  }
+
+  function onWbModalChange(ev) {
+    if (ev.target.id === "wb-metric-source") {
+      wbSyncMetricFields();
+    }
+    if (ev.target.id === "wb-review-kind") {
+      var sel = $("wb-review-target");
+      if (sel) {
+        var rows = wbReviewTargetsFor(ev.target.value);
+        sel.innerHTML = rows.map(function (row) {
+          return '<option value="' + esc(row.id) + '">' + esc(row.label || row.id) + "</option>";
+        }).join("");
+      }
+    }
+  }
+
+  function onWbModalClick(ev) {
+    if (ev.target.id === "wb-modal" || ev.target.closest("[data-wb-modal-cancel]")) {
+      closeWbModal();
+      return;
+    }
+    var promote = ev.target.closest("[data-wb-promote]");
+    if (promote) {
+      wbPromote(promote.getAttribute("data-wb-promote"));
+      return;
+    }
+    var art = ev.target.closest("[data-wb-artifact-kind]");
+    if (art) {
+      wbOpenArtifact(art.getAttribute("data-wb-artifact-kind"), art.getAttribute("data-wb-artifact-id"));
+    }
+  }
 
   function anRecipeTitle(id) {
     var rows = (state.analysis.data && state.analysis.data.recipes) || [];
     var hit = rows.filter(function (r) { return r.id === id; })[0];
     return hit ? hit.title : String(id || "");
   }
+
+
 
   function loadAnalysis() {
     if (!state.project) return Promise.resolve();
@@ -2211,7 +3028,12 @@
             state.research = { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "",
         detail: {}, mode: "cite", tab: "ask", draft: "", origin: "collected", channel: "", perModel: 20 };
       state.analysis = { board: null, loading: false, data: null, run: null, openId: "",
-        timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null };
+        timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null,
+        wb: null, wbRun: null, wbDraft: "", wbTools: null, wbPoll: 0, wbModal: null };
+      if (state.analysis.wbPoll) {
+        clearTimeout(state.analysis.wbPoll);
+        state.analysis.wbPoll = 0;
+      }
       state.media.items = [];
       state.media.loaded = false;
       state.media.sig = "";
@@ -2226,7 +3048,7 @@
       loadDocs();
       loadMedia(true);
       loadResearch(true);
-      loadAnalysis();
+      loadWorkbench();
       return loadChats().then(function () {
         if (state.chats.length) return openChat(state.chats[0].id);
         renderHistory();
@@ -2586,6 +3408,49 @@
       }
     });
   }
+
+  if ($("wb-run")) $("wb-run").addEventListener("click", runWorkbench);
+  if ($("wb-refresh")) {
+    $("wb-refresh").addEventListener("click", function () {
+      loadWorkbench(true);
+      toast("已刷新");
+    });
+  }
+  if ($("wb-presets")) $("wb-presets").addEventListener("click", onWbPresetsClick);
+  if ($("wb-slots")) $("wb-slots").addEventListener("click", onWbSlotsClick);
+  if ($("wb-slots-all")) {
+    $("wb-slots-all").addEventListener("click", function () {
+      state.analysis.wbTools = wbToolList().filter(function (row) { return row.agent; })
+        .map(function (row) { return row.id; });
+      renderWbSlots();
+    });
+  }
+  if ($("wb-slots-none")) {
+    $("wb-slots-none").addEventListener("click", function () {
+      state.analysis.wbTools = [];
+      renderWbSlots();
+    });
+  }
+  if ($("wb-prompt")) {
+    $("wb-prompt").addEventListener("input", function () {
+      state.analysis.wbDraft = this.value;
+    });
+  }
+  if ($("wb-trace")) $("wb-trace").addEventListener("click", onWbTraceClick);
+  var wbSide = document.querySelector(".wb-side");
+  if (wbSide) wbSide.addEventListener("click", onWbSideClick);
+  if ($("wb-metric-open")) {
+    $("wb-metric-open").addEventListener("click", function () { openWbTool("metric.run"); });
+  }
+  if ($("wb-modal-close")) $("wb-modal-close").addEventListener("click", closeWbModal);
+  if ($("wb-modal")) $("wb-modal").addEventListener("click", onWbModalClick);
+  if ($("wb-modal-body")) {
+    $("wb-modal-body").addEventListener("submit", onWbModalSubmit);
+    $("wb-modal-body").addEventListener("change", onWbModalChange);
+  }
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") closeWbModal();
+  });
 
   var composingName = false;
   $("proj-name").addEventListener("compositionstart", function () { composingName = true; });

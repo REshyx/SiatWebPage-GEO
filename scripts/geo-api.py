@@ -8243,9 +8243,26 @@ def workbench_state(project: Path) -> dict:
     runs = workbench_run_list(project)
     artifacts = _wb_artifacts(project)
     running = next((row for row in runs if row.get("status") == "running"), None)
+    reports = [row for row in artifacts.get("reports") or [] if row.get("status") == "done"]
+    sources = []
+    try:
+        sources = [{"id": row.get("name"), "label": row.get("name")}
+                   for row in list_sources(project, preview=1) if row.get("name")]
+    except Exception:
+        pass
+    media = []
+    try:
+        media = [{"id": row.get("id"), "label": str(row.get("title") or row.get("prompt") or row.get("id"))[:40]}
+                 for row in (media_load(project).get("items") or []) if row.get("id")]
+    except Exception:
+        pass
     return {
         "tools": workbench_tools_public(),
         "presets": workbench_presets(),
+        "recipes": [{"id": key, "title": value["title"], "desc": value["desc"]}
+                    for key, value in ANALYSIS_RECIPES.items()],
+        "templates": report_state(project).get("templates") or [],
+        "reviewTargets": {"reports": reports, "sources": sources, "media": media},
         "runs": [workbench_slim_run(row, with_steps=(i == 0)) for i, row in enumerate(runs[:6])],
         "running": running.get("id") if running else "",
         "artifacts": artifacts,
@@ -10000,6 +10017,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True, "run": workbench_slim_run(run)})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "workbench" and parts[3] == "artifact":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                result = _wb_artifact_read(path, {
+                    "kind": str(payload.get("kind") or ""),
+                    "id": str(payload.get("id") or ""),
+                })
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这份产物"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "kind": result.get("kind"),
+                             "artifact": result.get("artifact")})
             return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "metrics" and parts[3] == "promote":
             try:
