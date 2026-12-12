@@ -2590,7 +2590,7 @@ button svg { flex: 0 0 auto; }
 .wb-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .wb-run-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .wb-run-controls .effort-pick { font-size: 12px; }
-.wb-run-controls select { height: 30px; }
+.wb-run-controls select { height: 32px; padding: 0 8px; }
 .wb-run-btn {
   padding: 7px 16px;
   border-radius: 9px;
