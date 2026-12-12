@@ -7354,7 +7354,931 @@ def publish_report(project: Path, kind: str) -> dict:
     return data
 
 
+# ---------- 立项工作台（2026-12-13）：提示词 + 工具槽 + 轨迹 + 产物 ----------
+# 设计边界：硬工具返回确定性 facts/tables；软工具（agent）只能写解读/正文/结论；
+# 保存工具再做一次服务端校验。AI 不能写任意代码，只能写指标 DSL spec。
+WORKBENCH_DIR = "立项"
+WORKBENCH_RUNS = "runs"
+
+
+def workbench_root(project: Path) -> Path:
+    root = project / WORKBENCH_DIR
+    (root / WORKBENCH_RUNS).mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def workbench_run_file(project: Path, rid: str) -> Path:
+    clean = re.sub(r"[^A-Za-z0-9._-]+", "_", str(rid or ""))[:64]
+    if not clean:
+        raise ValueError("运行编号无效")
+    return workbench_root(project) / WORKBENCH_RUNS / (clean + ".json")
+
+
+def workbench_run_write(project: Path, run: dict) -> None:
+    file = workbench_run_file(project, str(run.get("id") or ""))
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(run, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(file)
+
+
+def workbench_run_list(project: Path) -> list[dict]:
+    rows = []
+    for file in sorted((workbench_root(project) / WORKBENCH_RUNS).glob("wb-*.json"), reverse=True):
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            rows.append(data)
+    return rows
+
+
+def workbench_run_get(project: Path, rid: str) -> dict:
+    file = workbench_run_file(project, rid)
+    if not file.is_file():
+        raise FileNotFoundError
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise FileNotFoundError
+    if not isinstance(data, dict):
+        raise FileNotFoundError
+    return data
+
+
+def workbench_slim_run(run: dict, with_steps: bool = True) -> dict:
+    steps = []
+    if with_steps:
+        for step in (run.get("steps") or [])[-40:]:
+            if not isinstance(step, dict):
+                continue
+            if step.get("type") == "assistant":
+                steps.append({"type": "assistant", "text": str(step.get("text") or "")[:2000]})
+            else:
+                steps.append({
+                    "type": "tool", "name": step.get("name"), "label": step.get("label"),
+                    "args": step.get("args"), "ok": step.get("ok"),
+                    "ms": step.get("ms"), "error": step.get("error") or "",
+                    "result": workbench_tool_preview(step.get("result")),
+                })
+    return {
+        "id": run.get("id"), "at": run.get("at"), "kind": run.get("kind"),
+        "status": run.get("status"), "prompt": run.get("prompt") or "",
+        "model": run.get("model") or "", "tools": run.get("tools") or [],
+        "text": str(run.get("text") or "")[:8000], "error": run.get("error") or "",
+        "steps": steps, "artifacts": run.get("artifacts") or [],
+    }
+
+
+def workbench_tool_preview(result) -> dict:
+    """工具结果给页面看的摘要；完整表/正文用 artifact.read 取。"""
+    if not isinstance(result, dict):
+        return {"value": result}
+    out = {}
+    for key, val in result.items():
+        if key in ("tables",):
+            out["tables"] = [{
+                "id": t.get("id"), "title": t.get("title"),
+                "columns": t.get("columns") or [],
+                "rows": (t.get("rows") or [])[:8],
+                "rowCount": len(t.get("rows") or []),
+                "note": t.get("note") or "",
+            } for t in (val or []) if isinstance(t, dict)]
+        elif key in ("facts", "notes", "chapters", "findings", "focus", "platforms", "risks"):
+            out[key] = val if not isinstance(val, list) else val[:8]
+        elif key in ("body", "text", "markdown"):
+            out[key] = str(val or "")[:2000]
+        else:
+            out[key] = val
+    return out
+
+
+WORKBENCH_TOOLS = {
+    "analysis.compute": {
+        "label": "跑一个分析", "group": "取数", "kind": "compute", "direct": True, "agent": True,
+        "desc": "用服务端算一个分析方案（问法分布 / 信源生态 / 推荐格局 / 三维矩阵），只出 facts 与 tables，不写解读。",
+        "fields": [{"id": "recipe", "label": "方案", "type": "select", "options": "recipes", "required": True}],
+        "schema": {"type": "object", "properties": {
+            "recipe": {"type": "string", "enum": list(ANALYSIS_RECIPES)}}, "required": ["recipe"],
+            "additionalProperties": False},
+    },
+    "analysis.save": {
+        "label": "保存分析解读", "group": "写作", "kind": "write", "direct": False, "agent": True,
+        "desc": "给一次已有的分析结果附上解读（summary / findings / gaps / actions）。不重新算数字。",
+        "fields": [
+            {"id": "runId", "label": "分析编号", "type": "text", "required": True},
+            {"id": "summary", "label": "总结", "type": "textarea", "required": True},
+            {"id": "findings", "label": "发现", "type": "json"},
+            {"id": "gaps", "label": "缺口", "type": "json"},
+            {"id": "actions", "label": "下一步", "type": "json"},
+        ],
+        "schema": {"type": "object", "properties": {
+            "runId": {"type": "string"},
+            "summary": {"type": "string"},
+            "findings": {"type": "array", "items": {"type": "object", "properties": {
+                "title": {"type": "string"}, "body": {"type": "string"},
+                "evidence": {"type": "array", "items": {"type": "string"}}},
+                "required": ["title", "body"], "additionalProperties": False}},
+            "gaps": {"type": "array", "items": {"type": "string"}},
+            "actions": {"type": "array", "items": {"type": "string"}}},
+            "required": ["runId", "summary"], "additionalProperties": False},
+    },
+    "report.data": {
+        "label": "取报告数据", "group": "取数", "kind": "compute", "direct": True, "agent": True,
+        "desc": "按报告模板取 facts、表格预览和章节大纲；正文由模型写，数字只能来自这里。",
+        "fields": [{"id": "template", "label": "模板", "type": "select", "options": "templates", "required": True}],
+        "schema": {"type": "object", "properties": {"template": {"type": "string"}},
+                   "required": ["template"], "additionalProperties": False},
+    },
+    "report.save": {
+        "label": "保存报告", "group": "写作", "kind": "write", "direct": False, "agent": True,
+        "desc": "保存模型写好的报告章节；服务端会补表格、跑数字与章节核对，再落 JSON / HTML。",
+        "fields": [
+            {"id": "template", "label": "模板", "type": "select", "options": "templates", "required": True},
+            {"id": "chapters", "label": "章节正文", "type": "json", "required": True},
+        ],
+        "schema": {"type": "object", "properties": {
+            "template": {"type": "string"},
+            "chapters": {"type": "array", "items": {"type": "object", "properties": {
+                "id": {"type": "string"}, "body": {"type": "string"}},
+                "required": ["id", "body"], "additionalProperties": False}}},
+            "required": ["template", "chapters"], "additionalProperties": False},
+    },
+    "report.review": {
+        "label": "审读报告", "group": "审读", "kind": "review", "direct": True, "agent": True,
+        "desc": "确定性地核对一份报告：正文数字能否在事实/表格里找到、模板章节是否齐。",
+        "fields": [{"id": "reportId", "label": "报告", "type": "select", "options": "reports", "required": True}],
+        "schema": {"type": "object", "properties": {"reportId": {"type": "string"}},
+                   "required": ["reportId"], "additionalProperties": False},
+    },
+    "decision.data": {
+        "label": "取立项指标", "group": "取数", "kind": "compute", "direct": True, "agent": True,
+        "desc": "取三个分析方案的事实与表格，以及平台白名单；结论由模型写，平台只能从白名单选。",
+        "fields": [],
+        "schema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    "decision.save": {
+        "label": "保存立项结论", "group": "写作", "kind": "write", "direct": False, "agent": True,
+        "desc": "保存 verdict / reason / focus / platforms / budget / risks；服务端校验平台白名单。",
+        "fields": [
+            {"id": "verdict", "label": "结论", "type": "select", "options": ["投入", "先补数据", "暂不投入"], "required": True},
+            {"id": "reason", "label": "理由", "type": "textarea", "required": True},
+            {"id": "focus", "label": "先补什么", "type": "json"},
+            {"id": "platforms", "label": "平台优先级", "type": "json"},
+            {"id": "budget", "label": "预算口径", "type": "text"},
+            {"id": "risks", "label": "风险", "type": "json"},
+        ],
+        "schema": {"type": "object", "properties": {
+            "verdict": {"type": "string", "enum": ["投入", "先补数据", "暂不投入"]},
+            "reason": {"type": "string"},
+            "focus": {"type": "array", "items": {"type": "object", "properties": {
+                "area": {"type": "string"}, "why": {"type": "string"}, "priority": {"type": "integer"}},
+                "required": ["area", "why"], "additionalProperties": False}},
+            "platforms": {"type": "array", "items": {"type": "object", "properties": {
+                "platform": {"type": "string"}, "action": {"type": "string"},
+                "why": {"type": "string"}, "priority": {"type": "integer"}},
+                "required": ["platform", "action", "why"], "additionalProperties": False}},
+            "budget": {"type": "string"},
+            "risks": {"type": "array", "items": {"type": "string"}}},
+            "required": ["verdict", "reason", "platforms"], "additionalProperties": False},
+    },
+    "review.object": {
+        "label": "审读对象", "group": "审读", "kind": "review", "direct": True, "agent": True,
+        "desc": "对报告 / 资料 / 媒体做确定性审读：链接、数字、出处、绝对化词；不做质量评价。",
+        "fields": [
+            {"id": "kind", "label": "对象类型", "type": "select", "options": ["report", "source", "media"], "required": True},
+            {"id": "target", "label": "对象", "type": "text", "required": True},
+        ],
+        "schema": {"type": "object", "properties": {
+            "kind": {"type": "string", "enum": ["report", "source", "media"]},
+            "target": {"type": "string"}},
+            "required": ["kind", "target"], "additionalProperties": False},
+    },
+    "metric.schema": {
+        "label": "看指标字段", "group": "指标", "kind": "meta", "direct": True, "agent": True,
+        "desc": "列出指标 DSL 可用的数据源、字段、指标类型和过滤操作。",
+        "fields": [],
+        "schema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    "metric.run": {
+        "label": "跑临时指标", "group": "指标", "kind": "compute", "direct": True, "agent": True,
+        "desc": "执行一个指标 DSL spec（只读、白名单字段），结果标 ad-hoc；可后续人工晋级为正式指标。",
+        "fields": [{"id": "spec", "label": "Spec", "type": "json", "required": True}],
+        "schema": {"type": "object", "properties": {
+            "spec": {"type": "object", "properties": {
+                "source": {"type": "string", "enum": list(METRIC_SOURCES)},
+                "metric": {"type": "string", "enum": list(METRIC_KINDS)},
+                "group_by": {"type": "string"},
+                "field": {"type": "string"},
+                "filters": {"type": "array", "items": {"type": "object"}},
+                "order": {"type": "string", "enum": ["desc", "asc"]},
+                "limit": {"type": "integer"},
+                "title": {"type": "string"}}}},
+            "required": ["spec"], "additionalProperties": False},
+    },
+    "metric.list": {
+        "label": "看指标注册表", "group": "指标", "kind": "meta", "direct": True, "agent": True,
+        "desc": "列出已晋级的正式指标和最近的 ad-hoc 指标。",
+        "fields": [],
+        "schema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    "artifact.list": {
+        "label": "列产物", "group": "产物", "kind": "meta", "direct": True, "agent": True,
+        "desc": "列出最近的分析、报告、结论、交付物和指标，供读取或引用。",
+        "fields": [],
+        "schema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    "artifact.read": {
+        "label": "读产物", "group": "产物", "kind": "meta", "direct": True, "agent": True,
+        "desc": "按 kind + id 读取一份产物的完整内容。",
+        "fields": [
+            {"id": "kind", "label": "类型", "type": "select", "options": ["analysis", "report", "decision", "deliverable", "metric"], "required": True},
+            {"id": "id", "label": "编号", "type": "text", "required": True},
+        ],
+        "schema": {"type": "object", "properties": {
+            "kind": {"type": "string", "enum": ["analysis", "report", "decision", "deliverable", "metric"]},
+            "id": {"type": "string"}},
+            "required": ["kind", "id"], "additionalProperties": False},
+    },
+    "deliver.materialize": {
+        "label": "刷新交付物", "group": "交付", "kind": "deliver", "direct": True, "agent": True,
+        "desc": "把 dump / 分析 / 决策重新生成三份 md 交付物并刷新。",
+        "fields": [],
+        "schema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    "deliver.export": {
+        "label": "打包下载", "group": "交付", "kind": "deliver", "direct": True, "agent": True,
+        "desc": "返回交付包 zip 的下载地址；不把 zip 塞进模型上下文。",
+        "fields": [],
+        "schema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+}
+
+
+def workbench_tool_id(name: str) -> str:
+    raw = str(name or "").strip()
+    if raw in WORKBENCH_TOOLS:
+        return raw
+    for tid, tool in WORKBENCH_TOOLS.items():
+        if tool.get("api") == raw or tid.replace(".", "_") == raw:
+            return tid
+    raise ValueError("没有这个工具: " + raw)
+
+
+def workbench_tools_public() -> list[dict]:
+    rows = []
+    for tid, tool in WORKBENCH_TOOLS.items():
+        rows.append({
+            "id": tid,
+            "label": tool["label"],
+            "group": tool["group"],
+            "kind": tool["kind"],
+            "direct": bool(tool.get("direct")),
+            "agent": bool(tool.get("agent")),
+            "desc": tool["desc"],
+            "fields": tool.get("fields") or [],
+        })
+    return rows
+
+
+def workbench_tool_schemas(tool_ids: list[str]) -> list[dict]:
+    out = []
+    for tid in tool_ids:
+        tool = WORKBENCH_TOOLS.get(tid)
+        if not tool or not tool.get("agent"):
+            continue
+        out.append({
+            "type": "function",
+            "function": {
+                "name": tid.replace(".", "_"),
+                "description": tool["desc"],
+                "parameters": tool["schema"],
+            },
+        })
+    return out
+
+
+def workbench_presets() -> list[dict]:
+    return [
+        {"id": "metrics", "label": "先算一轮指标", "prompt":
+         "先跑问法分布和信源生态，给我一页关键数字和三个异常点；不要写报告，先把指标算出来。"},
+        {"id": "report", "label": "写研究报告", "prompt":
+         "基于现有分析写一份《用户搜索洞察报告》，重点看意图结构、主题缺口和来源可信度。先取报告数据，按章节写正文，最后保存报告。"},
+        {"id": "decision", "label": "做立项结论", "prompt":
+         "基于现有指标给立项结论：投不投、先补什么、平台优先级和预算口径。先取立项指标，平台只能从白名单里选，最后保存结论。"},
+        {"id": "review", "label": "审一遍", "prompt":
+         "把最近一份报告和项目资料做一次确定性审读，列出数字对不上、缺章节或缺少出处的地方。不要改稿，只给检查结果。"},
+    ]
+
+
+def _wb_analysis_compute(project: Path, args: dict) -> dict:
+    recipe = str(args.get("recipe") or "")
+    if recipe not in ANALYSIS_RECIPES:
+        raise ValueError("没有这个分析方案")
+    queries = research_queries(project)
+    root = research_root(project)
+    runs = jsonl_rows(root / RESEARCH_RUNS)
+    if not queries:
+        raise ValueError("提问单还是空的，先加提问")
+    if recipe != "query-map" and not runs:
+        raise ValueError("还没有采集记录，先跑一次采集")
+    if recipe == "query-map":
+        result = metrics_query_map(project, queries, runs)
+    elif recipe == "source-ecology":
+        result = metrics_source_ecology(project, jsonl_rows(root / RESEARCH_SOURCES), runs)
+    elif recipe == "matrix":
+        result = metrics_matrix(project, queries, runs,
+                                jsonl_rows(root / RESEARCH_SOURCES), jsonl_rows(root / RESEARCH_RECS))
+    else:
+        result = metrics_rec_landscape(project, jsonl_rows(root / RESEARCH_RECS), runs)
+    rid = "an-%d" % int(time.time() * 1000)
+    run = {"id": rid, "recipe": recipe, "at": research_now(), "status": "done",
+           "interpret": False, "error": "", "result": result, "insights": None,
+           "source": "workbench"}
+    analysis_write(project, run)
+    return {
+        "ok": True, "runId": rid, "recipe": recipe,
+        "title": ANALYSIS_RECIPES[recipe]["title"],
+        "facts": result.get("facts") or [],
+        "tables": result.get("tables") or [],
+        "notes": result.get("notes") or [],
+        "inputs": result.get("inputs") or {},
+    }
+
+
+def _wb_analysis_save(project: Path, args: dict, model: str = "") -> dict:
+    rid = str(args.get("runId") or "")
+    run = next((row for row in analysis_runs(project) if str(row.get("id")) == rid), None)
+    if not run:
+        raise FileNotFoundError
+    if run.get("status") != "done" or not run.get("result"):
+        raise ValueError("这份分析还没有算好")
+    summary = str(args.get("summary") or "").strip()[:800]
+    if not summary:
+        raise ValueError("summary 不能为空")
+    findings = []
+    for item in (args.get("findings") or [])[:5]:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()[:80]
+        body = str(item.get("body") or "").strip()[:600]
+        if not title or not body:
+            continue
+        findings.append({
+            "title": title, "body": body,
+            "evidence": [str(x)[:200] for x in (item.get("evidence") or [])][:4],
+        })
+    run["insights"] = {
+        "summary": summary,
+        "findings": findings,
+        "gaps": [str(x)[:200] for x in (args.get("gaps") or [])][:4],
+        "actions": [str(x)[:200] for x in (args.get("actions") or [])][:4],
+        "model": model,
+    }
+    run["interpret"] = True
+    run["status"] = "done"
+    analysis_write(project, run)
+    notes = []
+    try:
+        materialize_insights(project)
+    except Exception as err:
+        notes.append("交付物刷新失败：" + str(err)[:120])
+    return {"ok": True, "runId": rid, "saved": True, "notes": notes}
+
+
+def _wb_report_data(project: Path, args: dict) -> dict:
+    tid = str(args.get("template") or "")
+    template = report_templates(project).get(tid)
+    if not template:
+        raise ValueError("没有这个报告模板")
+    pack = report_pack(project)
+    facts = report_facts(pack, template["recipes"])
+    tables = []
+    for chapter in template["chapters"]:
+        for table_id in chapter.get("tables") or []:
+            table = report_table(pack, table_id)
+            if table and table not in tables:
+                tables.append(table)
+    return {
+        "ok": True,
+        "template": {"id": tid, "title": template["title"], "subtitle": template["subtitle"],
+                     "chapters": template["chapters"]},
+        "facts": facts,
+        "tables": [{"id": t.get("id"), "title": t.get("title"), "columns": t.get("columns") or [],
+                    "rows": (t.get("rows") or [])[:12], "rowCount": len(t.get("rows") or []),
+                    "note": t.get("note") or ""} for t in tables],
+        "dump": pack.get("dump") or {},
+    }
+
+
+def _wb_report_save(project: Path, args: dict, model: str = "") -> dict:
+    tid = str(args.get("template") or "")
+    template = report_templates(project).get(tid)
+    if not template:
+        raise ValueError("没有这个报告模板")
+    chapters = args.get("chapters")
+    if isinstance(chapters, str):
+        try:
+            chapters = json.loads(chapters)
+        except json.JSONDecodeError:
+            raise ValueError("chapters 必须是数组")
+    if not isinstance(chapters, list):
+        raise ValueError("chapters 必须是数组")
+    bodies: dict[str, str] = {}
+    for item in chapters[:12]:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("id") or "").strip()
+        body = str(item.get("body") or "").strip()
+        if cid and len(body) >= 30:
+            bodies[cid] = body[:4000]
+    missing = [ch["id"] for ch in template["chapters"] if not bodies.get(ch["id"])]
+    if missing:
+        raise ValueError("这些章节缺正文：" + "、".join(missing))
+    pack = report_pack(project)
+    facts = report_facts(pack, template["recipes"])
+    tables = []
+    for chapter in template["chapters"]:
+        for table_id in chapter.get("tables") or []:
+            table = report_table(pack, table_id)
+            if table and table not in tables:
+                tables.append(table)
+    rid = "rp-%d" % int(time.time() * 1000)
+    rep = {
+        "id": rid, "template": tid, "at": research_now(), "status": "done",
+        "error": "", "title": template["title"], "templateTitle": template["title"],
+        "subtitle": template["subtitle"], "chapters": len(template["chapters"]),
+        "tables": len(tables), "facts": facts,
+        "data": {"tables": tables, "dump": pack.get("dump") or {}},
+        "bodies": bodies, "model": model, "source": "workbench",
+    }
+    report_write(project, rep)
+    review = report_review(project, rid)
+    rep["review"] = review
+    report_write(project, rep)
+    try:
+        (report_root(project) / (rid + ".html")).write_text(report_html(project, rep), encoding="utf-8")
+    except Exception:
+        pass
+    return {"ok": True, "reportId": rid, "status": "done", "title": template["title"],
+            "review": review}
+
+
+def _wb_decision_data(project: Path, args: dict) -> dict:
+    pack = report_pack(project)
+    facts = report_facts(pack, ["query-map", "source-ecology", "rec-landscape"])
+    tables = []
+    for recipe in ("query-map", "source-ecology", "rec-landscape"):
+        for table in (pack.get(recipe) or {}).get("tables") or []:
+            tables.append(table)
+    runs = jsonl_rows(research_root(project) / RESEARCH_RUNS)
+    allowed = sorted({str(row.get("platform") or "") for row in runs
+                      if row.get("ok") and row.get("platform")})
+    return {
+        "ok": True, "facts": facts,
+        "tables": [{"id": t.get("id"), "title": t.get("title"), "columns": t.get("columns") or [],
+                    "rows": (t.get("rows") or [])[:10], "rowCount": len(t.get("rows") or []),
+                    "note": t.get("note") or ""} for t in tables],
+        "allowedPlatforms": allowed,
+        "dump": pack.get("dump") or {},
+    }
+
+
+def _wb_decision_save(project: Path, args: dict, model: str = "") -> dict:
+    verdict = str(args.get("verdict") or "")
+    if verdict not in ("投入", "先补数据", "暂不投入"):
+        raise ValueError("verdict 只能是 投入 / 先补数据 / 暂不投入")
+    runs = jsonl_rows(research_root(project) / RESEARCH_RUNS)
+    allowed = sorted({str(row.get("platform") or "") for row in runs
+                      if row.get("ok") and row.get("platform")})
+    if not allowed:
+        raise ValueError("还没有成功的采集，先补数据")
+    platforms = []
+    for item in (args.get("platforms") or [])[:4]:
+        if not isinstance(item, dict):
+            continue
+        plat = str(item.get("platform") or "").strip()
+        if plat not in allowed:
+            raise ValueError("平台「%s」不在白名单里；可选：%s" % (plat, "、".join(allowed)))
+        action = str(item.get("action") or "").strip()[:200]
+        why = str(item.get("why") or "").strip()[:300]
+        if not action or not why:
+            raise ValueError("每个平台都要有 action 和 why")
+        platforms.append({"platform": plat, "action": action, "why": why,
+                          "priority": int(item.get("priority") or 1)})
+    if not platforms:
+        raise ValueError("platforms 不能为空")
+    focus = []
+    for item in (args.get("focus") or [])[:4]:
+        if not isinstance(item, dict):
+            continue
+        area = str(item.get("area") or "").strip()[:120]
+        why = str(item.get("why") or "").strip()[:300]
+        if area and why:
+            focus.append({"area": area, "why": why, "priority": int(item.get("priority") or 1)})
+    pack = report_pack(project)
+    facts = report_facts(pack, ["query-map", "source-ecology", "rec-landscape"])
+    rid = "d-%d" % int(time.time() * 1000)
+    rec = {
+        "id": rid, "at": research_now(), "status": "done", "error": "",
+        "model": model, "verdict": verdict,
+        "reason": str(args.get("reason") or "")[:600],
+        "focus": focus, "platforms": platforms,
+        "budget": str(args.get("budget") or "")[:300],
+        "risks": [str(x)[:200] for x in (args.get("risks") or [])][:3],
+        "facts": facts, "source": "workbench",
+    }
+    decision_write(project, rec)
+    notes = []
+    try:
+        (decision_root(project) / (rid + ".md")).write_text(decision_markdown(rec), encoding="utf-8")
+        materialize_decision(project)
+    except Exception as err:
+        notes.append("交付物刷新失败：" + str(err)[:120])
+    return {"ok": True, "decisionId": rid, "saved": True, "notes": notes}
+
+
+def _wb_artifacts(project: Path) -> dict:
+    analyses = []
+    for row in analysis_runs(project)[:10]:
+        analyses.append({"id": row.get("id"), "recipe": row.get("recipe"),
+                         "at": row.get("at"), "status": row.get("status"),
+                         "hasInsights": bool(row.get("insights")),
+                         "tables": len((row.get("result") or {}).get("tables") or [])})
+    reports = []
+    for row in report_list(project)[:10]:
+        reports.append({"id": row.get("id"), "title": row.get("title"),
+                        "template": row.get("template"), "at": row.get("at"),
+                        "status": row.get("status"), "chapters": row.get("chapters") or 0,
+                        "tables": row.get("tables") or 0})
+    decisions = []
+    for row in decision_list(project)[:8]:
+        decisions.append({"id": row.get("id"), "at": row.get("at"),
+                          "status": row.get("status"), "verdict": row.get("verdict") or ""})
+    deliverables = []
+    try:
+        board = build_board(project, "files")
+        for file in board.get("files") or []:
+            if not file.get("generated"):
+                continue
+            deliverables.append({
+                "id": str(file.get("slot") or "") + "/" + str(file.get("model") or ""),
+                "slot": file.get("slot"), "model": file.get("model"),
+                "chars": file.get("chars") or 0,
+                "title": str(file.get("slot") or "") + " · " + str(file.get("model") or ""),
+            })
+    except Exception:
+        pass
+    return {"analyses": analyses, "reports": reports, "decisions": decisions,
+            "deliverables": deliverables, "metrics": metric_state(project)}
+
+
+def _wb_artifact_read(project: Path, args: dict) -> dict:
+    kind = str(args.get("kind") or "")
+    ident = str(args.get("id") or "")
+    if kind == "analysis":
+        rows = analysis_runs(project)
+        if not ident and rows:
+            ident = str(rows[0].get("id") or "")
+        row = next((r for r in rows if str(r.get("id")) == ident), None)
+        if not row:
+            raise FileNotFoundError
+        return {"ok": True, "kind": kind, "artifact": row}
+    if kind == "report":
+        rows = report_list(project)
+        if not ident:
+            rows = [r for r in rows if r.get("status") == "done"]
+            ident = str(rows[0].get("id") or "") if rows else ""
+        row = next((r for r in rows if str(r.get("id")) == ident), None)
+        if not row:
+            raise FileNotFoundError
+        return {"ok": True, "kind": kind, "artifact": row}
+    if kind == "decision":
+        rows = decision_list(project)
+        if not ident and rows:
+            ident = str(rows[0].get("id") or "")
+        row = next((r for r in rows if str(r.get("id")) == ident), None)
+        if not row:
+            raise FileNotFoundError
+        return {"ok": True, "kind": kind, "artifact": row}
+    if kind == "deliverable":
+        board = build_board(project, "files")
+        if "/" in ident:
+            slot, model = ident.split("/", 1)
+        else:
+            slot, model = "", ident
+        row = next((f for f in board.get("files") or []
+                    if f.get("generated") and (not slot or f.get("slot") == slot)
+                    and (not model or f.get("model") == model)), None)
+        if not row:
+            raise FileNotFoundError
+        return {"ok": True, "kind": kind, "artifact": row}
+    if kind == "metric":
+        row = next((r for r in metric_adhoc_list(project) if str(r.get("id")) == ident), None)
+        if not row:
+            row = next((r for r in metric_registry_read(project)["items"] if str(r.get("id")) == ident), None)
+        if not row:
+            raise FileNotFoundError
+        return {"ok": True, "kind": kind, "artifact": row}
+    raise ValueError("kind 只能是 analysis / report / decision / deliverable / metric")
+
+
+def _wb_deliver_materialize(project: Path, args: dict) -> dict:
+    out = {}
+    errors = []
+    for name, fn in (("sources", materialize_sources), ("insights", materialize_insights),
+                     ("decision", materialize_decision)):
+        try:
+            out[name] = fn(project)
+        except Exception as err:
+            errors.append(name + "：" + str(err)[:160])
+    return {"ok": not errors, "materialized": out, "errors": errors,
+            "artifacts": _wb_artifacts(project).get("deliverables") or []}
+
+
+def _wb_deliver_export(project: Path, args: dict) -> dict:
+    pid = urllib.parse.quote(project.name)
+    return {"ok": True, "url": "/geo/api/projects/%s/export" % pid,
+            "filename": str(read_meta(project).get("name") or project.name) + "-交付包.zip",
+            "note": "点击下载；zip 不进模型上下文。"}
+
+
+def workbench_run_tool(project: Path, name: str, args: dict, model: str = "", direct: bool = False) -> dict:
+    tid = workbench_tool_id(name)
+    tool = WORKBENCH_TOOLS[tid]
+    if direct and not tool.get("direct"):
+        raise ValueError("这个工具需要由 agent 调用：" + tid)
+    if not direct and not tool.get("agent"):
+        raise ValueError("这个工具不能给 agent 用：" + tid)
+    args = args if isinstance(args, dict) else {}
+    if tid == "analysis.compute":
+        return _wb_analysis_compute(project, args)
+    if tid == "analysis.save":
+        return _wb_analysis_save(project, args, model)
+    if tid == "report.data":
+        return _wb_report_data(project, args)
+    if tid == "report.save":
+        return _wb_report_save(project, args, model)
+    if tid == "report.review":
+        rid = str(args.get("reportId") or "")
+        if not rid:
+            raise ValueError("reportId 不能为空")
+        return {"ok": True, "review": report_review(project, rid)}
+    if tid == "decision.data":
+        return _wb_decision_data(project, args)
+    if tid == "decision.save":
+        return _wb_decision_save(project, args, model)
+    if tid == "review.object":
+        result = object_review(project, str(args.get("kind") or ""), str(args.get("target") or ""))
+        return {"ok": True, "review": result}
+    if tid == "metric.schema":
+        state = metric_state(project)
+        return {"ok": True, "sources": state["sources"], "kinds": state["kinds"],
+                "filters": state["filters"], "fieldLabels": state["fieldLabels"]}
+    if tid == "metric.run":
+        spec = args.get("spec") if isinstance(args.get("spec"), dict) else args
+        return {"ok": True, "metric": metric_run_spec(project, spec)}
+    if tid == "metric.list":
+        return {"ok": True, "metrics": metric_state(project)}
+    if tid == "artifact.list":
+        return {"ok": True, "artifacts": _wb_artifacts(project)}
+    if tid == "artifact.read":
+        return _wb_artifact_read(project, args)
+    if tid == "deliver.materialize":
+        return _wb_deliver_materialize(project, args)
+    if tid == "deliver.export":
+        return _wb_deliver_export(project, args)
+    raise ValueError("工具还没有实现：" + tid)
+
+
+def workbench_system_prompt(project: Path, model: str) -> str:
+    meta = read_meta(project)
+    dump = {
+        "提问": len(research_queries(project)),
+        "采集": len(jsonl_rows(research_root(project) / RESEARCH_RUNS)),
+        "引用": len(jsonl_rows(research_root(project) / RESEARCH_SOURCES)),
+        "推荐": len(jsonl_rows(research_root(project) / RESEARCH_RECS)),
+    }
+    registry = metric_registry_read(project)["items"]
+    lines = [
+        "你是 GEO 项目的立项工作台 agent。你可以自由选择工具和顺序，不按固定流程。",
+        "数字只能来自工具返回的 facts / tables / metric；不能自己编数字、来源、平台或机构名。",
+        "缺数据就明说缺什么，不要用推测补成事实。",
+        "写分析解读：先 analysis.compute 取指标，再用 analysis.save 附解读；evidence 从 facts 里抄。",
+        "写报告：先 report.data 取事实、表格和章节大纲，按章节写正文，再 report.save；保存工具会做数字/章节核对。",
+        "写立项结论：先 decision.data 取指标和平台白名单，平台只能从 allowedPlatforms 里选，再 decision.save。",
+        "临时指标：用 metric.run 写 DSL spec（source / metric / group_by / field / filters / order / limit），不要写代码；不确定字段先 metric.schema。",
+        "保存后的分析、报告、结论会出现在产物架；给用户的回复用中文、简短，不要整表复述。",
+        "项目：" + str(meta.get("name") or project.name),
+        "数据规模：" + "、".join("%s %d" % (k, v) for k, v in dump.items()),
+        "正式指标：" + ("、".join(str(x.get("name")) for x in registry[:12]) or "还没有"),
+        "AGENT.md：\n" + (read_agent(project) or "（空）")[:1600],
+    ]
+    rules = rules_for(project, model)
+    if rules:
+        lines.append("本模型的产出规则：\n" + rules[:1200])
+    return "\n".join(lines)
+
+
+def _wb_model_round(payload: dict) -> tuple[list[dict], str, str]:
+    calls: list[dict] = []
+    content = ""
+    try:
+        for kind, data in stream_chat(payload):
+            if kind == "content":
+                content += data
+            elif kind == "done":
+                calls = data.get("tools") or []
+                content = data.get("content") or content
+    except Exception as err:
+        return [], content, str(err)[:400]
+    return calls, content, ""
+
+
+def workbench_agent_job(project: Path, rid: str, prompt: str, tool_ids: list[str],
+                        model: str, effort: str) -> None:
+    run = workbench_run_get(project, rid)
+    run["status"] = "running"
+    workbench_run_write(project, run)
+    final = ""
+    try:
+        enabled = [tid for tid in tool_ids if WORKBENCH_TOOLS.get(tid, {}).get("agent")]
+        schemas = workbench_tool_schemas(enabled)
+        messages = [
+            {"role": "system", "content": workbench_system_prompt(project, model)},
+            {"role": "user", "content": prompt},
+        ]
+        for _round in range(8):
+            payload = {
+                "model": model, "temperature": 0.3, "stream": False,
+                "messages": messages, "tools": schemas, "tool_choice": "auto",
+                "reasoning_effort": effort,
+            }
+            calls, content, err = _wb_model_round(payload)
+            if err and not calls:
+                raise RuntimeError(err)
+            if content:
+                run["steps"].append({"type": "assistant", "text": content[:8000]})
+            if not calls:
+                final = content
+                break
+            assistant = {"role": "assistant", "content": content or ""}
+            assistant["tool_calls"] = [{
+                "id": str(call.get("id") or ("call-%d-%d" % (_round, i))),
+                "type": "function",
+                "function": {"name": str(call.get("name") or ""),
+                             "arguments": str(call.get("arguments") or "{}")},
+            } for i, call in enumerate(calls[:8])]
+            messages.append(assistant)
+            for i, call in enumerate(calls[:8]):
+                api_name = str(call.get("name") or "")
+                call_id = str(call.get("id") or ("call-%d-%d" % (_round, i)))
+                started = time.time()
+                tid = ""
+                tool = {}
+                try:
+                    tid = workbench_tool_id(api_name)
+                    tool = WORKBENCH_TOOLS.get(tid, {})
+                    if tid not in enabled:
+                        raise ValueError("这个工具没有启用：" + tid)
+                    result = workbench_run_tool(project, tid, parse_args(str(call.get("arguments") or "{}")),
+                                                model=model)
+                except Exception as err:
+                    result = {"ok": False, "error": str(err)[:400]}
+                elapsed = int((time.time() - started) * 1000)
+                step = {
+                    "type": "tool", "name": tid or api_name, "label": tool.get("label") or api_name,
+                    "args": parse_args(str(call.get("arguments") or "{}")),
+                    "ok": bool(result.get("ok", True)), "ms": elapsed,
+                    "error": str(result.get("error") or "")[:300],
+                    "result": result,
+                }
+                run["steps"].append(step)
+                if result.get("runId"):
+                    run["artifacts"].append({"kind": "analysis", "id": result["runId"]})
+                if result.get("reportId"):
+                    run["artifacts"].append({"kind": "report", "id": result["reportId"]})
+                if result.get("decisionId"):
+                    run["artifacts"].append({"kind": "decision", "id": result["decisionId"]})
+                if isinstance(result.get("metric"), dict) and result["metric"].get("id"):
+                    run["artifacts"].append({"kind": "metric", "id": result["metric"]["id"]})
+                messages.append({
+                    "role": "tool", "tool_call_id": call_id,
+                    "content": json.dumps(workbench_tool_preview(result), ensure_ascii=False)[:16000],
+                })
+                workbench_run_write(project, run)
+            workbench_run_write(project, run)
+        run["text"] = final or "工具轮次用尽，先停在这里。"
+        run["status"] = "done"
+    except Exception as err:
+        run["status"] = "failed"
+        run["error"] = str(err)[:500]
+        run["text"] = run.get("text") or ""
+    workbench_run_write(project, run)
+
+
+def workbench_agent_start(project: Path, prompt: str, tool_ids: list[str],
+                          model: str = "", effort: str = "high") -> dict:
+    text = str(prompt or "").strip()
+    if len(text) < 4:
+        raise ValueError("先说这一轮要做什么")
+    if len(text) > 4000:
+        raise ValueError("指令太长，控制在 4000 字内")
+    running = next((row for row in workbench_run_list(project) if row.get("status") == "running"), None)
+    if running:
+        raise ValueError("上一轮还在跑，等它结束再开新的")
+    enabled = [str(x) for x in (tool_ids or []) if str(x) in WORKBENCH_TOOLS]
+    if not enabled:
+        enabled = [tid for tid, tool in WORKBENCH_TOOLS.items() if tool.get("agent")]
+    models = model_ids()
+    chosen = model if model in models else (models[0] if models else "")
+    rid = "wb-%d" % int(time.time() * 1000)
+    run = {
+        "id": rid, "at": research_now(), "kind": "agent", "status": "running",
+        "prompt": text, "model": chosen, "tools": enabled,
+        "steps": [], "text": "", "error": "", "artifacts": [],
+    }
+    workbench_run_write(project, run)
+    threading.Thread(target=workbench_agent_job,
+                     args=(project, rid, text, enabled, chosen, effort), daemon=True).start()
+    return workbench_slim_run(run)
+
+
+def workbench_direct_run(project: Path, tool_id: str, args: dict) -> dict:
+    tid = workbench_tool_id(tool_id)
+    tool = WORKBENCH_TOOLS[tid]
+    if not tool.get("direct"):
+        raise ValueError("这个工具需要由 agent 调用：" + tid)
+    rid = "wb-%d" % int(time.time() * 1000)
+    run = {
+        "id": rid, "at": research_now(), "kind": "tool", "status": "running",
+        "prompt": "", "model": "", "tools": [tid], "steps": [], "text": "", "error": "",
+        "artifacts": [],
+    }
+    started = time.time()
+    try:
+        result = workbench_run_tool(project, tid, args, direct=True)
+        ok = bool(result.get("ok", True))
+    except Exception as err:
+        result = {"ok": False, "error": str(err)[:500]}
+        ok = False
+    run["steps"].append({
+        "type": "tool", "name": tid, "label": tool["label"], "args": args,
+        "ok": ok, "ms": int((time.time() - started) * 1000),
+        "error": str(result.get("error") or "")[:300], "result": result,
+    })
+    if result.get("runId"):
+        run["artifacts"].append({"kind": "analysis", "id": result["runId"]})
+    if result.get("reportId"):
+        run["artifacts"].append({"kind": "report", "id": result["reportId"]})
+    if result.get("decisionId"):
+        run["artifacts"].append({"kind": "decision", "id": result["decisionId"]})
+    run["status"] = "done" if ok else "failed"
+    run["text"] = "" if ok else str(result.get("error") or "执行失败")
+    workbench_run_write(project, run)
+    return run
+
+
+def workbench_state(project: Path) -> dict:
+    runs = workbench_run_list(project)
+    artifacts = _wb_artifacts(project)
+    running = next((row for row in runs if row.get("status") == "running"), None)
+    return {
+        "tools": workbench_tools_public(),
+        "presets": workbench_presets(),
+        "runs": [workbench_slim_run(row, with_steps=(i == 0)) for i, row in enumerate(runs[:6])],
+        "running": running.get("id") if running else "",
+        "artifacts": artifacts,
+        "metrics": metric_state(project),
+        "models": model_ids(),
+        "dump": {
+            "queries": len(research_queries(project)),
+            "runs": len(jsonl_rows(research_root(project) / RESEARCH_RUNS)),
+            "sources": len(jsonl_rows(research_root(project) / RESEARCH_SOURCES)),
+            "recs": len(jsonl_rows(research_root(project) / RESEARCH_RECS)),
+        },
+    }
+
+
+def workbench_recover() -> None:
+    for file in PROJECTS.glob("*/" + WORKBENCH_DIR + "/" + WORKBENCH_RUNS + "/wb-*.json"):
+        try:
+            run = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(run, dict) or run.get("status") != "running":
+            continue
+        run["status"] = "failed"
+        run["error"] = run.get("error") or "服务重启，工作台运行中断"
+        try:
+            file.write_text(json.dumps(run, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            pass
+
+
 # ---------- 媒体生成：项目的「媒体」文件夹 + 硅基流动的生图 / 视频接口 ----------
+
+
 
 def media_ready() -> bool:
     return bool(MEDIA_BASE and MEDIA_KEY)
@@ -8510,6 +9434,29 @@ class Handler(BaseHTTPRequestHandler):
             except FileNotFoundError:
                 self._json(404, {"ok": False, "error": "没有这个项目"})
             return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "workbench":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "workbench": workbench_state(path)})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
+        if len(parts) == 5 and parts[0] == "projects" and parts[2] == "workbench" and parts[3] == "runs":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                run = workbench_run_get(path, parts[4])
+                self._json(200, {"ok": True, "run": workbench_slim_run(run)})
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这一轮运行"})
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "reports":
             try:
                 path = project_dir(parts[1])
@@ -9018,6 +9965,42 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "metric": result})
             return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "workbench" and parts[3] == "run":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                tools = payload.get("tools") if isinstance(payload.get("tools"), list) else []
+                run = workbench_agent_start(
+                    path,
+                    str(payload.get("prompt") or ""),
+                    [str(x) for x in tools],
+                    str(payload.get("model") or ""),
+                    str(payload.get("effort") or "high"),
+                )
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "run": run})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "workbench" and parts[3] == "tool":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
+                run = workbench_direct_run(path, str(payload.get("tool") or ""), args)
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, {"ok": True, "run": workbench_slim_run(run)})
+            return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "metrics" and parts[3] == "promote":
             try:
                 path = project_dir(parts[1])
@@ -9472,6 +10455,7 @@ def main() -> None:
     repair_recover()
     probe_recover()
     analysis_recover()
+    workbench_recover()
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     log.info("geo workspace %s:%s projects=%s llm=%s", HOST, PORT, PROJECTS, llm_available())
     httpd.serve_forever()
