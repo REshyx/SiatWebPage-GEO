@@ -17,7 +17,7 @@
     research: { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "", detail: {}, mode: "cite",
       tab: "ask", draft: "", origin: "collected", channel: "", perModel: 20 },
     analysis: { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null },
-    media: { items: [], models: [], ready: true, loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 },
+    media: { items: [], models: [], loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 },
     sources: []
   };
 
@@ -1303,40 +1303,6 @@
     return String(Math.round(n));
   }
 
-  function kpi(label, value, unit, desc, tone) {
-    var card = document.createElement("div");
-    card.className = "kpi" + (tone ? " " + tone : "");
-    var k = document.createElement("span");
-    k.className = "kpi-k";
-    k.textContent = label;
-    var v = document.createElement("div");
-    v.className = "kpi-v";
-    v.textContent = value;
-    if (unit) {
-      var u = document.createElement("small");
-      u.textContent = unit;
-      v.appendChild(u);
-    }
-    card.appendChild(k);
-    card.appendChild(v);
-    var d = document.createElement("div");
-    d.className = "kpi-d";
-    d.textContent = desc || "";
-    card.appendChild(d);
-    return card;
-  }
-
-  function renderAnalysisKpis() {
-    var box = $("analysis-kpis");
-    if (!box) return;
-    box.innerHTML = "";
-    var dump = (state.analysis.data && state.analysis.data.dump) || {};
-    box.appendChild(kpi("提问单", dump.queries || 0, " 条", "真实 / 推演 / 用户分开统计", ""));
-    box.appendChild(kpi("采集", dump.runs || 0, " 次", "回答原样存，可展开", ""));
-    box.appendChild(kpi("引用", dump.sources || 0, " 条", "按域名确定性归类", ""));
-    box.appendChild(kpi("推荐", dump.recs || 0, " 条", "只记提及与位次", ""));
-  }
-
   function paintAnalysisMeta() {
     var el = $("analysis-meta");
     if (!el) return;
@@ -1355,7 +1321,6 @@
     if ($("analysis-v2")) $("analysis-v2").hidden = false;
     loadAnalysis();
     loadMedia(true);
-    renderAnalysisKpis();
     paintAnalysisMeta();
   }
 
@@ -1378,7 +1343,6 @@
       state.analysis.data = (res[0] && res[0].analysis) || null;
       state.analysis.reports = (res[1] && res[1].reports) || null;
       state.analysis.decision = (res[2] && res[2].decision) || null;
-      renderAnalysisKpis();
       paintAnalysisMeta();
       var runs = (state.analysis.data && state.analysis.data.runs) || [];
       var target = null;
@@ -2553,7 +2517,6 @@
     });
     api("media/models").then(function (data) {
       state.media.models = data.models || [];
-      state.media.ready = data.ready !== false;
       if (state.media.loaded) renderMediaList();
     }).catch(function () {
       state.media.models = [];
@@ -3070,7 +3033,6 @@
     return api("projects/" + encodeURIComponent(pid) + "/media").then(function (data) {
       if (state.project !== pid) return;
       state.media.items = (data.media && data.media.items) || [];
-      state.media.ready = data.ready !== false;
       var sig = mediaSignature();
       if (!state.media.loaded || sig !== state.media.sig) {
         state.media.loaded = true;
@@ -3085,19 +3047,10 @@
       }
       renderMediaStates();
       scheduleMediaPoll();
-      updateMediaHint();
       updateRail();
     }).catch(function (err) {
       if (!quiet) toast(err.message, true);
     });
-  }
-
-  function updateMediaHint() {
-    var hint = $("media-hint");
-    if (!hint) return;
-    hint.textContent = state.media.ready
-      ? "对话里勾上「媒体提示词」让它按项目和资料补齐；图片几秒出，视频 1–3 分钟，成品存在这个项目的「媒体」文件夹里。"
-      : "媒体接口还没配好，可以先攒提示词。";
   }
 
   function scheduleMediaPoll() {
@@ -3616,7 +3569,7 @@
       var empty = emptyState({
         icon: "inbox",
         title: "还没有媒体成品",
-        text: "对话里勾上「媒体提示词」让它按项目和资料补齐，或者直接在这里新建一条。图片几秒出，视频 1–3 分钟，成品存在本项目的「媒体」文件夹。"
+        text: "点下面的「新建图片」或「新建视频」开始，成品会存进本项目的「媒体」文件夹。"
       });
       var actions = document.createElement("div");
       actions.className = "empty-actions";
@@ -3745,7 +3698,6 @@
         if (area) area.focus();
         if (card.scrollIntoView) card.scrollIntoView({ block: "nearest" });
       }
-      updateMediaHint();
     }).catch(function (err) { toast(err.message, true); });
   }
 

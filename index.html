@@ -8,7 +8,7 @@
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#1d4e89">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4e89'/%3E%3Ctext x='16' y='22.5' text-anchor='middle' font-family='Segoe UI,Arial,sans-serif' font-size='19' font-weight='700' fill='%23ffffff'%3EG%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=20261212e">
+  <link rel="stylesheet" href="style.css?v=20261212f">
 </head>
 <body>
   <main id="lobby">
@@ -126,10 +126,6 @@
       </section>
 
       <section class="col col-src" data-panel="sources" hidden>
-        <header class="col-head">
-          <h2>用户提供的资料</h2>
-          <p class="hint">PDF、Word、Excel、PPT、CSV、网页、图片都能放。模型读的是解析出来的文字；照片会先自动识别一遍，识别不准可以补一句说明。</p>
-        </header>
         <div class="src-form">
           <div class="src-drop" id="src-drop" role="button" tabindex="0" aria-label="上传资料文件">
             <svg class="src-drop-icon" width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -159,15 +155,11 @@
       </section>
 
       <section class="col col-media" data-panel="media" hidden>
-        <header class="col-head">
-          <h2>媒体生成</h2>
-          <p class="hint" id="media-hint">对话里勾上「媒体提示词」，模型会按项目和资料把提示词补齐；这里改完就能出图或出片，成品存进本项目的「媒体」文件夹。</p>
-          <div class="row">
-            <button type="button" id="btn-media-image">新建图片</button>
-            <button type="button" id="btn-media-video">新建视频</button>
-            <button type="button" id="btn-media-refresh">刷新</button>
-          </div>
-        </header>
+        <div class="media-bar">
+          <button type="button" id="btn-media-image">新建图片</button>
+          <button type="button" id="btn-media-video">新建视频</button>
+          <button type="button" id="btn-media-refresh">刷新</button>
+        </div>
         <div class="media-wrap">
           <div class="media-list" id="media-list"></div>
           <div class="media-gallery" id="media-gallery"></div>
@@ -175,7 +167,6 @@
       </section>
 
       <section class="col col-analysis" data-panel="analysis" hidden>
-        <div class="analysis-kpis" id="analysis-kpis"></div>
         <div class="analysis-bar">
           <span class="analysis-tab-static">分析方案</span>
           <span class="analysis-meta" id="analysis-meta"></span>
@@ -207,6 +198,6 @@
   </div>
   <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
   <script src="/example_app/vendor/marked.min.js?v=15.0.7"></script>
-  <script src="app.js?v=20261212e"></script>
+  <script src="app.js?v=20261212f"></script>
 </body>
 </html>

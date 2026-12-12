@@ -390,22 +390,6 @@ button svg { flex: 0 0 auto; }
 .col-pre, .col-src { background: var(--paper-2); }
 .col-show, .col-judge { background: var(--bg-deep); }
 
-.col-head {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--line);
-  background: var(--paper);
-}
-.col-head h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 650;
-}
-.col-head .hint { flex: 1 1 auto; }
-.col-head .row { margin-left: auto; }
 .col iframe {
   flex: 1 1 auto;
   width: 100%;
@@ -1105,21 +1089,20 @@ button svg { flex: 0 0 auto; }
 
 /* ---------- 研判 ---------- */
 
-.col-judge .col-head .row { margin-left: auto; }
-.col-judge .col-head .row button {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #fff;
-  font-weight: 600;
-}
-.col-judge .col-head .row button:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
-
 .judge-empty { color: var(--muted); }
 #viz-judge[hidden] { display: none; }
 
 /* ---------- 媒体生成 ---------- */
 
 .col-media { background: var(--paper-2); }
+
+.media-bar {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px 0;
+}
 
 .media-wrap { flex: 1 1 auto; min-height: 0; display: flex; }
 
@@ -1509,7 +1492,6 @@ button svg { flex: 0 0 auto; }
   }
   .chat-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; }
   .chat-item { flex: 0 0 auto; max-width: 200px; }
-  .col-head { padding: 12px 14px; flex-wrap: wrap; }
   .prelim, .src-list { padding: 14px; }
   .src-form { padding: 12px 14px; }
 
@@ -1775,44 +1757,9 @@ button svg { flex: 0 0 auto; }
 }
 .doc-reader-body { padding: 18px 22px 26px; max-width: 94ch; }
 
-/* ---------- 分析：指标 + 视图 + 侧栏 ---------- */
+/* ---------- 分析：视图 + 侧栏 ---------- */
 
 .col-analysis { background: var(--bg); }
-.analysis-kpis {
-  flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--line);
-}
-.kpi {
-  padding: 10px 13px;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: var(--paper);
-}
-.kpi-k { font-size: 11.5px; color: var(--faint); letter-spacing: .04em; }
-.kpi-v {
-  margin-top: 2px;
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: -.02em;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.kpi-v small { font-size: 12px; font-weight: 400; color: var(--faint); }
-.kpi-d {
-  margin-top: 1px;
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.kpi.warn { border-color: #f0dcc2; background: #fffaf3; }
-.kpi.warn .kpi-v { color: var(--warn); }
-.kpi.ok .kpi-v { color: var(--ok); }
 
 .analysis-bar {
   flex: 0 0 auto;
@@ -1952,7 +1899,7 @@ button svg { flex: 0 0 auto; }
   .rail-nav { flex-direction: row; gap: 2px; }
   .rail-nav button { width: auto; white-space: nowrap; padding: 7px 10px; }
   .rail-nav .rail-count { margin-left: 4px; }
-  .analysis-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 14px; }
+  .media-bar { padding: 10px 14px 0; }
   .analysis-stage { flex-direction: column; padding: 10px 14px 16px; }
   .analysis-side { flex: 0 0 auto; width: auto; flex-direction: row; flex-wrap: wrap; }
   .analysis-side .side-card { flex: 1 1 200px; }
