@@ -2514,3 +2514,104 @@ button svg { flex: 0 0 auto; }
   .q-channel { display: none; }
   .dump-queries td:nth-child(4) { white-space: nowrap; }
 }
+
+/* ============================================================
+   2026-12-12 窄屏：主导航挪到底部，做成 App 式底部 tab 栏
+   ============================================================ */
+@media (max-width: 1000px) {
+  #desk { height: 100vh; height: 100dvh; }
+
+  .stage-wrap { order: 1; flex: 1 1 auto; min-height: 0; }
+
+  .rail {
+    order: 2;
+    flex: 0 0 auto;
+    width: auto;
+    flex-direction: row;
+    align-items: stretch;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+    border-right: 0;
+    border-bottom: 0;
+    overflow: visible;
+  }
+  .rail-proj, .rail-sep, .rail-foot { display: none; }
+
+  /* 六个分区并成一条底部 tab；窄屏下分隔线收起 */
+  .rail-nav {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: row;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .rail-nav button {
+    position: relative;
+    flex: 1 1 0;
+    width: auto;
+    max-width: 104px;
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px 1px 5px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.15;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .rail-nav button svg {
+    display: block;
+    width: 19px;
+    height: 19px;
+    opacity: .78;
+  }
+  .rail-nav button .rail-label { display: block; }
+  .rail-nav button:hover { background: transparent; color: var(--ink-2); }
+  .rail-nav button.on {
+    background: var(--accent-soft);
+    border-color: transparent;
+    box-shadow: none;
+    color: var(--accent);
+    font-weight: 650;
+  }
+  .rail-nav button.on svg { opacity: 1; }
+
+  .rail-count {
+    position: absolute;
+    top: 3px;
+    left: 50%;
+    right: auto;
+    margin-left: 7px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 4px;
+    border-radius: 7px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 14px;
+    text-align: center;
+    box-shadow: 0 0 0 2px var(--paper);
+    font-variant-numeric: tabular-nums;
+  }
+  .rail-nav button.on .rail-count { background: var(--accent); color: #fff; }
+  .rail-count:empty { display: none; }
+}
+
+@media (max-width: 380px) {
+  .rail-nav button { font-size: 10px; padding-left: 0; padding-right: 0; }
+  .rail-nav button svg { width: 18px; height: 18px; }
+}
