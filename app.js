@@ -709,11 +709,21 @@
     if (mode) state.research.mode = mode.value;
   }
 
-  function dumpTabButton(key, label, count) {
-    var on = dumpTab() === key;
-    return '<button type="button" role="tab" data-dump-tab="' + key + '" aria-selected="' +
-      (on ? "true" : "false") + '"' + (on ? ' class="on"' : "") + ">" + label +
-      (count ? '<span class="tab-count">' + esc(count) + "</span>" : "") + "</button>";
+  function syncDumpToolbar(tab, queries, runs, note, batch) {
+    document.querySelectorAll("#dump-tabs [data-dump-tab]").forEach(function (btn) {
+      var on = btn.getAttribute("data-dump-tab") === tab;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    var ask = $("dump-count-ask");
+    if (ask) ask.textContent = queries.length ? String(queries.length) : "";
+    var run = $("dump-count-run");
+    if (run) run.textContent = runs.length ? String(runs.length) : "";
+    var noteBox = $("dump-tab-note");
+    if (noteBox) {
+      noteBox.textContent = note || "";
+      noteBox.classList.toggle("is-run", !!batch);
+    }
   }
 
   function dumpAsk(queries, runs, probe) {
@@ -858,6 +868,7 @@
     if (!box) return;
     var data = state.research.data;
     if (!data) {
+      syncDumpToolbar(dumpTab(), [], [], "", null);
       box.innerHTML = "";
       box.appendChild(emptyState({
         icon: "inbox",
@@ -892,14 +903,9 @@
       note = "采集中 " + (batch.done || 0) + "/" + (batch.total || 0) + " · " + note;
     }
 
-    var html = '<div class="dump-tabs">' +
-      '<div class="view-tabs" role="tablist" aria-label="采集分区">' +
-      dumpTabButton("ask", "提问", queries.length) +
-      dumpTabButton("run", "采集", runs.length) +
-      dumpTabButton("look", "分析", 0) +
-      "</div>" +
-      '<span class="dump-tab-note' + (batch ? " is-run" : "") + '">' + esc(note) + "</span>" +
-      "</div>";
+    syncDumpToolbar(tab, queries, runs, note, batch);
+
+    var html = "";
 
     if (tab === "ask") html += dumpAsk(queries, runs, (data.probes || [])[0]);
     else if (tab === "run") html += dumpRunView(queries, runs, batch);
@@ -1044,20 +1050,22 @@
     return "生成视图";
   }
 
+  function onDumpTabClick(ev) {
+    var target = ev.target;
+    if (!target || !target.closest) return;
+    var btn = target.closest("[data-dump-tab]");
+    if (!btn) return;
+    var tab = btn.getAttribute("data-dump-tab");
+    if (tab === dumpTab()) return;
+    state.research.tab = tab;
+    renderDump();
+    var box = $("dump");
+    if (box) box.scrollTop = 0;
+  }
+
   function onDumpClick(ev) {
     var target = ev.target;
     if (!target || !target.closest) return;
-    var tabBtn = target.closest("[data-dump-tab]");
-    if (tabBtn) {
-      var tab = tabBtn.getAttribute("data-dump-tab");
-      if (tab !== dumpTab()) {
-        state.research.tab = tab;
-        renderDump();
-        var col = document.querySelector('.col[data-panel="collect"]');
-        if (col) col.scrollTop = 0;
-      }
-      return;
-    }
     if (target.closest("[data-go-analysis]")) {
       showPanel("analysis");
       return;
@@ -2281,12 +2289,34 @@
     });
   }
 
+  function chatSideOpen() {
+    var body = document.querySelector("#desk .chat-body");
+    if (!body) return false;
+    if (window.innerWidth <= 820) return body.classList.contains("drawer-open");
+    return !body.classList.contains("rail-hidden");
+  }
+
+  function syncChatToggle() {
+    var btn = $("btn-chat-menu");
+    if (btn) btn.setAttribute("aria-expanded", chatSideOpen() ? "true" : "false");
+  }
+
   function setChatDrawer(open) {
     var body = document.querySelector("#desk .chat-body");
     if (!body) return;
     body.classList.toggle("drawer-open", !!open);
-    var btn = $("btn-chat-menu");
-    if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+    syncChatToggle();
+  }
+
+  function toggleChatSide() {
+    var body = document.querySelector("#desk .chat-body");
+    if (!body) return;
+    if (window.innerWidth <= 820) {
+      setChatDrawer(!body.classList.contains("drawer-open"));
+      return;
+    }
+    body.classList.toggle("rail-hidden");
+    syncChatToggle();
   }
 
   function openChat(id) {
@@ -2537,6 +2567,8 @@
     route();
   }
 
+  var dumpTabs = $("dump-tabs");
+  if (dumpTabs) dumpTabs.addEventListener("click", onDumpTabClick);
   var dumpBox = $("dump");
   if (dumpBox) {
     dumpBox.addEventListener("click", onDumpClick);
@@ -2577,10 +2609,7 @@
   $("btn-new-chat").addEventListener("click", startChat);
 
   if ($("btn-chat-menu")) {
-    $("btn-chat-menu").addEventListener("click", function () {
-      var body = document.querySelector("#desk .chat-body");
-      setChatDrawer(!(body && body.classList.contains("drawer-open")));
-    });
+    $("btn-chat-menu").addEventListener("click", toggleChatSide);
   }
   if ($("chat-scrim")) {
     $("chat-scrim").addEventListener("click", function () { setChatDrawer(false); });
@@ -2593,6 +2622,7 @@
   });
   window.addEventListener("resize", function () {
     if (window.innerWidth > 820) setChatDrawer(false);
+    syncChatToggle();
   });
 
   var composerMore = $("composer-more");

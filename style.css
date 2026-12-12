@@ -390,6 +390,29 @@ button svg { flex: 0 0 auto; }
 .col-pre, .col-src { background: var(--paper-2); }
 .col-show, .col-judge { background: var(--bg-deep); }
 
+/* 子功能统一工具栏：父分区下面的第一条 */
+.section-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 7px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.toolbar-note {
+  margin-left: auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--faint);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toolbar-note.is-run { color: var(--accent); }
+
 .col iframe {
   flex: 1 1 auto;
   width: 100%;
@@ -403,8 +426,58 @@ button svg { flex: 0 0 auto; }
 .chat-body { flex: 1 1 auto; min-height: 0; display: flex; }
 .chat-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 
-/* 竖屏才出现：对话工具栏 + 抽屉遮罩 */
-.chat-toolbar, .chat-scrim { display: none; }
+/* 竖屏才出现的对话抽屉遮罩；工具栏两端都有 */
+.chat-scrim { display: none; }
+
+.chat-toolbar { gap: 8px; }
+.chat-menu {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  color: var(--ink-2);
+}
+.chat-menu[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+.chat-toolbar-title {
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-toolbar-new {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+
+/* 桌面：同一个按钮折叠 / 展开会话侧栏 */
+@media (min-width: 821px) {
+  .chat-rail { transition: flex-basis .2s ease, width .2s ease, padding .2s ease, opacity .2s ease; }
+  .chat-body.rail-hidden .chat-rail {
+    flex-basis: 0;
+    width: 0;
+    min-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    border-right-color: transparent;
+    opacity: 0;
+    overflow: hidden;
+  }
+}
 
 .chat-rail {
   flex: 0 0 244px;
@@ -1099,14 +1172,6 @@ button svg { flex: 0 0 auto; }
 
 .col-media { background: var(--paper-2); }
 
-.media-bar {
-  flex: 0 0 auto;
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 18px 0;
-}
-
 .media-wrap { flex: 1 1 auto; min-height: 0; display: flex; }
 
 .media-list {
@@ -1485,49 +1550,6 @@ button svg { flex: 0 0 auto; }
   .composer-bar .hint { display: none; }
   .tool-line .label { width: 30px; }
 
-  .chat-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 0 0 auto;
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--line);
-    background: var(--paper);
-  }
-  .chat-menu {
-    flex: 0 0 auto;
-    width: 34px;
-    height: 34px;
-    padding: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 9px;
-    color: var(--ink-2);
-  }
-  .chat-menu[aria-expanded="true"] {
-    background: var(--accent-soft);
-    border-color: var(--accent-line);
-    color: var(--accent);
-  }
-  .chat-toolbar-title {
-    min-width: 0;
-    font-size: 13.5px;
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .chat-toolbar-new {
-    flex: 0 0 auto;
-    margin-left: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 6px 10px;
-    font-size: 12.5px;
-  }
-
   .chat-body { position: relative; }
   .chat-rail {
     position: absolute;
@@ -1836,13 +1858,6 @@ button svg { flex: 0 0 auto; }
 
 .col-analysis { background: var(--bg); }
 
-.analysis-bar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 20px 0;
-}
 .view-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--paper-3); }
 .view-tabs button {
   padding: 6px 14px;
@@ -1860,7 +1875,15 @@ button svg { flex: 0 0 auto; }
   font-weight: 600;
   box-shadow: var(--shadow-sm);
 }
-.analysis-meta { margin-left: auto; font-size: 12px; color: var(--faint); }
+.analysis-meta {
+  margin-left: auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .analysis-stage {
   flex: 1 1 auto;
@@ -1974,7 +1997,7 @@ button svg { flex: 0 0 auto; }
   .rail-nav { flex-direction: row; gap: 2px; }
   .rail-nav button { width: auto; white-space: nowrap; padding: 7px 10px; }
   .rail-nav .rail-count { margin-left: 4px; }
-  .media-bar { padding: 10px 14px 0; }
+  .section-toolbar { padding: 7px 14px; }
   .analysis-stage { flex-direction: column; padding: 10px 14px 16px; }
   .analysis-side { flex: 0 0 auto; width: auto; flex-direction: row; flex-wrap: wrap; }
   .analysis-side .side-card { flex: 1 1 200px; }
@@ -2185,7 +2208,15 @@ button svg { flex: 0 0 auto; }
 .tab-count { margin-left: 5px; font-style: normal; font-size: 12px; color: var(--muted); }
 .docs-bar .analysis-meta { margin-left: auto; }
 
-.dump { display: flex; flex-direction: column; gap: 12px; padding: 0 20px 28px; }
+.dump {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 28px;
+}
 
 .dump-card {
   padding: 14px 16px; background: var(--paper); border: 1px solid var(--line);
@@ -2323,9 +2354,6 @@ button svg { flex: 0 0 auto; }
 .out-body table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .out-body th, .out-body td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; }
 
-/* 采集页整页滚动：collect 面板没有内层滚动容器，内容超出时要能往下拉 */
-.col[data-panel="collect"] { overflow: auto; }
-
 /* 交付物：一行一项，点开阅读 / 另存 PDF */
 .out-item { display: flex; flex-direction: row; align-items: stretch; padding: 0; cursor: default; overflow: hidden; }
 .out-item:hover { background: var(--paper); }
@@ -2349,41 +2377,8 @@ button svg { flex: 0 0 auto; }
 .an-notes .md p { margin: 4px 0; }
 
 /* ============================================================
-   2026-12-12 采集页：提问 / 采集 / 分析 三个切换分区
+   2026-12-12 采集页：提问 / 采集 / 分析 三个子分区（工具栏）
    ============================================================ */
-
-.dump-tabs {
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin: 0 -20px;
-  padding: 14px 20px 10px;
-  background: var(--paper-2);
-  border-bottom: 1px solid var(--line);
-}
-.dump-tabs .view-tabs { flex: 0 0 auto; }
-.dump-tabs .tab-count {
-  margin-left: 6px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
-}
-.dump-tabs .view-tabs button.on .tab-count { color: var(--accent); opacity: .8; }
-.dump-tab-note {
-  margin-left: auto;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--faint);
-  text-align: right;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dump-tab-note.is-run { color: var(--accent); }
 
 .dump-note {
   display: flex;
@@ -2401,13 +2396,12 @@ button svg { flex: 0 0 auto; }
 .dump-note button { margin-left: auto; flex: 0 0 auto; }
 
 @media (max-width: 1000px) {
-  .dump { padding: 0 14px 22px; }
-  .dump-tabs { margin: 0 -14px; padding: 12px 14px 8px; }
-  .dump-tab-note { display: none; }
+  .dump { padding: 14px 14px 22px; }
 }
 
 /* 窄屏表格：先保「提问 + 结论」，非关键列收起，别让正文挤成一字一行 */
 @media (max-width: 700px) {
+  .toolbar-note { display: none; }
   .dump-table { font-size: 12.5px; }
   .dump-table th, .dump-table td { padding: 6px 5px; }
   .dump-runs th:nth-child(5), .dump-runs td:nth-child(5),
