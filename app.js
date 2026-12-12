@@ -620,7 +620,6 @@
       updateRail();
       if (state.panel === "collect") renderDump();
       renderStatus();
-      renderChatSide();
     }).catch(function (err) {
       if (!box) return;
       box.innerHTML = "";
@@ -639,7 +638,6 @@
       state.research.loaded = true;
       updateRail();
       renderStatus();
-      renderChatSide();
       var rows = (state.research.data && state.research.data.queries) || [];
       var badge = $("dump-count");
       if (badge) badge.textContent = rows.length ? String(rows.length) : "";
@@ -1306,67 +1304,6 @@
     box.appendChild(statusCell("下一步", next));
   }
 
-  function renderChatSide() {
-    var box = $("chat-side");
-    if (!box) return;
-    box.innerHTML = "";
-
-    var stats = (state.research.data && state.research.data.stats) || {};
-    var group = document.createElement("div");
-    group.className = "side-group";
-    var h = document.createElement("h4");
-    h.textContent = "采集概览";
-    group.appendChild(h);
-    var line = document.createElement("p");
-    line.className = "side-note";
-    line.textContent = "提问 " + (stats.queries || 0) + " · 采集 " + (stats.runs || 0) +
-      " · 引用 " + (stats.sources || 0) + " · 推荐 " + (stats.recs || 0);
-    group.appendChild(line);
-    var goCollect = document.createElement("button");
-    goCollect.type = "button";
-    goCollect.className = "side-link";
-    goCollect.textContent = "去采集 →";
-    goCollect.addEventListener("click", function () { showPanel("collect"); });
-    group.appendChild(goCollect);
-    box.appendChild(group);
-
-    var analyses = (state.analysis.data && state.analysis.data.runs) || [];
-    var g2 = document.createElement("div");
-    g2.className = "side-group";
-    var h2 = document.createElement("h4");
-    h2.textContent = "最近分析";
-    g2.appendChild(h2);
-    var note = document.createElement("p");
-    note.className = "side-note";
-    if (analyses.length) {
-      note.textContent = analyses.length + " 份结果 · 最近 " + (shortStamp(analyses[0].at) || "");
-    } else {
-      note.textContent = stats.runs ? "采集完成，去立项页跑方案。" : "先采集，再分析。";
-    }
-    g2.appendChild(note);
-    var open2 = document.createElement("button");
-    open2.type = "button";
-    open2.className = "side-link";
-    open2.textContent = "去立项 →";
-    open2.addEventListener("click", function () { showPanel("analysis"); });
-    g2.appendChild(open2);
-    box.appendChild(g2);
-
-    var g3 = document.createElement("div");
-    g3.className = "side-group";
-    var h3 = document.createElement("h4");
-    h3.textContent = "项目";
-    g3.appendChild(h3);
-    var navSrc = $("nav-sources");
-    var srcCount = navSrc ? Number(navSrc.getAttribute("data-count") || 0) : 0;
-    var mediaCount = (state.media.items || []).filter(function (it) { return it.file; }).length;
-    var line = document.createElement("p");
-    line.className = "side-note";
-    line.textContent = "资料 " + srcCount + " 份 · 媒体成品 " + mediaCount + " 个";
-    g3.appendChild(line);
-    box.appendChild(g3);
-  }
-
   function kpi(label, value, unit, desc, tone) {
     var card = document.createElement("div");
     card.className = "kpi" + (tone ? " " + tone : "");
@@ -1445,7 +1382,6 @@
       renderAnalysisKpis();
       paintAnalysisMeta();
       renderStatus();
-      renderChatSide();
       var runs = (state.analysis.data && state.analysis.data.runs) || [];
       var target = null;
       if (state.analysis.openId) {
@@ -2217,8 +2153,6 @@
     });
     var statusBox = $("tb-status");
     if (statusBox) statusBox.innerHTML = "";
-    var side = $("chat-side");
-    if (side) side.innerHTML = "";
     return api("projects").then(function (data) {
       var box = $("proj-list");
       box.innerHTML = "";
@@ -2317,7 +2251,6 @@
         clearTimeout(state.media.timer);
         state.media.timer = 0;
       }
-      renderChatSide();
       showPanel("chat");
       loadGold();
       loadDocs();
@@ -2747,7 +2680,6 @@
     if (kicker) kicker.textContent = meta.kicker;
     var head = $("tb-head");
     if (head) head.textContent = meta.head;
-    if (name === "chat") renderChatSide();
     if (name === "collect") {
       if ($("dump")) $("dump").hidden = false;
       loadResearch();
