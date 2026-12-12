@@ -403,6 +403,9 @@ button svg { flex: 0 0 auto; }
 .chat-body { flex: 1 1 auto; min-height: 0; display: flex; }
 .chat-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 
+/* 竖屏才出现：对话工具栏 + 抽屉遮罩 */
+.chat-toolbar, .chat-scrim { display: none; }
+
 .chat-rail {
   flex: 0 0 244px;
   width: 244px;
@@ -1482,16 +1485,88 @@ button svg { flex: 0 0 auto; }
   .composer-bar .hint { display: none; }
   .tool-line .label { width: 30px; }
 
-  .chat-body { flex-direction: column; }
-  .chat-rail {
+  .chat-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     flex: 0 0 auto;
-    width: auto;
-    max-height: 150px;
-    border-right: 0;
+    padding: 8px 10px;
     border-bottom: 1px solid var(--line);
+    background: var(--paper);
   }
-  .chat-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; }
-  .chat-item { flex: 0 0 auto; max-width: 200px; }
+  .chat-menu {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9px;
+    color: var(--ink-2);
+  }
+  .chat-menu[aria-expanded="true"] {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: var(--accent);
+  }
+  .chat-toolbar-title {
+    min-width: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chat-toolbar-new {
+    flex: 0 0 auto;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+
+  .chat-body { position: relative; }
+  .chat-rail {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    width: min(82vw, 300px);
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+    background: var(--paper-2);
+    box-shadow: var(--shadow-md);
+    transform: translateX(-103%);
+    visibility: hidden;
+    transition: transform .22s ease, visibility 0s linear .22s;
+  }
+  .chat-body.drawer-open .chat-rail {
+    transform: translateX(0);
+    visibility: visible;
+    transition: transform .22s ease;
+  }
+  .chat-scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    border: 0;
+    background: rgba(16, 24, 40, .32);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity .2s ease, visibility 0s linear .2s;
+  }
+  .chat-body.drawer-open .chat-scrim {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity .2s ease;
+  }
   .prelim, .src-list { padding: 14px; }
   .src-form { padding: 12px 14px; }
 

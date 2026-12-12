@@ -1861,6 +1861,8 @@
     noteChat(chat);
     renderHistory(keepScroll ? $("thread").scrollTop : null);
     renderChatList();
+    var tbTitle = $("chat-toolbar-title");
+    if (tbTitle) tbTitle.textContent = chat.title || "对话";
   }
 
   function appendUser(text) {
@@ -2252,6 +2254,7 @@
       open.appendChild(title);
       open.appendChild(when);
       open.addEventListener("click", function () {
+        setChatDrawer(false);
         if (row.id !== state.chatId) openChat(row.id);
       });
       var del = document.createElement("button");
@@ -2278,8 +2281,17 @@
     });
   }
 
+  function setChatDrawer(open) {
+    var body = document.querySelector("#desk .chat-body");
+    if (!body) return;
+    body.classList.toggle("drawer-open", !!open);
+    var btn = $("btn-chat-menu");
+    if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
   function openChat(id) {
     if (!state.project || !id || state.busy) return Promise.resolve();
+    setChatDrawer(false);
     var pid = state.project;
     return api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(id)).then(function (data) {
       if (state.project !== pid) return;
@@ -2301,6 +2313,7 @@
   function startChat() {
     if (!state.project || state.busy) return;
     if (state.chatId && !(state.messages || []).length) return;
+    setChatDrawer(false);
     api("projects/" + encodeURIComponent(state.project) + "/chats", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2563,6 +2576,25 @@
 
   $("btn-new-chat").addEventListener("click", startChat);
 
+  if ($("btn-chat-menu")) {
+    $("btn-chat-menu").addEventListener("click", function () {
+      var body = document.querySelector("#desk .chat-body");
+      setChatDrawer(!(body && body.classList.contains("drawer-open")));
+    });
+  }
+  if ($("chat-scrim")) {
+    $("chat-scrim").addEventListener("click", function () { setChatDrawer(false); });
+  }
+  if ($("btn-chat-new")) {
+    $("btn-chat-new").addEventListener("click", startChat);
+  }
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") setChatDrawer(false);
+  });
+  window.addEventListener("resize", function () {
+    if (window.innerWidth > 820) setChatDrawer(false);
+  });
+
   var composerMore = $("composer-more");
   var composerToggle = $("btn-composer-more");
   if (composerMore && composerToggle) {
@@ -2619,6 +2651,7 @@
   function showPanel(name) {
     if (!PANEL_META[name]) name = "chat";
     state.panel = name;
+    setChatDrawer(false);
     document.querySelectorAll("#desk .col").forEach(function (col) {
       var on = col.getAttribute("data-panel") === name;
       col.classList.toggle("on", on);
