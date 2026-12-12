@@ -1328,7 +1328,7 @@
   // ---------- 立项工作台：提示词 + 工具槽 + 轨迹 + 产物 ----------
 
   var WB_DEFAULT_TOOLS = [
-    "analysis.compute", "analysis.save", "report.data", "report.save",
+    "analysis.compute", "analysis.save", "report.data", "report.save", "report.review",
     "decision.data", "decision.save", "review.object", "metric.run",
     "artifact.list", "artifact.read", "deliver.materialize"
   ];
@@ -1487,7 +1487,8 @@
   function renderWbTools() {
     var box = $("wb-tools");
     if (!box) return;
-    var tools = wbToolList().filter(function (row) { return row.direct; });
+    var hide = { "metric.schema": 1, "metric.list": 1, "artifact.list": 1, "artifact.read": 1 };
+    var tools = wbToolList().filter(function (row) { return row.direct && !hide[row.id]; });
     box.innerHTML = tools.map(function (row) {
       return '<button type="button" class="wb-tool" data-wb-tool="' + esc(row.id) + '">' +
         "<b>" + esc(row.label) + "</b><span>" + esc(row.desc) + "</span></button>";
@@ -1665,6 +1666,10 @@
         return wbArtifactButton(a.kind, a.id, "打开 " + (a.kind === "analysis" ? "分析" : a.kind === "report" ? "报告" : a.kind === "decision" ? "结论" : a.kind));
       }).join("") + "</div>";
     }
+    if (run.kind === "agent" && run.prompt) {
+      html += '<div class="wb-run-actions"><button type="button" class="mini" data-wb-replay="' +
+        esc(run.id) + '">把这条指令填回去</button></div>';
+    }
     return html + "</div>";
   }
 
@@ -1675,7 +1680,7 @@
     var runs = (state.analysis.wb && state.analysis.wb.runs) || [];
     var html = "";
     if (!run) {
-      html += '<div class="wb-card"><p class="proj-empty">还没有运行。写一句指令，或从右侧工具架直接算一个指标。</p></div>';
+      html += '<div class="wb-card"><p class="proj-empty">还没有运行。写一句指令，或从工具架直接算一个指标。</p></div>';
     } else {
       html += wbRunCard(run, false);
     }
@@ -1975,9 +1980,15 @@
         esc(shortStamp(a.at)) + "</p>";
       if (a.review) repHtml += "<h4>审读</h4>" + wbFacts(a.review.facts) +
         (a.review.tables || []).map(wbTable).join("");
+      var tpl = ((state.analysis.wb && state.analysis.wb.templates) || [])
+        .filter(function (t) { return t.id === a.template; })[0];
+      var titles = {};
+      if (tpl && Array.isArray(tpl.chapters)) {
+        tpl.chapters.forEach(function (ch) { titles[ch.id] = ch.title; });
+      }
       var bodies = a.bodies || {};
       Object.keys(bodies).forEach(function (cid) {
-        repHtml += '<h4>' + esc(cid) + '</h4><div class="wb-md" data-wb-md="' + esc(bodies[cid]) + '"></div>';
+        repHtml += '<h4>' + esc(titles[cid] || cid) + '</h4><div class="wb-md" data-wb-md="' + esc(bodies[cid]) + '"></div>';
       });
       if (!Object.keys(bodies).length) repHtml += '<p class="hint">报告还没有正文。</p>';
       return repHtml;
@@ -2063,13 +2074,31 @@
   }
 
   function onWbTraceClick(ev) {
+    var replay = ev.target.closest("[data-wb-replay]");
+    if (replay) {
+      var rid = replay.getAttribute("data-wb-replay");
+      var runs = (state.analysis.wb && state.analysis.wb.runs) || [];
+      var run = (state.analysis.wbRun && state.analysis.wbRun.id === rid ? state.analysis.wbRun : null) ||
+        runs.filter(function (row) { return row.id === rid; })[0];
+      if (run && run.prompt) {
+        if ($("wb-prompt")) $("wb-prompt").value = run.prompt;
+        state.analysis.wbDraft = run.prompt;
+        if (run.tools && run.tools.length) {
+          state.analysis.wbTools = run.tools.slice();
+          renderWbSlots();
+        }
+        if ($("wb-prompt")) $("wb-prompt").focus();
+        toast("已填回指令和工具槽，确认后点运行");
+      }
+      return;
+    }
     var art = ev.target.closest("[data-wb-artifact-kind]");
     if (art) {
       wbOpenArtifact(art.getAttribute("data-wb-artifact-kind"), art.getAttribute("data-wb-artifact-id"));
       return;
     }
-    var run = ev.target.closest("[data-wb-run]");
-    if (run) loadWbRun(run.getAttribute("data-wb-run"));
+    var runBtn = ev.target.closest("[data-wb-run]");
+    if (runBtn) loadWbRun(runBtn.getAttribute("data-wb-run"));
   }
 
   function onWbSideClick(ev) {
@@ -3547,6 +3576,7 @@
     if (!PANEL_META[name]) name = "chat";
     state.panel = name;
     setChatDrawer(false);
+    closeWbModal();
     document.querySelectorAll("#desk .col").forEach(function (col) {
       var on = col.getAttribute("data-panel") === name;
       col.classList.toggle("on", on);

@@ -7751,6 +7751,8 @@ def _wb_report_data(project: Path, args: dict) -> dict:
     template = report_templates(project).get(tid)
     if not template:
         raise ValueError("没有这个报告模板")
+    if not research_queries(project):
+        raise ValueError("提问单还是空的，先加提问")
     pack = report_pack(project)
     facts = report_facts(pack, template["recipes"])
     tables = []
@@ -7776,6 +7778,8 @@ def _wb_report_save(project: Path, args: dict, model: str = "") -> dict:
     template = report_templates(project).get(tid)
     if not template:
         raise ValueError("没有这个报告模板")
+    if not research_queries(project):
+        raise ValueError("提问单还是空的，先加提问")
     chapters = args.get("chapters")
     if isinstance(chapters, str):
         try:
@@ -7825,6 +7829,8 @@ def _wb_report_save(project: Path, args: dict, model: str = "") -> dict:
 
 
 def _wb_decision_data(project: Path, args: dict) -> dict:
+    if not research_queries(project):
+        raise ValueError("提问单还是空的，先加提问")
     pack = report_pack(project)
     facts = report_facts(pack, ["query-map", "source-ecology", "rec-landscape"])
     tables = []
@@ -8192,6 +8198,8 @@ def workbench_agent_start(project: Path, prompt: str, tool_ids: list[str],
         enabled = [tid for tid, tool in WORKBENCH_TOOLS.items() if tool.get("agent")]
     models = model_ids()
     chosen = model if model in models else (models[0] if models else "")
+    if not chosen or not llm_available():
+        raise ValueError("还没有配置可用的大模型")
     rid = "wb-%d" % int(time.time() * 1000)
     run = {
         "id": rid, "at": research_now(), "kind": "agent", "status": "running",
@@ -8261,7 +8269,9 @@ def workbench_state(project: Path) -> dict:
         "presets": workbench_presets(),
         "recipes": [{"id": key, "title": value["title"], "desc": value["desc"]}
                     for key, value in ANALYSIS_RECIPES.items()],
-        "templates": report_state(project).get("templates") or [],
+        "templates": [{"id": key, "title": value["title"], "subtitle": value["subtitle"],
+                       "recipes": value["recipes"], "chapters": value["chapters"]}
+                      for key, value in report_templates(project).items()],
         "reviewTargets": {"reports": reports, "sources": sources, "media": media},
         "runs": [workbench_slim_run(row, with_steps=(i == 0)) for i, row in enumerate(runs[:6])],
         "running": running.get("id") if running else "",
