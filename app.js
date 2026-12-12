@@ -14,7 +14,8 @@
     agentEditing: false,
     busy: false,
     docs: { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false },
-    research: { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "", detail: {}, mode: "cite" },
+    research: { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "", detail: {}, mode: "cite",
+      tab: "ask", draft: "", origin: "collected", channel: "", perModel: 20 },
     analysis: { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null },
     media: { items: [], models: [], ready: true, loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 },
     sources: []
@@ -627,10 +628,6 @@
     });
   }
 
-  function dumpStat(label, value, note) {
-    return '<div class="dump-stat"><b>' + esc(value) + "</b><span>" + esc(label) + "</span><em>" + esc(note) + "</em></div>";
-  }
-
   var DUMP_ORIGIN = { collected: "真实采集", assumed: "模型推演", user: "用户给的" };
 
   function loadResearch(quiet) {
@@ -640,6 +637,9 @@
     return api("projects/" + encodeURIComponent(state.project) + "/research").then(function (data) {
       state.research.data = data.research || null;
       state.research.loaded = true;
+      updateRail();
+      renderStatus();
+      renderChatSide();
       var rows = (state.research.data && state.research.data.queries) || [];
       var badge = $("dump-count");
       if (badge) badge.textContent = rows.length ? String(rows.length) : "";
@@ -693,69 +693,56 @@
     return state.research.picked || {};
   }
 
-  function renderDump() {
-    var box = $("dump");
-    if (!box) return;
-    var data = state.research.data;
-    if (!data) {
-      box.innerHTML = "";
-      box.appendChild(emptyState({
-        icon: "inbox",
-        title: "还没有调研数据",
-        text: "先把提问加进来，选平台跑一次采集。",
-        suggests: []
-      }));
-      return;
-    }
-    var st = data.stats || {};
-    var by = st.byOrigin || {};
-    var queries = data.queries || [];
-    var runs = data.runs || [];
-    var batch = runningBatch();
-    var picked = researchPicked();
-    var models = researchModels();
+  var DUMP_TAB_KEYS = { ask: 1, run: 1, look: 1 };
 
-    var html = "";
-    html += '<div class="dump-stats">' +
-      dumpStat("提问", st.queries || 0, "真实 " + (by.collected || 0) + " · 推演 " + (by.assumed || 0) + " · 用户 " + (by.user || 0)) +
-      dumpStat("采集", st.runs || 0, "成功 " + (st.ok || 0)) +
-      dumpStat("引用", st.sources || 0, "去重域名 " + ((data.sourcesTop || []).length)) +
-      dumpStat("推荐", st.recs || 0, "实体 " + ((data.recsTop || []).length)) +
-      "</div>";
+  function dumpTab() {
+    return DUMP_TAB_KEYS[state.research.tab] ? state.research.tab : "ask";
+  }
 
-    html += '<section class="dump-card">' +
-      '<header><h3>提问单</h3><p class="hint">一行一条；可写 <code>query | 意图 | 主题 | 漏斗 | 渠道</code>。' +
+  // 切分区会重绘整页，没提交的输入先收回 state，回来时还接得上。
+  function captureDumpInputs() {
+    var input = $("dump-input");
+    if (input) state.research.draft = input.value;
+    var origin = $("dump-origin");
+    if (origin) state.research.origin = origin.value;
+    var channel = $("dump-channel");
+    if (channel) state.research.channel = channel.value;
+    var per = $("dump-per");
+    if (per && Number(per.value) >= 5) state.research.perModel = Math.min(40, Math.floor(Number(per.value)));
+    var mode = $("dump-mode");
+    if (mode) state.research.mode = mode.value;
+  }
+
+  function dumpTabButton(key, label, count) {
+    var on = dumpTab() === key;
+    return '<button type="button" role="tab" data-dump-tab="' + key + '" aria-selected="' +
+      (on ? "true" : "false") + '"' + (on ? ' class="on"' : "") + ">" + label +
+      (count ? '<span class="tab-count">' + esc(count) + "</span>" : "") + "</button>";
+  }
+
+  function dumpAsk(queries, runs, probe) {
+    var origin = state.research.origin || "collected";
+    var html = '<section class="dump-card">' +
+      '<header><h3>加入提问</h3><p class="hint">一行一条；可写 <code>query | 意图 | 主题 | 漏斗 | 渠道</code>。' +
       "真实采集和模型推演分开标，报告里不混算。</p></header>" +
-      '<textarea id="dump-input" rows="5" placeholder="示例泉水矿泉水是正规品牌吗 | 信息型 | 品牌鉴别 | 考虑期 | baidu_paa"></textarea>' +
+      '<textarea id="dump-input" rows="5" placeholder="示例泉水矿泉水是正规品牌吗 | 信息型 | 品牌鉴别 | 考虑期 | baidu_paa">' +
+      esc(state.research.draft || "") + "</textarea>" +
       '<div class="dump-row">' +
       '<label>来源 <select id="dump-origin">' +
-      '<option value="collected">真实采集</option><option value="assumed">模型推演</option><option value="user">用户给的</option>' +
+      '<option value="collected"' + (origin === "collected" ? " selected" : "") + ">真实采集</option>" +
+      '<option value="assumed"' + (origin === "assumed" ? " selected" : "") + ">模型推演</option>" +
+      '<option value="user"' + (origin === "user" ? " selected" : "") + ">用户给的</option>" +
       "</select></label>" +
-      '<input id="dump-channel" placeholder="渠道，如 baidu_paa" aria-label="渠道">' +
+      '<input id="dump-channel" placeholder="渠道，如 baidu_paa" aria-label="渠道" value="' +
+      esc(state.research.channel || "") + '">' +
       '<button type="button" class="mini" id="btn-dump-file">从文件导入</button>' +
       '<input type="file" id="dump-file" accept=".txt,.md,.csv,.tsv" hidden>' +
       '<button type="button" id="btn-dump-add">加入提问单</button>' +
       "</div></section>";
 
-    var chips = models.map(function (name) {
-      return '<button type="button" class="chip' + (picked[name] ? " on" : "") + '" data-plat="' + esc(name) + '" title="' + esc(name) + '">' + esc(shortModel(name)) + "</button>";
-    }).join("");
-    html += '<section class="dump-card">' +
-      '<header><h3>采集</h3><p class="hint">每条提问 × 每个平台各问一次；回答原样存，引用按域名归类，推荐只记提及与位次。也可以在「工作台」勾「采集」技能，让模型补问句后直接发起。信源偏好 / 洞察 / 立项结论在「分析」页。</p></header>' +
-      '<div class="dump-row"><div class="chips" id="dump-platforms">' + chips + "</div>" +
-      '<label>模式 <select id="dump-mode">' +
-      '<option value="cite">带来源追问</option><option value="native">原生提问</option>' +
-      "</select></label>" +
-      '<button type="button" id="btn-dump-run"' + (batch ? " disabled" : "") + ">" +
-      (batch ? "采集中…" : "跑采集") + "</button>" +
-      '<span class="hint" id="dump-progress">' +
-      (batch ? "进度 " + (batch.done || 0) + "/" + (batch.total || 0) : "一次最多 " + 40 + " 次调用") +
-      "</span></div></section>";
-
-    var probe = (data.probes || [])[0];
     var perModel = state.research.perModel || 20;
     html += '<section class="dump-card"><header><h3>先问模型：用户会怎么搜</h3>' +
-      '<p class="hint">用上面选中的平台，各自推演用户会输入的问句；生成结果标为「模型推演」，' +
+      '<p class="hint">用「采集」里选中的平台，各自推演用户会输入的问句；生成结果标为「模型推演」，' +
       "和真实采集的占比分开算，报告里不混。</p></header>" +
       '<div class="dump-row"><label>每个模型 <input id="dump-per" type="number" min="5" max="40" value="' +
       perModel + '"></label>' +
@@ -769,7 +756,7 @@
     if (!queries.length) {
       html += '<p class="proj-empty">还没有提问。</p>';
     } else {
-      html += '<table class="dump-table"><thead><tr><th>#</th><th>提问</th><th>意图 / 主题</th><th>来源</th><th>采集</th><th></th></tr></thead><tbody>';
+      html += '<table class="dump-table dump-queries"><thead><tr><th>#</th><th>提问</th><th>意图 / 主题</th><th>来源</th><th>采集</th><th></th></tr></thead><tbody>';
       var runCount = {};
       runs.forEach(function (row) { runCount[row.queryId] = (runCount[row.queryId] || 0) + 1; });
       queries.forEach(function (row) {
@@ -778,7 +765,8 @@
           '<td class="dim">' + esc(row.id) + "</td>" +
           "<td>" + esc(row.text) + "</td>" +
           '<td class="dim">' + esc(tags || "—") + "</td>" +
-          '<td class="dim">' + esc(DUMP_ORIGIN[row.origin] || row.origin || "") + (row.channel ? " · " + esc(row.channel) : "") + "</td>" +
+          '<td class="dim">' + esc(DUMP_ORIGIN[row.origin] || row.origin || "") +
+          (row.channel ? '<span class="q-channel"> · ' + esc(row.channel) + "</span>" : "") + "</td>" +
           '<td class="dim">' + (runCount[row.id] || 0) + "</td>" +
           '<td><button type="button" class="mini" data-del-query="' + esc(row.id) + '">删</button></td>' +
           "</tr>";
@@ -786,13 +774,44 @@
       html += "</tbody></table>";
     }
     html += "</section>";
+    return html;
+  }
+
+  function dumpRunView(queries, runs, batch) {
+    var models = researchModels();
+    var picked = researchPicked();
+    var chosen = models.filter(function (name) { return picked[name]; });
+    var calls = queries.length * chosen.length;
+    var planned = Math.min(calls, 40);
+    var chips = models.map(function (name) {
+      return '<button type="button" class="chip' + (picked[name] ? " on" : "") + '" data-plat="' + esc(name) +
+        '" title="' + esc(name) + '">' + esc(shortModel(name)) + "</button>";
+    }).join("");
+    var mode = state.research.mode || "cite";
+    var progress = batch
+      ? "进度 " + (batch.done || 0) + "/" + (batch.total || 0)
+      : (!queries.length ? "提问单还是空的，先去「提问」加问句"
+        : "已选 " + chosen.length + " 个平台 · " + queries.length + " 条提问 · 预计 " + planned + " 次调用" +
+          (calls > 40 ? "（上限 40，按未采优先截断）" : ""));
+
+    var html = '<section class="dump-card">' +
+      '<header><h3>采集</h3><p class="hint">每条提问 × 每个平台各问一次；回答原样存，引用按域名归类，推荐只记提及与位次。' +
+      "也可以在工作台勾「采集」技能，让模型补问句后直接发起。信源偏好 / 洞察 / 立项结论在「立项」页。</p></header>" +
+      '<div class="dump-row"><div class="chips" id="dump-platforms">' + chips + "</div>" +
+      '<label>模式 <select id="dump-mode">' +
+      '<option value="cite"' + (mode === "cite" ? " selected" : "") + ">带来源追问</option>" +
+      '<option value="native"' + (mode === "native" ? " selected" : "") + ">原生提问</option>" +
+      "</select></label>" +
+      '<button type="button" id="btn-dump-run"' + (batch || !queries.length ? " disabled" : "") + ">" +
+      (batch ? "采集中…" : "跑采集") + "</button>" +
+      '<span class="hint" id="dump-progress">' + esc(progress) + "</span></div></section>";
 
     html += '<section class="dump-card"><header><h3>最近采集（' + runs.length + '）</h3>' +
       '<p class="hint">点一行看原始回答。引用数和推荐数是这一条回答里数出来的，不是估的。</p></header>';
     if (!runs.length) {
       html += '<p class="proj-empty">还没有采集记录。</p>';
     } else {
-      html += '<table class="dump-table"><thead><tr><th>平台</th><th>提问</th><th>引用</th><th>推荐</th><th>品牌</th><th>时间</th></tr></thead><tbody>';
+      html += '<table class="dump-table dump-runs"><thead><tr><th>平台</th><th>提问</th><th>引用</th><th>推荐</th><th>品牌</th><th>时间</th></tr></thead><tbody>';
       runs.forEach(function (row) {
         html += '<tr class="dump-run" data-run="' + esc(row.id) + '">' +
           '<td class="dim">' + esc(shortModel(row.model || row.platform || "")) + "</td>" +
@@ -806,9 +825,13 @@
       html += "</tbody></table>";
     }
     html += "</section>";
+    return html;
+  }
 
-    var src = data.sourcesTop || [];
-    var recs = data.recsTop || [];
+  function dumpLook(src, recs) {
+    var html = '<p class="dump-note">这里只汇总采集结果：引用按域名计数，推荐按实体计数，不做解读。' +
+      '跑问法分布 / 信源生态 / 推荐格局、出报告和立项结论，去「立项」。' +
+      '<button type="button" class="mini" data-go-analysis="1">去立项 →</button></p>';
     html += '<div class="dump-grid">';
     html += '<section class="dump-card"><header><h3>引用来源 Top</h3></header>';
     if (!src.length) html += '<p class="proj-empty">还没有引用。</p>';
@@ -831,10 +854,62 @@
       html += "</tbody></table>";
     }
     html += "</section></div>";
+    return html;
+  }
+
+  function renderDump() {
+    var box = $("dump");
+    if (!box) return;
+    var data = state.research.data;
+    if (!data) {
+      box.innerHTML = "";
+      box.appendChild(emptyState({
+        icon: "inbox",
+        title: "还没有调研数据",
+        text: "先把提问加进来，选平台跑一次采集。",
+        suggests: []
+      }));
+      return;
+    }
+    captureDumpInputs();
+    var st = data.stats || {};
+    var by = st.byOrigin || {};
+    var queries = data.queries || [];
+    var runs = data.runs || [];
+    var batch = runningBatch();
+    var tab = dumpTab();
+    var src = data.sourcesTop || [];
+    var recs = data.recsTop || [];
+
+    var note;
+    if (tab === "ask") {
+      note = "真实 " + (by.collected || 0) + " · 推演 " + (by.assumed || 0) + " · 用户 " + (by.user || 0);
+    } else if (tab === "run") {
+      note = batch
+        ? "采集中 " + (batch.done || 0) + "/" + (batch.total || 0)
+        : "成功 " + (st.ok || 0) + " / " + (st.runs || 0) + " 次";
+    } else {
+      note = "引用 " + (st.sources || 0) + " 条 · 域名 " + src.length +
+        " · 推荐 " + (st.recs || 0) + " 条 · 实体 " + recs.length;
+    }
+    if (batch && tab !== "run") {
+      note = "采集中 " + (batch.done || 0) + "/" + (batch.total || 0) + " · " + note;
+    }
+
+    var html = '<div class="dump-tabs">' +
+      '<div class="view-tabs" role="tablist" aria-label="采集分区">' +
+      dumpTabButton("ask", "提问", queries.length) +
+      dumpTabButton("run", "采集", runs.length) +
+      dumpTabButton("look", "分析", 0) +
+      "</div>" +
+      '<span class="dump-tab-note' + (batch ? " is-run" : "") + '">' + esc(note) + "</span>" +
+      "</div>";
+
+    if (tab === "ask") html += dumpAsk(queries, runs, (data.probes || [])[0]);
+    else if (tab === "run") html += dumpRunView(queries, runs, batch);
+    else html += dumpLook(src, recs);
 
     box.innerHTML = html;
-    var mode = $("dump-mode");
-    if (mode) mode.value = state.research.mode || "cite";
   }
 
   function dumpImport() {
@@ -852,6 +927,7 @@
       body: JSON.stringify({ text: text, origin: origin, channel: channel })
     }).then(function (data) {
       if (input) input.value = "";
+      state.research.draft = "";
       toast("加入 " + data.added + " 条" + (data.skipped ? "，跳过重复 " + data.skipped + " 条" : ""));
       return loadResearch();
     }).catch(function (err) {
@@ -975,6 +1051,21 @@
   function onDumpClick(ev) {
     var target = ev.target;
     if (!target || !target.closest) return;
+    var tabBtn = target.closest("[data-dump-tab]");
+    if (tabBtn) {
+      var tab = tabBtn.getAttribute("data-dump-tab");
+      if (tab !== dumpTab()) {
+        state.research.tab = tab;
+        renderDump();
+        var col = document.querySelector('.col[data-panel="collect"]');
+        if (col) col.scrollTop = 0;
+      }
+      return;
+    }
+    if (target.closest("[data-go-analysis]")) {
+      showPanel("analysis");
+      return;
+    }
     var del = target.closest("[data-del-query]");
     if (del) {
       dumpDelete(del.getAttribute("data-del-query"));
@@ -1250,13 +1341,13 @@
     if (analyses.length) {
       note.textContent = analyses.length + " 份结果 · 最近 " + (shortStamp(analyses[0].at) || "");
     } else {
-      note.textContent = stats.runs ? "采集完成，去分析页跑方案。" : "先采集，再分析。";
+      note.textContent = stats.runs ? "采集完成，去立项页跑方案。" : "先采集，再分析。";
     }
     g2.appendChild(note);
     var open2 = document.createElement("button");
     open2.type = "button";
     open2.className = "side-link";
-    open2.textContent = "去分析 →";
+    open2.textContent = "去立项 →";
     open2.addEventListener("click", function () { showPanel("analysis"); });
     g2.appendChild(open2);
     box.appendChild(g2);
@@ -2048,7 +2139,7 @@
         box.appendChild(emptyState({
           icon: "chat",
           title: "这场对话还空着",
-          text: "说说这个项目要解决什么。工作台负责讨论和补立项；采集、分析、报告在左边各页。",
+          text: "说说这个项目要解决什么。工作台负责讨论和补立项；采集、立项、报告在左边各页。",
           suggests: [
             "这批提问还缺哪些问法？帮我补一批",
             "补 2025 年之后的分省招投标数据",
@@ -2214,7 +2305,7 @@
       state.chats = [];
       state.docs = { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false };
             state.research = { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "",
-        detail: {}, mode: "cite", perModel: 20 };
+        detail: {}, mode: "cite", tab: "ask", draft: "", origin: "collected", channel: "", perModel: 20 };
       state.analysis = { board: null, loading: false, data: null, run: null, openId: "",
         timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null };
       state.media.items = [];
@@ -2633,10 +2724,10 @@
 
   var PANEL_META = {
     chat: { kicker: "工作台", head: "对话" },
-    collect: { kicker: "采集", head: "采集与产出" },
+    collect: { kicker: "采集", head: "提问、采集与分析" },
     sources: { kicker: "资料", head: "用户资料" },
     media: { kicker: "媒体", head: "生成与成品" },
-    analysis: { kicker: "分析", head: "调研分析" },
+    analysis: { kicker: "立项", head: "分析与交付" },
     settings: { kicker: "项目设定", head: "AGENT.md、规则与标杆" }
   };
 
@@ -3815,7 +3906,7 @@
   function packProject() {
     if (!state.project) { toast("先进入一个项目", true); return; }
     location.href = "/geo/api/projects/" + encodeURIComponent(state.project) + "/export";
-    toast("正在打包：采集产出、AGENT.md、标杆配方、分析与报告");
+    toast("正在打包：采集产出、AGENT.md、标杆配方、立项分析与报告");
   }
 
   if ($("btn-report")) $("btn-report").addEventListener("click", openReport);

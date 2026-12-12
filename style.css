@@ -2272,22 +2272,13 @@ button svg { flex: 0 0 auto; }
 }
 
 
-/* ---------- 调研 dump（V2.0）：提问单 → 采集 → 引用 / 推荐 ---------- */
+/* ---------- 调研 dump（V2.0）：提问 / 采集 / 分析 三个分区 ---------- */
 .docs-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .docs-bar .view-tabs { margin: 0; }
 .tab-count { margin-left: 5px; font-style: normal; font-size: 12px; color: var(--muted); }
 .docs-bar .analysis-meta { margin-left: auto; }
 
-.dump { display: flex; flex-direction: column; gap: 12px; padding-bottom: 20px; }
-.dump-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.dump-stat {
-  display: flex; flex-direction: column; gap: 1px; padding: 10px 14px;
-  background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-md);
-  box-shadow: var(--shadow-sm);
-}
-.dump-stat b { font-size: 22px; line-height: 1.2; color: var(--ink); }
-.dump-stat span { font-size: 12px; color: var(--muted); }
-.dump-stat em { font-style: normal; font-size: 11.5px; color: var(--faint); }
+.dump { display: flex; flex-direction: column; gap: 12px; padding: 0 20px 28px; }
 
 .dump-card {
   padding: 14px 16px; background: var(--paper); border: 1px solid var(--line);
@@ -2330,7 +2321,6 @@ button svg { flex: 0 0 auto; }
 .dump-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
 @media (max-width: 900px) {
-  .dump-stats { grid-template-columns: 1fr 1fr; }
   .dump-grid { grid-template-columns: 1fr; }
 }
 
@@ -2450,3 +2440,77 @@ button svg { flex: 0 0 auto; }
 .an-summary .md p:last-child, .an-finding .md p:last-child { margin-bottom: 0; }
 .an-notes .md { display: inline-block; }
 .an-notes .md p { margin: 4px 0; }
+
+/* ============================================================
+   2026-12-12 采集页：提问 / 采集 / 分析 三个切换分区
+   ============================================================ */
+
+.dump-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 -20px;
+  padding: 14px 20px 10px;
+  background: var(--paper-2);
+  border-bottom: 1px solid var(--line);
+}
+.dump-tabs .view-tabs { flex: 0 0 auto; }
+.dump-tabs .tab-count {
+  margin-left: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.dump-tabs .view-tabs button.on .tab-count { color: var(--accent); opacity: .8; }
+.dump-tab-note {
+  margin-left: auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--faint);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dump-tab-note.is-run { color: var(--accent); }
+
+.dump-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.dump-note button { margin-left: auto; flex: 0 0 auto; }
+
+@media (max-width: 1000px) {
+  .dump { padding: 0 14px 22px; }
+  .dump-tabs { margin: 0 -14px; padding: 12px 14px 8px; }
+  .dump-tab-note { display: none; }
+}
+
+/* 窄屏表格：先保「提问 + 结论」，非关键列收起，别让正文挤成一字一行 */
+@media (max-width: 700px) {
+  .dump-table { font-size: 12.5px; }
+  .dump-table th, .dump-table td { padding: 6px 5px; }
+  .dump-runs th:nth-child(5), .dump-runs td:nth-child(5),
+  .dump-runs th:nth-child(6), .dump-runs td:nth-child(6),
+  .dump-queries th:nth-child(1), .dump-queries td:nth-child(1),
+  .dump-queries th:nth-child(3), .dump-queries td:nth-child(3),
+  .dump-queries th:nth-child(5), .dump-queries td:nth-child(5) { display: none; }
+  .dump-runs td.dim, .dump-queries td.dim { white-space: normal; }
+  .dump-runs td:first-child { overflow-wrap: anywhere; }
+  /* 提问单：来源只留「真实 / 推演 / 用户」，渠道名收起，来源列不拆行 */
+  .q-channel { display: none; }
+  .dump-queries td:nth-child(4) { white-space: nowrap; }
+}
