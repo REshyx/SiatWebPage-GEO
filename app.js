@@ -619,7 +619,6 @@
       }
       updateRail();
       if (state.panel === "collect") renderDump();
-      renderStatus();
     }).catch(function (err) {
       if (!box) return;
       box.innerHTML = "";
@@ -637,7 +636,6 @@
       state.research.data = data.research || null;
       state.research.loaded = true;
       updateRail();
-      renderStatus();
       var rows = (state.research.data && state.research.data.queries) || [];
       var badge = $("dump-count");
       if (badge) badge.textContent = rows.length ? String(rows.length) : "";
@@ -1206,6 +1204,35 @@
     return card;
   }
 
+  function projectCard() {
+    var card = document.createElement("section");
+    card.className = "agent-card";
+    var h = document.createElement("h3");
+    h.textContent = "项目";
+    var hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = "导出本项目的交付包，或回到项目列表换一个项目。";
+    card.appendChild(h);
+    card.appendChild(hint);
+    var row = document.createElement("div");
+    row.className = "row";
+    var back = document.createElement("button");
+    back.type = "button";
+    back.textContent = "返回项目列表";
+    back.addEventListener("click", function () {
+      if (state.busy) return;
+      location.hash = "";
+    });
+    var pack = document.createElement("button");
+    pack.type = "button";
+    pack.textContent = "导出交付包";
+    pack.addEventListener("click", packProject);
+    row.appendChild(back);
+    row.appendChild(pack);
+    card.appendChild(row);
+    return card;
+  }
+
   function loadSettings() {
     var box = $("settings");
     if (!box) return;
@@ -1221,6 +1248,7 @@
       head.appendChild(h2);
       head.appendChild(hint);
       box.appendChild(head);
+      box.appendChild(projectCard());
       box.appendChild(agentCard(state.docs.agent || ""));
       box.appendChild(rulesCard());
       var profiles = state.docs.profiles || [];
@@ -1273,35 +1301,6 @@
     var n = Number(v || 0);
     if (n >= 10000) return (n / 10000).toFixed(1) + " 万";
     return String(Math.round(n));
-  }
-
-  function statusCell(label, value, tone) {
-    var cell = document.createElement("span");
-    cell.className = "tb-cell" + (tone ? " " + tone : "");
-    var k = document.createElement("em");
-    k.textContent = label;
-    var v = document.createElement("b");
-    v.textContent = value;
-    cell.appendChild(k);
-    cell.appendChild(v);
-    return cell;
-  }
-
-  function renderStatus() {
-    var box = $("tb-status");
-    if (!box) return;
-    box.innerHTML = "";
-    var stats = (state.research.data && state.research.data.stats) || {};
-    var queries = stats.queries || 0;
-    var runs = stats.runs || 0;
-    var sources = stats.sources || 0;
-    var analyses = (state.analysis.data && state.analysis.data.runs) || [];
-    box.appendChild(statusCell("提问", String(queries), queries ? "ok" : "warn"));
-    box.appendChild(statusCell("采集", String(runs), runs ? "ok" : "warn"));
-    box.appendChild(statusCell("引用", String(sources), sources ? "" : "warn"));
-    box.appendChild(statusCell("分析", String(analyses.length), analyses.length ? "ok" : ""));
-    var next = !queries ? "先跑提问调研" : !runs ? "去采集" : !analyses.length ? "跑分析" : "出报告 / 结论";
-    box.appendChild(statusCell("下一步", next));
   }
 
   function kpi(label, value, unit, desc, tone) {
@@ -1381,7 +1380,6 @@
       state.analysis.decision = (res[2] && res[2].decision) || null;
       renderAnalysisKpis();
       paintAnalysisMeta();
-      renderStatus();
       var runs = (state.analysis.data && state.analysis.data.runs) || [];
       var target = null;
       if (state.analysis.openId) {
@@ -2151,8 +2149,6 @@
       var el = $(id);
       if (el) { el.textContent = ""; el.removeAttribute("data-count"); }
     });
-    var statusBox = $("tb-status");
-    if (statusBox) statusBox.innerHTML = "";
     return api("projects").then(function (data) {
       var box = $("proj-list");
       box.innerHTML = "";
@@ -2640,13 +2636,6 @@
     location.hash = "";
   });
 
-  if ($("btn-back-sm")) {
-    $("btn-back-sm").addEventListener("click", function () {
-      if (state.busy) return;
-      location.hash = "";
-    });
-  }
-
   window.addEventListener("hashchange", function () {
     if (state.busy && hashId() !== state.project) {
       location.hash = "#/" + encodeURIComponent(state.project);
@@ -2675,11 +2664,6 @@
     document.querySelectorAll("#desk .rail-nav button").forEach(function (btn) {
       btn.classList.toggle("on", btn.getAttribute("data-panel") === name);
     });
-    var meta = PANEL_META[name];
-    var kicker = $("tb-kicker");
-    if (kicker) kicker.textContent = meta.kicker;
-    var head = $("tb-head");
-    if (head) head.textContent = meta.head;
     if (name === "collect") {
       if ($("dump")) $("dump").hidden = false;
       loadResearch();
@@ -3843,7 +3827,6 @@
 
   if ($("btn-report")) $("btn-report").addEventListener("click", openReport);
   if ($("btn-pack")) $("btn-pack").addEventListener("click", packProject);
-  if ($("btn-pack-top")) $("btn-pack-top").addEventListener("click", packProject);
   if ($("btn-analysis-refresh")) {
     $("btn-analysis-refresh").addEventListener("click", function () {
       state.analysis.board = null;

@@ -1666,54 +1666,6 @@ button svg { flex: 0 0 auto; }
   background: var(--bg);
 }
 
-/* ---------- 顶栏：标题 + 项目状态 ---------- */
-
-.topbar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-height: 54px;
-  padding: 0 20px;
-  background: var(--paper);
-  border-bottom: 1px solid var(--line);
-}
-.tb-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.tb-kicker {
-  font-size: 11.5px;
-  letter-spacing: .1em;
-  color: var(--faint);
-  white-space: nowrap;
-}
-.tb-title h1 { margin: 0; font-size: 16px; font-weight: 650; white-space: nowrap; }
-.tb-status {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-  overflow: hidden;
-}
-.tb-cell {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.tb-cell em { font-style: normal; font-size: 11.5px; color: var(--faint); }
-.tb-cell b { font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.tb-cell.ok b { color: var(--ok); }
-.tb-cell.warn b { color: var(--warn); }
-.tb-right { margin-left: auto; display: flex; gap: 8px; }
-.ghost {
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-}
-.ghost:hover { background: var(--paper-3); color: var(--accent); border-color: transparent; }
-
 /* ---------- 输入区：默认两行，工具折叠 ---------- */
 
 .composer { padding: 10px 20px 12px; gap: 6px; }
@@ -2000,8 +1952,6 @@ button svg { flex: 0 0 auto; }
   .rail-nav { flex-direction: row; gap: 2px; }
   .rail-nav button { width: auto; white-space: nowrap; padding: 7px 10px; }
   .rail-nav .rail-count { margin-left: 4px; }
-  .topbar { flex-wrap: wrap; min-height: 0; padding: 8px 12px; gap: 8px; }
-  .tb-status { order: 3; width: 100%; overflow-x: auto; }
   .analysis-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 14px; }
   .analysis-stage { flex-direction: column; padding: 10px 14px 16px; }
   .analysis-side { flex: 0 0 auto; width: auto; flex-direction: row; flex-wrap: wrap; }
@@ -2028,14 +1978,6 @@ button svg { flex: 0 0 auto; }
 .composer-bar .hint { min-width: 0; }
 @media (max-width: 1100px) {
   .composer-bar .hint { display: none; }
-}
-@media (max-width: 1000px) {
-  .tb-cell:nth-child(3), .tb-cell:nth-child(4) { display: none; }
-}
-/* 窄屏返回入口 */
-.tb-back { display: none; padding: 5px 8px; }
-@media (max-width: 1000px) {
-  .tb-back { display: inline-flex; }
 }
 
 /* ---------- 手机 / 安卓 App：顶部横条去滚动条，分区 tab 一屏放完 ---------- */
