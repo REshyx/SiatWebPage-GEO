@@ -2432,7 +2432,7 @@ button svg { flex: 0 0 auto; }
     align-items: stretch;
     justify-content: center;
     gap: 2px;
-    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    padding: 6px 6px calc(6px + var(--geo-safe-bottom, env(safe-area-inset-bottom)));
     background: var(--paper);
     border-top: 1px solid var(--line);
     border-right: 0;
