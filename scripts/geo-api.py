@@ -5457,15 +5457,13 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
                     "summary": " / ".join(action.get("queries") or [])[:160],
                 })
                 for source in action.get("sources") or []:
+                    if len(cites) >= 30:
+                        break
                     url = str((source or {}).get("url") or "")
                     if not url or url in seen:
                         continue
                     seen.add(url)
                     cites.append({"url": url, "title": "", "start": -1, "depth": "retrieved"})
-                    if len(cites) >= 30:
-                        break
-                if len(cites) >= 30:
-                    break
             elif item.get("type") == "message":
                 for part in item.get("content") or []:
                     if part.get("text"):
@@ -5533,18 +5531,25 @@ def research_ask(model: str, project: Path, query: str, mode: str, scope: dict) 
     scope = scope or {}
     route = model_route(model)
     if scope.get("native") and route.get("native"):
-        try:
-            return research_native(model, query, mode, scope)
-        except Exception as err:  # 没开通就退回工具；没工具就退回纯模型，别让整批失败
-            if research_tools(scope):
-                result = research_with_tools(model, project, query, mode, scope)
-            else:
-                result = {
-                    "answer": research_answer(model, query, mode), "trace": [], "numbers": {},
-                    "searched": [], "fetched": [], "reads": [], "toolCalls": 0,
-                }
-            result["nativeError"] = str(err)[:200]
-            return result
+        last_err = None
+        for attempt in (0, 1):
+            try:
+                return research_native(model, query, mode, scope)
+            except Exception as err:  # 超时重试一次；其他错误直接走回退
+                last_err = err
+                if attempt == 0 and "timed out" in str(err).lower():
+                    time.sleep(3)
+                    continue
+                break
+        if research_tools(scope):
+            result = research_with_tools(model, project, query, mode, scope)
+        else:
+            result = {
+                "answer": research_answer(model, query, mode), "trace": [], "numbers": {},
+                "searched": [], "fetched": [], "reads": [], "toolCalls": 0,
+            }
+        result["nativeError"] = str(last_err)[:200]
+        return result
     if research_tools(scope):
         return research_with_tools(model, project, query, mode, scope)
     return {
