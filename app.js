@@ -923,19 +923,7 @@
 
     var runCount = {};
     runs.forEach(function (row) { runCount[row.queryId] = (runCount[row.queryId] || 0) + 1; });
-    var taxonomy = (state.research.data || {}).taxonomy || {};
-    var topicText = (taxonomy.topics || []).map(function (item) {
-      return esc(item.name) + "（" + (item.count || 0) + "）";
-    }).join("、");
-    var intentText = (taxonomy.intents || []).map(function (item) {
-      return esc(item.name) + "（" + (item.count || 0) + "）";
-    }).join("、");
-    html += '<p class="dump-scope">意图 / 主题 / 决策阶段由分析阶段归纳，全部来自本批语料' +
-      (topicText ? "；主题：" + topicText : "") +
-      (intentText ? "；意图：" + intentText : "") +
-      (topicText || intentText ? "" : "（还没归纳，跑一次问法分布分析即可）") +
-      '；「采集」列是这个提问已经被问过几次。</p>' +
-      '<table class="dump-table dump-queries"><thead><tr><th>#</th><th>提问</th><th>来源</th><th>采集</th><th></th></tr></thead><tbody>';
+    html += '<table class="dump-table dump-queries"><thead><tr><th>#</th><th>提问</th><th>来源</th><th>采集</th><th></th></tr></thead><tbody>';
     (byGroup[activeQuery] || []).forEach(function (row) {
       html += "<tr>" +
         '<td class="dim">' + esc(row.id) + "</td>" +
