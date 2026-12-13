@@ -736,12 +736,19 @@
     return data.search || { chain: [], ready: [] };
   }
 
+  function researchCatalog() {
+    var data = state.research.data || {};
+    return data.catalog || [];
+  }
+
   function scopeCardHtml() {
     var scope = researchScope();
     var meta = researchSearchMeta();
+    var catalog = researchCatalog();
     var tools = scope.tools || [];
     var on = function (key) { return tools.indexOf(key) >= 0; };
     var engines = scope.engines || [];
+    var nativeOn = !!scope.native;
     var chips = (meta.chain || []).map(function (name) {
       var ready = (meta.ready || []).indexOf(name) >= 0;
       var picked = ready && engines.indexOf(name) >= 0;
@@ -749,14 +756,21 @@
         '" data-scope-engine="' + esc(name) + '"' + (ready ? "" : ' disabled title="未配置密钥"') + ">" +
         esc(name) + (ready ? "" : " · 未配置") + "</button>";
     }).join("");
+    var nativeList = catalog.map(function (row) {
+      return esc(row.label) + (row.native ? " ✓" : " —");
+    }).join(" · ");
     var html = '<section class="dump-card scope-card"><header><h3>采集范围</h3>' +
-      '<p class="hint">勾了就真调工具：检索结果带 S 编号、打开过的页面记 depth=fetched；不勾就是纯模型回答，和以前的数据可比。' +
+      '<p class="hint">内建联网优先交给模型官方链路；开了之后不支持的模型自动退回工具。不勾就是纯模型回答，和以前的数据可比。' +
       "范围按项目保存，生成问句和采集共用。</p></header>" +
       '<div class="dump-row scope-row">' +
+      '<button type="button" class="chip' + (nativeOn ? " on" : "") + '" data-scope-native="1">优先用模型内建联网</button>' +
+      '<span class="hint">内建联网：' + (nativeList || "无") + "</span></div>" +
+      '<div class="dump-row scope-row">' +
+      '<span class="hint">工具检索（内建不可用时）</span>' +
       '<button type="button" class="chip' + (on("search") ? " on" : "") + '" data-scope-tool="search">联网检索</button>' +
       '<button type="button" class="chip' + (on("fetch") ? " on" : "") + '" data-scope-tool="fetch">抓网页</button>' +
       '<button type="button" class="chip' + (on("sources") ? " on" : "") + '" data-scope-tool="sources">读上传资料</button>' +
-      '<span class="hint">' + (tools.length ? "本轮会带工具" : "纯模型回答") + "</span></div>";
+      '</div>';
     if (on("search")) {
       html += '<div class="dump-row scope-row"><span class="hint">检索引擎</span><div class="chips">' +
         (chips || '<span class="hint">没有可用引擎</span>') + "</div></div>";
@@ -769,6 +783,7 @@
     var next = JSON.parse(JSON.stringify(researchScope()));
     next.tools = next.tools || [];
     next.engines = next.engines || [];
+    if (patch.native !== undefined) next.native = !!patch.native;
     if (patch.tool) {
       var i = next.tools.indexOf(patch.tool);
       if (i >= 0) next.tools.splice(i, 1); else next.tools.push(patch.tool);
@@ -852,9 +867,15 @@
     var chosen = models.filter(function (name) { return picked[name]; });
     var calls = queries.length * chosen.length;
     var planned = Math.min(calls, 40);
+    var catalog = researchCatalog();
+    var metaById = {};
+    catalog.forEach(function (row) { metaById[row.id] = row; });
     var chips = models.map(function (name) {
+      var row = metaById[name] || {};
+      var text = row.label || shortModel(name);
+      var title = (row.provider ? row.provider + " · " : "") + (row.note || name);
       return '<button type="button" class="chip' + (picked[name] ? " on" : "") + '" data-plat="' + esc(name) +
-        '" title="' + esc(name) + '">' + esc(shortModel(name)) + "</button>";
+        '" title="' + esc(title) + '">' + esc(text) + "</button>";
     }).join("");
     var mode = state.research.mode || "cite";
     var progress = batch
@@ -883,9 +904,10 @@
     } else {
       html += '<table class="dump-table dump-runs"><thead><tr><th>平台</th><th>提问</th><th>引用</th><th>推荐</th><th>工具</th><th>品牌</th><th>时间</th></tr></thead><tbody>';
       runs.forEach(function (row) {
-        var toolCell = (row.tools || row.searches || row.fetches)
-          ? "搜" + (row.searches || 0) + " 抓" + (row.fetches || 0)
-          : "—";
+        var toolCell = row.searchMode === "native" ? "内建"
+          : ((row.tools || row.searches || row.fetches)
+            ? "搜" + (row.searches || 0) + " 抓" + (row.fetches || 0)
+            : "—");
         html += '<tr class="dump-run" data-run="' + esc(row.id) + '">' +
           '<td class="dim">' + esc(shortModel(row.model || row.platform || "")) + "</td>" +
           "<td>" + esc(String(row.query || "").slice(0, 34)) + "</td>" +
@@ -1083,10 +1105,13 @@
     }
     var paint = function (detail) {
       var scope = detail.scope || {};
+      var modeLabel = detail.searchMode === "native" ? "内建联网"
+        : detail.searchMode === "tools" ? "工具检索" : "纯模型";
       var scopeLabel = (scope.tools || []).map(function (key) {
         return key === "search" ? "联网检索" : key === "fetch" ? "抓网页" : "读资料";
-      }).join(" + ") || "纯模型回答";
+      }).join(" + ") || "未开工具";
       if (scope.engines && scope.engines.length) scopeLabel += "（" + scope.engines.join("、") + "）";
+      if (detail.nativeError) scopeLabel += " · 已回退：" + detail.nativeError;
       var trace = (detail.toolTrace || []).map(function (item) {
         var args = item.args || {};
         var arg = args.query || args.url || args.name || "";
@@ -1098,7 +1123,7 @@
           " · " + row.url;
       }).join("\n");
       next.innerHTML = '<td colspan="7"><div class="dump-answer">' +
-        '<p class="dump-scope">范围：' + esc(scopeLabel) + "</p>" +
+        '<p class="dump-scope">范围：' + esc(modeLabel + " · " + scopeLabel) + "</p>" +
         '<div class="md" data-md="' + esc(detail.answer || "（空）") + '"></div>' +
         (trace ? '<pre class="dump-cites">' + esc(trace) + "</pre>" : "") +
         (rows ? '<pre class="dump-cites">' + esc(rows) + "</pre>" : "") + "</div></td>";
@@ -1160,6 +1185,11 @@
     var scopeTool = target.closest("[data-scope-tool]");
     if (scopeTool) {
       saveScope({ tool: scopeTool.getAttribute("data-scope-tool") });
+      return;
+    }
+    var scopeNative = target.closest("[data-scope-native]");
+    if (scopeNative) {
+      saveScope({ native: !researchScope().native });
       return;
     }
     var scopeEngine = target.closest("[data-scope-engine]");

@@ -81,6 +81,69 @@ LLM_BASE = (
 ).rstrip("/")
 LLM_KEY = os.environ.get("GEO_LLM_KEY") or os.environ.get("EXAMPLE_APP_LLM_KEY") or os.environ.get("OPENAI_API_KEY") or ""
 DEFAULT_MODEL = os.environ.get("GEO_LLM_MODEL") or os.environ.get("EXAMPLE_APP_LLM_MODEL") or os.environ.get("OPENAI_MODEL") or ""
+
+# ---- 三家官方入口：模型 → provider 路由 ----
+# 硅基流动只保留给媒体生成；对话/采集按各家官方接口走。
+DEEPSEEK_BASE = (os.environ.get("GEO_DEEPSEEK_BASE") or "https://api.deepseek.com").rstrip("/")
+DEEPSEEK_KEY = (os.environ.get("GEO_DEEPSEEK_KEY") or "").strip()
+DASHSCOPE_MODEL_BASE = (os.environ.get("DASHSCOPE_MODEL_BASE") or "https://dashscope.aliyuncs.com").rstrip("/")
+DASHSCOPE_KEY = (os.environ.get("DASHSCOPE_API_KEY") or "").strip()
+ARK_MODEL_BASE = (os.environ.get("ARK_MODEL_BASE") or os.environ.get("ARK_BASE_URL") or "https://ark.cn-beijing.volces.com/api/v3").rstrip("/")
+ARK_KEY = (os.environ.get("ARK_API_KEY") or "").strip()
+
+PROVIDERS = {
+    "deepseek": {
+        "label": "DeepSeek",
+        "base": DEEPSEEK_BASE,
+        "key": DEEPSEEK_KEY,
+        "chat": "/chat/completions",
+        "native": "server_tool",
+    },
+    "qwen": {
+        "label": "通义千问",
+        "base": DASHSCOPE_MODEL_BASE + "/compatible-mode/v1",
+        "key": DASHSCOPE_KEY,
+        "chat": "/chat/completions",
+        "native": "dashscope_native",
+    },
+    "ark": {
+        "label": "豆包",
+        "base": ARK_MODEL_BASE,
+        "key": ARK_KEY,
+        "chat": "/chat/completions",
+        "native": "ark_plugin",
+    },
+}
+
+# 只保留 DeepSeek / 通义 / 豆包三家；id 是 provider/模型，展示和落盘都用它。
+MODEL_CATALOG = [
+    {
+        "id": "deepseek/deepseek-flash", "provider": "deepseek", "model": "deepseek-flash",
+        "label": "DeepSeek-V4.1-Flash", "native": True,
+        "note": "官方 server tool，与 DeepSeek APP 同一条链路",
+    },
+    {
+        "id": "qwen/qwen3.8-max", "provider": "qwen", "model": "qwen3.8-max",
+        "label": "Qwen3.8-Max", "native": False,
+        "note": "千问 APP 旗舰位；该模型官方只提供兼容接口，联网靠工具",
+    },
+    {
+        "id": "qwen/qwen3.8-flash", "provider": "qwen", "model": "qwen3.8-flash",
+        "label": "Qwen3.8-Flash", "native": False,
+        "note": "同上，快版",
+    },
+    {
+        "id": "qwen/qwen-plus", "provider": "qwen", "model": "qwen-plus",
+        "label": "Qwen-Plus（原生联网）", "native": True,
+        "note": "唯一实测支持百炼 enable_search 并返回来源的入口",
+    },
+    {
+        "id": "ark/doubao-seed-2-1-pro-260915", "provider": "ark", "model": "doubao-seed-2-1-pro-260915",
+        "label": "Doubao-Seed-2.1-Pro", "native": True,
+        "note": "官方联网插件需在方舟控制台开通；未开通时自动走工具",
+    },
+]
+
 MEDIA_BASE = (os.environ.get("GEO_MEDIA_BASE") or LLM_BASE or "").rstrip("/")
 MEDIA_KEY = os.environ.get("GEO_MEDIA_KEY") or LLM_KEY
 HOST = os.environ.get("GEO_HOST", HOST)
@@ -303,12 +366,24 @@ def setup_log() -> None:
 
 
 def model_ids() -> list[str]:
-    raw = os.environ.get("GEO_MODELS", "").strip()
-    if raw:
-        out = [p.strip() for p in raw.split(",") if p.strip()]
-        if out:
-            return out
-    return [DEFAULT_MODEL] if DEFAULT_MODEL else []
+    return [row["id"] for row in MODEL_CATALOG]
+
+
+def model_route(model: str) -> dict:
+    """模型 id → provider 路由；不认识的 id 直接报错，避免悄悄打回硅基流动。"""
+    item = next((row for row in MODEL_CATALOG if row["id"] == model), None)
+    if item is None:
+        raise ValueError("未配置的模型: " + str(model))
+    provider = PROVIDERS.get(item["provider"]) or {}
+    if not provider.get("base") or not provider.get("key"):
+        raise ValueError("模型没有可用凭据: " + str(model))
+    return dict(item, base=provider["base"], key=provider["key"],
+                provider_label=provider["label"], native_kind=provider.get("native"))
+
+
+def model_label(model: str) -> str:
+    item = next((row for row in MODEL_CATALOG if row["id"] == model), None)
+    return (item or {}).get("label") or str(model)
 
 
 def resolve_judge(project: Path, writer: str) -> str:
@@ -2390,7 +2465,7 @@ class SearchSession:
 
 
 def llm_available() -> bool:
-    return bool(LLM_BASE and LLM_KEY and model_ids())
+    return any((PROVIDERS.get(row["provider"]) or {}).get("key") for row in MODEL_CATALOG)
 
 
 def _strip_rejected(payload: dict, body: str) -> bool:
@@ -2403,13 +2478,13 @@ def _strip_rejected(payload: dict, body: str) -> bool:
     return removed
 
 
-def openai_request(payload: dict):
+def openai_request(payload: dict, base: str | None = None, key: str | None = None):
     req = urllib.request.Request(
-        LLM_BASE + "/chat/completions",
+        (base or LLM_BASE) + "/chat/completions",
         data=json.dumps(payload).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
-            "Authorization": "Bearer " + LLM_KEY,
+            "Authorization": "Bearer " + (key or LLM_KEY),
             "Accept": "text/event-stream" if payload.get("stream") else "application/json",
         },
         method="POST",
@@ -2432,6 +2507,8 @@ def call_llm(payload: dict):
     只有「请求还没开始流式返回」才重试，已经吐字的不重试，避免正文重复。
     """
     body = dict(payload)
+    route = model_route(str(body.get("model") or ""))
+    body["model"] = route["model"]
     body["reasoning_effort"] = payload.get("reasoning_effort") or "high"
     body["enable_thinking"] = True
     body["thinking"] = {"type": "enabled"}
@@ -2439,7 +2516,7 @@ def call_llm(payload: dict):
     max_attempts = 4 if payload.get("stream") else 2
     for attempt in range(max_attempts):
         try:
-            return openai_request(body), body
+            return openai_request(body, base=route["base"], key=route["key"]), body
         except urllib.error.HTTPError as err:
             last = err.read().decode("utf-8", errors="replace")[:800]
             if err.code == 400 and _strip_rejected(body, last):
@@ -5018,7 +5095,11 @@ def research_scope_clean(scope) -> dict:
         engines = ready[:]
     if "search" in tools and not engines:
         tools = [t for t in tools if t != "search"]
-    return {"tools": list(dict.fromkeys(tools)), "engines": list(dict.fromkeys(engines))}
+    return {
+        "tools": list(dict.fromkeys(tools)),
+        "engines": list(dict.fromkeys(engines)),
+        "native": bool(raw.get("native")),
+    }
 
 
 def research_scope_load(project: Path) -> dict:
@@ -5028,7 +5109,7 @@ def research_scope_load(project: Path) -> dict:
             return research_scope_clean(json.loads(file.read_text(encoding="utf-8")))
         except (OSError, json.JSONDecodeError):
             pass
-    return {"tools": [], "engines": ready_engines()}
+    return {"tools": [], "engines": ready_engines(), "native": False}
 
 
 def research_scope_save(project: Path, scope) -> dict:
@@ -5153,14 +5234,9 @@ def research_tool_exec(project: Path, name: str, args: dict, state: dict, scope:
     return "没有这个工具"
 
 
-def research_ask(model: str, project: Path, query: str, mode: str, scope: dict) -> dict:
-    """按采集范围跑一次：没有工具就是纯模型回答，有工具就先跑工具轮再作答。"""
+def research_with_tools(model: str, project: Path, query: str, mode: str, scope: dict) -> dict:
+    """客户端工具模式：web_search / fetch_url / 资料，模型自己编排。"""
     tools = research_tools(scope)
-    if not tools:
-        return {
-            "answer": research_answer(model, query, mode), "trace": [], "numbers": {},
-            "searched": [], "fetched": [], "reads": [], "toolCalls": 0,
-        }
     hint = RESEARCH_TOOL_CITE_HINT if mode == "cite" else ""
     msgs: list[dict] = [
         {"role": "system", "content": RESEARCH_TOOL_SYSTEM},
@@ -5243,6 +5319,158 @@ def research_ask(model: str, project: Path, query: str, mode: str, scope: dict) 
     return dict(state, answer=answer.strip(), trace=trace, toolCalls=len(trace))
 
 
+def provider_post(url: str, key: str, payload: dict, timeout: float = 300.0) -> dict:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode("utf-8", errors="replace")[:400]
+        raise RuntimeError("HTTP %s: %s" % (err.code, detail)) from err
+
+
+def _native_citations(annotations) -> list[dict]:
+    rows: list[dict] = []
+    for item in annotations or []:
+        if not isinstance(item, dict):
+            continue
+        cite = item.get("url_citation") if item.get("type") == "url_citation" else item
+        if not isinstance(cite, dict):
+            continue
+        url = str(cite.get("url") or "")
+        if not url:
+            continue
+        start = cite.get("start_index")
+        rows.append({
+            "url": url,
+            "title": str(cite.get("title") or ""),
+            "start": int(start) if isinstance(start, int) and not isinstance(start, bool) else -1,
+        })
+    return rows
+
+
+def _native_calls(server_tool_calls) -> list[dict]:
+    calls: list[dict] = []
+    for step in server_tool_calls or []:
+        for call in (step or {}).get("calls") or []:
+            action = call.get("action") or {}
+            calls.append({
+                "name": str(call.get("type") or "web_search"),
+                "args": action,
+                "ok": call.get("status") != "failed",
+                "ms": 0,
+                "summary": ("%s %s" % (action.get("type") or "", action.get("queries") or action.get("url") or ""))[:160],
+            })
+    return calls
+
+
+def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
+    """各家官方内建联网：搜索在 provider 服务端完成，客户端不执行工具。"""
+    route = model_route(model)
+    kind = route.get("native_kind")
+    ask = query + (RESEARCH_TOOL_CITE_HINT if mode == "cite" else "")
+    if kind == "server_tool":
+        payload = {
+            "model": route["model"],
+            "messages": [{"role": "user", "content": ask}],
+            "tools": [{"type": "deepseek_web_search"}],
+            "thinking": {"type": "enabled" if scope.get("nativeThinking", True) else "disabled"},
+            "stream": False,
+        }
+        data = provider_post(route["base"] + "/chat/completions", route["key"], payload)
+        msg = ((data.get("choices") or [{}])[0].get("message") or {})
+        calls = _native_calls(msg.get("server_tool_calls"))
+        return {
+            "answer": str(msg.get("content") or "").strip(),
+            "trace": calls,
+            "toolCalls": len(calls),
+            "nativeCitations": _native_citations(msg.get("annotations")),
+            "numbers": {}, "searched": [], "fetched": [], "reads": [],
+            "native": "deepseek_server_tool",
+        }
+    if kind == "dashscope_native":
+        payload = {
+            "model": route["model"],
+            "input": {"messages": [{"role": "user", "content": ask}]},
+            "parameters": {
+                "enable_search": True,
+                "result_format": "message",
+                "search_options": {"enable_source": True},
+            },
+        }
+        data = provider_post(
+            DASHSCOPE_MODEL_BASE + "/api/v1/services/aigc/text-generation/generation", route["key"], payload
+        )
+        out = data.get("output") or {}
+        msg = (((out.get("choices") or [{}])[0]).get("message") or {})
+        results = ((out.get("search_info") or {}).get("search_results") or [])
+        cites = [
+            {"url": row.get("url"), "title": str(row.get("title") or ""), "start": -1}
+            for row in results if row.get("url")
+        ]
+        return {
+            "answer": str(msg.get("content") or "").strip(),
+            "trace": [{"name": "enable_search", "args": {"query": query}, "ok": bool(cites), "ms": 0,
+                       "summary": "%d 条来源" % len(cites)}],
+            "toolCalls": 1 if cites else 0,
+            "nativeCitations": cites,
+            "numbers": {}, "searched": [], "fetched": [], "reads": [],
+            "native": "dashscope_enable_search",
+        }
+    if kind == "ark_plugin":
+        payload = {
+            "model": route["model"],
+            "messages": [{"role": "user", "content": ask}],
+            "web_search_options": {},
+            "stream": False,
+        }
+        try:
+            data = provider_post(route["base"] + "/chat/completions", route["key"], payload, timeout=90)
+        except RuntimeError as err:
+            text = str(err)
+            if "ToolNotOpen" in text or "not activated" in text:
+                raise RuntimeError("豆包官方联网未开通（需在方舟控制台开通联网搜索组件）") from err
+            raise
+        msg = ((data.get("choices") or [{}])[0].get("message") or {})
+        cites = _native_citations(msg.get("annotations"))
+        if not cites:
+            raise RuntimeError("豆包官方联网没有返回引用（组件可能未开通）")
+        return {
+            "answer": str(msg.get("content") or "").strip(),
+            "trace": [{"name": "web_search_options", "args": {"query": query}, "ok": True, "ms": 0,
+                       "summary": "%d 条引用" % len(cites)}],
+            "toolCalls": 1, "nativeCitations": cites,
+            "numbers": {}, "searched": [], "fetched": [], "reads": [],
+            "native": "ark_web_search_options",
+        }
+    raise RuntimeError("这个模型没有内建联网")
+
+
+def research_ask(model: str, project: Path, query: str, mode: str, scope: dict) -> dict:
+    scope = scope or {}
+    route = model_route(model)
+    if scope.get("native") and route.get("native"):
+        try:
+            return research_native(model, query, mode, scope)
+        except Exception as err:  # 没开通就退回工具，别让整批失败
+            if not research_tools(scope):
+                raise
+            result = research_with_tools(model, project, query, mode, scope)
+            result["nativeError"] = str(err)[:200]
+            return result
+    if research_tools(scope):
+        return research_with_tools(model, project, query, mode, scope)
+    return {
+        "answer": research_answer(model, query, mode), "trace": [], "numbers": {},
+        "searched": [], "fetched": [], "reads": [], "toolCalls": 0,
+    }
+
+
 def research_citations(answer: str, result: dict) -> list[dict]:
     """引用合并：先认 [S#]（工具真返回过的），再认正文 URL，最后补抓过的页面。
 
@@ -5271,6 +5499,8 @@ def research_citations(answer: str, result: dict) -> list[dict]:
         rows.append(row)
         by_url[url] = row
 
+    for row in result.get("nativeCitations") or []:
+        add(row.get("url"), row.get("start", -1), "native", "cited", None, row.get("title"))
     for num, info in numbers.items():
         pos = answer.find("[%s]" % num)
         if pos < 0:
@@ -5309,6 +5539,9 @@ def research_one(project: Path, batch_id: str, query: dict, model: str, mode: st
     citations = research_citations(answer, result)
     recs, mentioned = extract_recs(answer, brands, comps, run_id, str(query.get("id") or ""), model, citations)
     ok = bool(answer) and not error
+    search_mode = "native" if result.get("native") else (
+        "tools" if (result.get("trace") or result.get("searched") or result.get("fetched") or result.get("reads")) else "none"
+    )
     record = {
         "id": run_id,
         "batchId": batch_id,
@@ -5325,6 +5558,9 @@ def research_one(project: Path, batch_id: str, query: dict, model: str, mode: st
         "brandMentioned": mentioned,
         "recCount": len(recs),
         "scope": scope or {"tools": [], "engines": []},
+        "searchMode": search_mode,
+        "native": result.get("native") or "",
+        "nativeError": result.get("nativeError") or "",
         "toolCalls": int(result.get("toolCalls") or 0),
         "searches": len(result.get("searched") or []),
         "fetches": len(result.get("fetched") or []),
@@ -5418,6 +5654,7 @@ def research_run_job(project: Path, batch_id: str, queries: list[dict], models: 
                     "tools": record.get("toolCalls") or 0,
                     "searches": record.get("searches") or 0,
                     "fetches": record.get("fetches") or 0,
+                    "searchMode": record.get("searchMode") or "none",
                 })
                 batch_write(project, batch)
         batch["status"] = "done"
@@ -5531,6 +5768,14 @@ def research_state(project: Path) -> dict:
         "recsTop": sorted(rec_count.values(), key=lambda row: row["n"], reverse=True)[:15],
         "probes": query_probe_list(project),
         "models": model_ids(),
+        "catalog": [
+            {
+                "id": row["id"], "label": row["label"],
+                "provider": (PROVIDERS.get(row["provider"]) or {}).get("label") or row["provider"],
+                "native": bool(row["native"]), "note": row.get("note") or "",
+            }
+            for row in MODEL_CATALOG
+        ],
         "scope": research_scope_load(project),
         "search": {"chain": SEARCH_CHAIN, "ready": ready_engines()},
     }
@@ -9538,18 +9783,12 @@ def self_test() -> None:
     PROJECTS = tmp
     meta = create_project("客户甲")
     path = project_dir(meta["id"])
-    saved_models = os.environ.get("GEO_MODELS")
-    os.environ["GEO_MODELS"] = "m1,m2"
-    assert resolve_judge(path, "m1") == "m2"
-    write_meta(path, {**read_meta(path), "judge": "m2"})
-    assert resolve_judge(path, "m2") == "m2"
+    ids = model_ids()
+    assert len(ids) >= 2, ids
+    assert resolve_judge(path, ids[0]) == ids[1]
+    write_meta(path, {**read_meta(path), "judge": ids[1]})
+    assert resolve_judge(path, ids[0]) == ids[1]
     write_meta(path, {**read_meta(path), "judge": ""})
-    os.environ["GEO_MODELS"] = "m1"
-    assert resolve_judge(path, "m1") == "m1"
-    if saved_models is None:
-        os.environ.pop("GEO_MODELS", None)
-    else:
-        os.environ["GEO_MODELS"] = saved_models
     ensure_model_files(path, "model-a")
     ensure_model_files(path, "model-b")
     (path / "信息收集" / model_filename("model-b")).write_text("他人信源 https://example.com/b\n", encoding="utf-8")
