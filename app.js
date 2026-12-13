@@ -1325,7 +1325,7 @@
     loadWorkbench();
   }
 
-  // ---------- 立项工作台：提示词 + 工具槽 + 轨迹 + 产物 ----------
+  // ---------- 立项工作台：工作台 / 产物 / 指标 / 交付 ----------
 
   var WB_DEFAULT_TOOLS = [
     "analysis.compute", "analysis.save", "report.data", "report.save", "report.review",
@@ -2344,7 +2344,7 @@
     openWbModal("存为预设", '<form class="wb-form" data-wb-form="preset.save">' +
       '<label><span>预设名</span><input name="name" type="text" value="' + esc(name) + '"></label>' +
       '<label><span>指令</span><textarea name="prompt" rows="4">' + esc(prompt) + "</textarea></label>" +
-      '<p class="hint">会保存当前勾选的 ' + tools.length + " 个工具槽；同名会覆盖。</p>" +
+      '<p class="hint">会保存当前开启的 ' + tools.length + " 个工具；同名会覆盖。</p>" +
       '<div class="wb-form-actions"><button type="button" class="mini" data-wb-modal-cancel="1">取消</button>' +
       '<button type="submit" class="wb-run-btn">保存</button></div></form>');
   }
@@ -2455,7 +2455,7 @@
           renderWbSlots();
         }
         if ($("wb-prompt")) $("wb-prompt").focus();
-        toast("已填回指令和工具槽");
+        toast("已填回指令和能力组");
       }
       return;
     }

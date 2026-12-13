@@ -7354,7 +7354,7 @@ def publish_report(project: Path, kind: str) -> dict:
     return data
 
 
-# ---------- 立项工作台（2026-12-13）：提示词 + 工具槽 + 轨迹 + 产物 ----------
+# ---------- 立项工作台（2026-12-13）：工作台 / 产物 / 指标 / 交付 ----------
 # 设计边界：硬工具返回确定性 facts/tables；软工具（agent）只能写解读/正文/结论；
 # 保存工具再做一次服务端校验。AI 不能写任意代码，只能写指标 DSL spec。
 WORKBENCH_DIR = "立项"
@@ -8179,7 +8179,7 @@ def workbench_system_prompt(project: Path, model: str) -> str:
         "写报告：先 report.data 取事实、表格和章节大纲，按章节写正文，再 report.save；保存工具会做数字/章节核对。",
         "写立项结论：先 decision.data 取指标和平台白名单，平台只能从 allowedPlatforms 里选，再 decision.save。",
         "临时指标：用 metric.run 写 DSL spec（source / metric / group_by / field / filters / order / limit），不要写代码；不确定字段先 metric.schema。",
-        "保存后的分析、报告、结论会出现在产物架；给用户的回复用中文、简短，不要整表复述。",
+        "保存后的分析、报告、结论会出现在「产物」子分区；给用户的回复用中文、简短，不要整表复述。",
         "项目：" + str(meta.get("name") or project.name),
         "数据规模：" + "、".join("%s %d" % (k, v) for k, v in dump.items()),
         "正式指标：" + ("、".join(str(x.get("name")) for x in registry[:12]) or "还没有"),
