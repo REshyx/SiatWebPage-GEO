@@ -7413,7 +7413,7 @@ def query_probe_prompt(project: Path, count: int, signals: str = "") -> str:
         "项目信息：\n" + agent + "\n\n"
         "品牌：%s\n竞品：%s\n\n" % (brand, "、".join(comps) or "未给")
         + "请写出 %d 条中文用户会真实输入的问句，从刚听说这个品牌到准备下单，各个阶段都要有。"
-          "最后调用 geo_query_set。" % count
+          "其中可以有几条不带品牌，只搜品类、地点或“哪家好”。最后调用 geo_query_set。" % count
     )
     if signals:
         body += "\n\n联网检索到的用户信号：\n" + signals[:3000]
