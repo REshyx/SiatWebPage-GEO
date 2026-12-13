@@ -626,7 +626,7 @@
     });
   }
 
-  var DUMP_ORIGIN = { collected: "真实采集", assumed: "模型推演", user: "用户给的" };
+  var DUMP_ORIGIN = { collected: "真实采集", assumed: "模型推演", user: "用户提供" };
 
   function loadResearch(quiet) {
     if (!state.project) return Promise.resolve();
@@ -818,15 +818,13 @@
     return data.probeScope || { web: true, sources: false };
   }
 
-  function probeScopeCardHtml() {
+  function probeScopeRowHtml() {
     var scope = researchProbeScope();
-    return '<section class="dump-card scope-card"><header><h3>生成问句的调研范围</h3>' +
-      '<p class="hint">联网默认走各家原生搜索，先找真实用户信号再出问句；读资料会打开资料夹工具。</p></header>' +
-      '<div class="dump-row scope-row">' +
+    return '<div class="dump-row scope-row"><span class="label">调研范围</span>' +
       '<button type="button" class="chip' + (scope.web ? " on" : "") + '" data-probe-scope="web">联网（原生）</button>' +
       '<button type="button" class="chip' + (scope.sources ? " on" : "") + '" data-probe-scope="sources">读资料</button>' +
       '<span class="hint">' + (scope.web ? "先检索再出问句" : "纯推演") +
-      (scope.sources ? " · 会读资料夹" : "") + "</span></div></section>";
+      (scope.sources ? " · 会读资料夹" : "") + "</span></div>";
   }
 
   function saveProbeScope(field) {
@@ -845,21 +843,16 @@
   }
 
   function dumpAsk(queries, runs, probe) {
-    var origin = state.research.origin || "collected";
-    var html = probeScopeCardHtml();
-    html += '<section class="dump-card">' +
-      '<header><h3>加入提问</h3><p class="hint">一行一条；可写 <code>query | 意图 | 主题 | 漏斗 | 渠道</code>。' +
-      "真实采集和模型推演分开标，报告里不混算。</p></header>" +
-      '<textarea id="dump-input" rows="5" placeholder="示例泉水矿泉水是正规品牌吗 | 信息型 | 品牌鉴别 | 考虑期 | baidu_paa">' +
+    var origin = state.research.origin === "collected" ? "collected" : "user";
+    var html = '<section class="dump-card">' +
+      '<header><h3>加入提问</h3><p class="hint">手动加入的都算「用户提供」；一行一条，也可以从文件导入。</p></header>' +
+      '<textarea id="dump-input" rows="5" placeholder="郑州比较好的快洗店是什么">' +
       esc(state.research.draft || "") + "</textarea>" +
       '<div class="dump-row">' +
       '<label>来源 <select id="dump-origin">' +
+      '<option value="user"' + (origin === "user" ? " selected" : "") + ">用户提供</option>" +
       '<option value="collected"' + (origin === "collected" ? " selected" : "") + ">真实采集</option>" +
-      '<option value="assumed"' + (origin === "assumed" ? " selected" : "") + ">模型推演</option>" +
-      '<option value="user"' + (origin === "user" ? " selected" : "") + ">用户给的</option>" +
       "</select></label>" +
-      '<input id="dump-channel" placeholder="渠道，如 baidu_paa" aria-label="渠道" value="' +
-      esc(state.research.channel || "") + '">' +
       '<button type="button" class="mini" id="btn-dump-file">从文件导入</button>' +
       '<input type="file" id="dump-file" accept=".txt,.md,.csv,.tsv" hidden>' +
       '<button type="button" id="btn-dump-add">加入提问单</button>' +
@@ -867,8 +860,9 @@
 
     var perModel = state.research.perModel || 20;
     html += '<section class="dump-card"><header><h3>先问模型：用户会怎么搜</h3>' +
-      '<p class="hint">用「采集」里选中的平台，各自推演用户会输入的问句；生成结果标为「模型推演」，' +
-      "和真实采集的占比分开算。模型模仿真实用户搜索，不预设类目；意图 / 主题 / 决策阶段在分析阶段归纳。</p></header>" +
+      '<p class="hint">用「采集」里选中的平台各自生成问句，生成结果标为「模型推演」；' +
+      "模型模仿真实用户搜索，不预设类目，意图 / 主题在分析阶段归纳。</p></header>" +
+      probeScopeRowHtml() +
       '<div class="dump-row"><label>每个模型 <input id="dump-per" type="number" min="5" max="40" value="' +
       perModel + '"></label>' +
       '<button type="button" data-probe-run="1"' + (probe && probe.status === "running" ? " disabled" : "") + ">" +
@@ -878,7 +872,7 @@
         : "还没有跑过；建议先跑一次，再补真实搜索词") + "</span></div></section>";
 
     html += '<section class="dump-card"><header><h3>提问单（' + queries.length + '）</h3>' +
-      '<p class="hint">按模型分板块，点上面的模型切换。意图 / 主题 / 决策阶段由分析阶段统一标注，生成问句时不再要求模型输出。</p></header>';
+      '<p class="hint">按来源分板块：模型生成的按模型分，手动加入的按「用户提供 / 真实采集」分。</p></header>';
     if (!queries.length) {
       html += '<p class="proj-empty">还没有提问。</p></section>';
       return html;
@@ -891,19 +885,29 @@
       labelByChannel[slug] = row.label || row.id;
       chanOrder[slug] = idx;
     });
-    var byChannel = {};
+    var byGroup = {};
     var order = [];
+    var groupLabel = {};
     queries.forEach(function (row) {
-      var key = row.channel || "";
-      if (!byChannel[key]) {
-        byChannel[key] = [];
+      var channel = row.channel || "";
+      var key;
+      if (channel && labelByChannel[channel]) {
+        key = channel;
+        groupLabel[key] = labelByChannel[channel];
+      } else {
+        key = "origin:" + (row.origin || "user");
+        groupLabel[key] = DUMP_ORIGIN[row.origin] || "用户提供";
+      }
+      if (!byGroup[key]) {
+        byGroup[key] = [];
         order.push(key);
       }
-      byChannel[key].push(row);
+      byGroup[key].push(row);
     });
+    var originOrder = { "origin:user": 900, "origin:collected": 901, "origin:assumed": 902 };
     order.sort(function (a, b) {
-      var ia = chanOrder[a] == null ? 999 : chanOrder[a];
-      var ib = chanOrder[b] == null ? 999 : chanOrder[b];
+      var ia = chanOrder[a] != null ? chanOrder[a] : (originOrder[a] != null ? originOrder[a] : 999);
+      var ib = chanOrder[b] != null ? chanOrder[b] : (originOrder[b] != null ? originOrder[b] : 999);
       return ia - ib;
     });
     var activeQuery = state.research.queryTab;
@@ -912,9 +916,8 @@
 
     html += '<div class="dump-row"><div class="chips" id="dump-query-tabs">';
     order.forEach(function (key) {
-      var label = labelByChannel[key] || (key || "手动添加");
       html += '<button type="button" class="chip' + (key === activeQuery ? " on" : "") +
-        '" data-query-tab="' + esc(key) + '">' + esc(label) + "（" + byChannel[key].length + "）</button>";
+        '" data-query-tab="' + esc(key) + '">' + esc(groupLabel[key] || key) + "（" + byGroup[key].length + "）</button>";
     });
     html += "</div></div>";
 
@@ -933,7 +936,7 @@
       (topicText || intentText ? "" : "（还没归纳，跑一次问法分布分析即可）") +
       '；「采集」列是这个提问已经被问过几次。</p>' +
       '<table class="dump-table dump-queries"><thead><tr><th>#</th><th>提问</th><th>意图 / 主题</th><th>来源</th><th>采集</th><th></th></tr></thead><tbody>';
-    (byChannel[activeQuery] || []).forEach(function (row) {
+    (byGroup[activeQuery] || []).forEach(function (row) {
       var tags = [row.intent, row.topic].filter(Boolean).join(" · ");
       html += "<tr>" +
         '<td class="dim">' + esc(row.id) + "</td>" +
@@ -1145,11 +1148,10 @@
       return;
     }
     var origin = ($("dump-origin") && $("dump-origin").value) || "user";
-    var channel = ($("dump-channel") && $("dump-channel").value.trim()) || "";
     api("projects/" + encodeURIComponent(state.project) + "/research/queries", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: text, origin: origin, channel: channel })
+      body: JSON.stringify({ text: text, origin: origin, channel: "" })
     }).then(function (data) {
       if (input) input.value = "";
       state.research.draft = "";
@@ -3736,7 +3738,7 @@
       state.chats = [];
       state.docs = { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false };
             state.research = { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "",
-        detail: {}, mode: "cite", tab: "ask", draft: "", origin: "collected", channel: "", perModel: 20 };
+        detail: {}, mode: "cite", tab: "ask", draft: "", origin: "user", channel: "", perModel: 20 };
       state.analysis = { board: null, loading: false, data: null, run: null, openId: "",
         timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null,
         wb: null, wbRun: null, wbDraft: "", wbTools: null, wbPoll: 0, wbModal: null, wbHistory: null,
