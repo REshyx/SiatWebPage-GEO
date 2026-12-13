@@ -128,19 +128,9 @@ MODEL_CATALOG = [
         "note": "千问 APP 当前旗舰；Responses 的 web_search 可用",
     },
     {
-        "id": "qwen/qwen3.8-max", "provider": "qwen", "model": "qwen3.8-max",
-        "label": "Qwen3.8-Max", "native": True, "tier": "flagship",
-        "note": "上一代旗舰；同样走 Responses 的 web_search",
-    },
-    {
         "id": "qwen/qwen3.8-flash", "provider": "qwen", "model": "qwen3.8-flash",
         "label": "Qwen3.8-Flash", "native": True, "tier": "light",
         "note": "通义轻量档（默认）；走 Responses 的 web_search",
-    },
-    {
-        "id": "qwen/qwen-plus", "provider": "qwen", "model": "qwen-plus",
-        "label": "Qwen-Plus", "native": True, "tier": "balanced",
-        "note": "老一代均衡档；也走 Responses 的 web_search",
     },
     {
         "id": "ark/doubao-seed-2-1-pro-260915", "provider": "ark", "model": "doubao-seed-2-1-pro-260915",
