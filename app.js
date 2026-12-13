@@ -16,7 +16,7 @@
     docs: { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false },
     research: { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "", detail: {}, mode: "cite",
       tab: "ask", draft: "", origin: "collected", channel: "", perModel: 20 },
-    analysis: { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null, wb: null, wbRun: null, wbDraft: "", wbTools: null, wbPoll: 0, wbModal: null, wbHistory: null },
+    analysis: { view: "analysis", board: null, loading: false, data: null, run: null, openId: "", timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null, wb: null, wbRun: null, wbDraft: "", wbTools: null, wbPoll: 0, wbModal: null, wbHistory: null, wbTab: "work", wbArtifactFilter: "all", wbMetricResult: null, wbSlotsDetail: false, wbExportUrl: "" },
     media: { items: [], models: [], loaded: false, sig: "", gloaded: false, gsig: "", timer: 0 },
     sources: []
   };
@@ -1329,14 +1329,24 @@
 
   var WB_DEFAULT_TOOLS = [
     "analysis.compute", "analysis.save", "report.data", "report.save", "report.review",
-    "decision.data", "decision.save", "review.object", "metric.run",
-    "artifact.list", "artifact.read", "deliver.materialize"
+    "decision.data", "decision.save", "review.object", "metric.run"
   ];
+  var WB_GROUPS = [
+    { id: "analysis", label: "分析", tools: ["analysis.compute", "analysis.save"] },
+    { id: "report", label: "报告", tools: ["report.data", "report.save", "report.review"] },
+    { id: "decision", label: "结论", tools: ["decision.data", "decision.save"] },
+    { id: "metric", label: "指标", tools: ["metric.run"] },
+    { id: "review", label: "审读", tools: ["review.object"] }
+  ];
+  var WB_GROUP_TOOLS = {};
+  WB_GROUPS.forEach(function (group) {
+    group.tools.forEach(function (tid) { WB_GROUP_TOOLS[tid] = group.id; });
+  });
   var WB_PRESET_TOOLS = {
-    metrics: ["analysis.compute", "analysis.save", "metric.run", "artifact.list"],
-    report: ["report.data", "report.save", "artifact.list"],
-    decision: ["decision.data", "decision.save", "artifact.list"],
-    review: ["report.review", "review.object", "artifact.list"]
+    metrics: ["analysis.compute", "analysis.save", "metric.run"],
+    report: ["report.data", "report.save"],
+    decision: ["decision.data", "decision.save"],
+    review: ["report.review", "review.object"]
   };
 
   function wbToolList() {
@@ -1417,16 +1427,36 @@
   }
 
   function renderWorkbench() {
+    renderWbTabs();
     renderWbMeta();
     renderWbPresets();
     renderWbModels();
     renderWbSlots();
-    renderWbTools();
+    renderWbDirect();
     renderWbArtifacts();
     renderWbMetrics();
+    renderWbDeliver();
     renderWbTrace();
     var prompt = $("wb-prompt");
     if (prompt) prompt.value = state.analysis.wbDraft || "";
+  }
+
+  function renderWbTabs() {
+    var tab = state.analysis.wbTab || "work";
+    document.querySelectorAll("#wb-tabs [data-wb-tab]").forEach(function (btn) {
+      var on = btn.getAttribute("data-wb-tab") === tab;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    ["work", "artifacts", "metrics", "deliver"].forEach(function (name) {
+      var view = $("wb-view-" + name);
+      if (view) view.hidden = name !== tab;
+    });
+  }
+
+  function wbArtifactItems() {
+    var a = (state.analysis.wb && state.analysis.wb.artifacts) || {};
+    return a;
   }
 
   function renderWbMeta() {
@@ -1477,93 +1507,164 @@
   function renderWbSlots() {
     var box = $("wb-slots");
     if (!box) return;
-    var picked = state.analysis.wbTools || [];
-    var tools = wbToolList().filter(function (row) { return row.agent; });
-    var html = "";
-    var group = "";
-    tools.forEach(function (row) {
-      if (row.group !== group) {
-        group = row.group;
-        html += '<span class="wb-slot-group">' + esc(group) + "</span>";
-      }
-      var on = picked.indexOf(row.id) >= 0;
-      html += '<button type="button" class="wb-slot' + (on ? " on" : "") + '" data-wb-slot="' +
-        esc(row.id) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' +
-        esc(row.desc) + '">' + esc(row.label) + "</button>";
-    });
+    var picked = (state.analysis.wbTools || []).filter(function (tid) { return WB_GROUP_TOOLS[tid]; });
+    var html = WB_GROUPS.map(function (group) {
+      var tools = group.tools.filter(function (tid) { return wbTool(tid); });
+      if (!tools.length) return "";
+      var on = tools.every(function (tid) { return picked.indexOf(tid) >= 0; });
+      var some = tools.some(function (tid) { return picked.indexOf(tid) >= 0; });
+      var cls = on ? "on" : some ? "partial" : "";
+      return '<button type="button" class="wb-group-chip ' + cls + '" data-wb-group="' + esc(group.id) +
+        '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(group.label) +
+        "<em>" + tools.length + "</em></button>";
+    }).join("");
     box.innerHTML = html || '<span class="hint">工具还没加载。</span>';
+
+    var detail = $("wb-slots-detail");
+    if (detail) {
+      var detailHtml = "";
+      WB_GROUPS.forEach(function (group) {
+        var tools = group.tools.filter(function (tid) { return wbTool(tid); });
+        if (!tools.length) return;
+        detailHtml += '<span class="wb-slot-group">' + esc(group.label) + "</span>" +
+          tools.map(function (tid) {
+            var tool = wbTool(tid);
+            var on = picked.indexOf(tid) >= 0;
+            return '<button type="button" class="wb-slot' + (on ? " on" : "") + '" data-wb-slot="' +
+              esc(tid) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' +
+              esc(tool.desc || "") + '">' + esc(tool.label || tid) + "</button>";
+          }).join("");
+      });
+      detail.innerHTML = detailHtml;
+      detail.hidden = !state.analysis.wbSlotsDetail;
+    }
+    var detailBtn = $("wb-slots-detail-btn");
+    if (detailBtn) {
+      detailBtn.setAttribute("aria-expanded", state.analysis.wbSlotsDetail ? "true" : "false");
+      detailBtn.textContent = state.analysis.wbSlotsDetail ? "收起" : "细节";
+    }
   }
 
-  function renderWbTools() {
-    var box = $("wb-tools");
+  function renderWbDirect() {
+    var box = $("wb-direct");
     if (!box) return;
-    var hide = { "metric.schema": 1, "metric.list": 1, "artifact.list": 1, "artifact.read": 1 };
-    var tools = wbToolList().filter(function (row) { return row.direct && !hide[row.id]; });
-    box.innerHTML = tools.map(function (row) {
-      return '<button type="button" class="wb-tool" data-wb-tool="' + esc(row.id) + '">' +
-        "<b>" + esc(row.label) + "</b><span>" + esc(row.desc) + "</span></button>";
-    }).join("") || '<p class="wb-tools-empty">还没有直接工具。</p>';
+    var direct = ["analysis.compute", "report.data", "decision.data", "review.object"];
+    box.innerHTML = direct.map(function (tid) {
+      var tool = wbTool(tid);
+      if (!tool || !tool.direct) return "";
+      return '<button type="button" data-wb-tool="' + esc(tid) + '">' + esc(tool.label) + "</button>";
+    }).join("") || '<span class="hint">没有可直算的工具。</span>';
   }
 
   function renderWbArtifacts() {
     var box = $("wb-artifacts");
     if (!box) return;
-    var a = (state.analysis.wb && state.analysis.wb.artifacts) || {};
+    var a = wbArtifactItems();
+    var filter = state.analysis.wbArtifactFilter || "all";
     var groups = [
-      ["analyses", "分析", function (row) {
-        return { kind: "analysis", id: row.id, label: (row.recipe || row.id) + " · " + (row.status || ""), meta: shortStamp(row.at) };
-      }],
-      ["reports", "报告", function (row) {
-        return { kind: "report", id: row.id, label: row.title || row.id, meta: row.status || "" };
-      }],
-      ["decisions", "结论", function (row) {
-        return { kind: "decision", id: row.id, label: row.verdict || row.id, meta: shortStamp(row.at) };
-      }],
-      ["deliverables", "交付物", function (row) {
-        return { kind: "deliverable", id: row.id, label: row.title || row.id, meta: (row.chars || 0) + " 字" };
-      }]
+      { key: "analyses", kind: "analysis", label: "分析", row: function (row) {
+        return { kind: "analysis", id: row.id, label: row.recipe || row.id,
+          meta: [row.status, shortStamp(row.at), (row.tables || 0) + " 表"].join(" · ") };
+      } },
+      { key: "reports", kind: "report", label: "报告", row: function (row) {
+        return { kind: "report", id: row.id, label: row.title || row.id,
+          meta: [row.status, shortStamp(row.at), (row.chapters || 0) + " 章"].join(" · ") };
+      } },
+      { key: "decisions", kind: "decision", label: "结论", row: function (row) {
+        return { kind: "decision", id: row.id, label: row.verdict || row.id,
+          meta: [shortStamp(row.at), "立项结论"].join(" · ") };
+      } },
+      { key: "deliverables", kind: "deliverable", label: "交付物", row: function (row) {
+        return { kind: "deliverable", id: row.id, label: row.title || row.id,
+          meta: [(row.chars || 0) + " 字"].join(" · ") };
+      } }
     ];
     var html = "";
-    groups.forEach(function (g) {
-      var rows = (a[g[0]] || []).slice(0, 6);
+    groups.forEach(function (group) {
+      if (filter !== "all" && filter !== group.kind) return;
+      var rows = a[group.key] || [];
       if (!rows.length) return;
-      html += '<div class="wb-art-group"><h4>' + g[1] + "</h4>" + rows.map(function (row) {
-        var item = g[2](row);
-        return '<button type="button" class="wb-art-item" data-wb-artifact-kind="' + item.kind +
-          '" data-wb-artifact-id="' + esc(item.id) + '"><span>' + esc(item.label) +
-          "</span><em>" + esc(item.meta || "") + "</em></button>";
-      }).join("") + "</div>";
+      html += '<div class="wb-art-section"><h4>' + group.label + "（" + rows.length + "）</h4>" +
+        rows.map(function (row) {
+          var item = group.row(row);
+          return '<div class="wb-art-row"><div class="grow"><b>' + esc(item.label) +
+            "</b><span>" + esc(item.meta || "") + "</span></div>" +
+            '<button type="button" class="mini" data-wb-artifact-kind="' + item.kind +
+            '" data-wb-artifact-id="' + esc(item.id) + '">查看</button></div>';
+        }).join("") + "</div>";
     });
-    box.innerHTML = html || '<p class="wb-artifacts-empty">还没有产物。跑一轮分析或报告就会出现在这里。</p>';
-    var note = $("wb-artifacts-note");
-    if (note) {
-      var n = ((a.analyses || []).length + (a.reports || []).length +
-        (a.decisions || []).length + (a.deliverables || []).length);
-      note.textContent = n ? n + " 项" : "";
-    }
+    box.innerHTML = html || '<p class="wb-art-empty">还没有产物。跑一轮分析或报告就会出现在这里。</p>';
+    document.querySelectorAll("#wb-artifact-filters [data-wb-art-filter]").forEach(function (btn) {
+      var on = btn.getAttribute("data-wb-art-filter") === filter;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
   }
 
   function renderWbMetrics() {
-    var box = $("wb-metrics");
-    if (!box) return;
+    var formBox = $("wb-metric-form");
+    if (formBox && !formBox.getAttribute("data-ready")) {
+      formBox.innerHTML = wbMetricForm();
+      formBox.setAttribute("data-ready", "1");
+      wbSyncMetricFields();
+    }
+    var resultBox = $("wb-metric-result");
+    if (resultBox) {
+      var res = state.analysis.wbMetricResult;
+      resultBox.innerHTML = res ? '<h4>' + esc(res.title || res.id) + "</h4>" +
+        wbTable({ columns: res.columns, rows: res.rows, note: (res.notes || []).join("；") }) +
+        '<div class="wb-run-actions"><button type="button" class="mini" data-wb-artifact-kind="metric" data-wb-artifact-id="' +
+        esc(res.id) + '">查看 / 晋级</button></div>' : "";
+    }
     var m = (state.analysis.wb && state.analysis.wb.metrics) || {};
     var registry = m.registry || [];
     var adhoc = m.adhoc || [];
-    var html = "";
-    if (registry.length) {
-      html += '<h4 class="wb-art-group-title">正式</h4>' + registry.slice(0, 8).map(function (row) {
-        return '<button type="button" class="wb-art-item" data-wb-artifact-kind="metric" data-wb-artifact-id="' +
-          esc(row.id) + '"><span>' + esc(row.name || row.id) + "</span><em>" + esc(row.source || "") + "</em></button>";
-      }).join("");
+    var regBox = $("wb-metric-registry");
+    if (regBox) {
+      regBox.innerHTML = registry.length ? registry.map(function (row) {
+        return '<div class="wb-art-row"><div class="grow"><b>' + esc(row.name || row.id) +
+          "</b><span>" + esc(row.source || "") + " · v" + (row.version || 1) + "</span></div>" +
+          '<button type="button" class="mini" data-wb-artifact-kind="metric" data-wb-artifact-id="' +
+          esc(row.id) + '">查看</button></div>';
+      }).join("") : '<p class="wb-art-empty">还没有正式指标。</p>';
     }
-    if (adhoc.length) {
-      html += '<h4 class="wb-art-group-title">临时</h4>' + adhoc.slice(0, 8).map(function (row) {
-        return '<button type="button" class="wb-art-item" data-wb-artifact-kind="metric" data-wb-artifact-id="' +
-          esc(row.id) + '"><span>' + esc(row.title || row.id) + "</span><em>" +
-          (row.promotedTo ? "已晋级" : "ad-hoc") + "</em></button>";
-      }).join("");
+    var adhocBox = $("wb-metric-adhoc");
+    if (adhocBox) {
+      adhocBox.innerHTML = adhoc.length ? adhoc.map(function (row) {
+        return '<div class="wb-art-row"><div class="grow"><b>' + esc(row.title || row.id) +
+          "</b><span>" + esc(row.sourceLabel || row.source || "") + " · " +
+          (row.promotedTo ? "已晋级" : "ad-hoc") + "</span></div>" +
+          '<button type="button" class="mini" data-wb-artifact-kind="metric" data-wb-artifact-id="' +
+          esc(row.id) + '">查看</button></div>';
+      }).join("") : '<p class="wb-art-empty">还没有临时指标。</p>';
     }
-    box.innerHTML = html || '<p class="wb-artifacts-empty">还没有指标。用 DSL 跑一个临时指标。</p>';
+  }
+
+  function wbPdfUrl(file) {
+    var fname = String(file.model || "");
+    if (fname.slice(-3) !== ".md") fname += ".md";
+    return "/geo/api/projects/" + encodeURIComponent(state.project) +
+      "/outputs/html?slot=" + encodeURIComponent(file.slot || "") +
+      "&name=" + encodeURIComponent(fname);
+  }
+
+  function renderWbDeliver() {
+    var box = $("wb-deliverables");
+    if (!box) return;
+    var rows = (wbArtifactItems().deliverables || []);
+    box.innerHTML = rows.length ? rows.map(function (row) {
+      return '<div class="wb-deliverable"><b>' + esc(row.slot || "") + "</b><span>" +
+        esc(row.model || "") + " · " + (row.chars || 0) + " 字</span>" +
+        '<div class="wb-run-actions"><button type="button" class="mini" data-wb-artifact-kind="deliverable" data-wb-artifact-id="' +
+        esc(row.id) + '">查看</button><a class="mini" href="' + wbPdfUrl(row) +
+        '" target="_blank" rel="noopener">PDF</a></div></div>';
+    }).join("") : '<p class="wb-art-empty">还没有交付物。跑一次分析或结论后会自动生成。</p>';
+    var link = $("wb-deliver-link");
+    if (link) {
+      link.innerHTML = state.analysis.wbExportUrl
+        ? '<a class="mini" href="' + esc(state.analysis.wbExportUrl) + '" download>下载交付包 zip</a>'
+        : "";
+    }
   }
 
   function wbTable(table) {
@@ -1694,7 +1795,7 @@
     var runs = (state.analysis.wb && state.analysis.wb.runs) || [];
     var html = "";
     if (!run) {
-      html += '<div class="wb-card"><p class="proj-empty">还没有运行。写一句指令，或从工具架直接算一个指标。</p></div>';
+      html += '<div class="wb-card"><p class="proj-empty">还没有运行。写一句指令，或从「直接算」拿一个结果。</p></div>';
     } else {
       html += wbRunCard(run, false);
     }
@@ -1797,8 +1898,7 @@
       '<label><span>最多行数</span><input name="limit" type="number" min="1" max="50" value="20"></label>' +
       '<label><span>标题</span><input name="title" type="text" placeholder="可选"></label>' +
       "</div>" +
-      '<div class="wb-form-actions"><button type="button" class="mini" data-wb-modal-cancel="1">取消</button>' +
-      '<button type="submit" class="wb-run-btn">运行</button></div></form>';
+      '<div class="wb-form-actions"><button type="submit" class="wb-run-btn">跑这个指标</button></div></form>';
   }
 
   function wbReviewForm(tool) {
@@ -1909,7 +2009,11 @@
       closeWbModal();
       var step = (data.run.steps || [])[0] || {};
       var result = step.result || {};
-      if (toolId === "deliver.export" && result.url) window.open(result.url, "_blank");
+      if (toolId === "deliver.export" && result.url) {
+        state.analysis.wbExportUrl = result.url;
+        renderWbDeliver();
+        window.open(result.url, "_blank");
+      }
       loadWorkbench(true);
       toast(result.error ? result.error : "完成", !!result.error);
     }).catch(function (err) { toast(err.message, true); });
@@ -1924,8 +2028,8 @@
       return;
     }
     var tools = state.analysis.wbTools || [];
-    if (!tools.length) {
-      toast("至少选一个工具槽", true);
+    if (!tools.filter(function (tid) { return WB_GROUP_TOOLS[tid]; }).length) {
+      toast("至少开一个能力组", true);
       return;
     }
     var pid = state.project;
@@ -2046,6 +2150,62 @@
     }).catch(function (err) { toast(err.message, true); });
   }
 
+  function onWbTabsClick(ev) {
+    var btn = ev.target.closest("[data-wb-tab]");
+    if (!btn) return;
+    state.analysis.wbTab = btn.getAttribute("data-wb-tab") || "work";
+    renderWbTabs();
+    if (state.analysis.wbTab === "metrics") renderWbMetrics();
+    var view = $("wb-view-" + state.analysis.wbTab);
+    if (view) view.scrollTop = 0;
+  }
+
+  function onWbArtifactFilterClick(ev) {
+    var btn = ev.target.closest("[data-wb-art-filter]");
+    if (!btn) return;
+    state.analysis.wbArtifactFilter = btn.getAttribute("data-wb-art-filter") || "all";
+    renderWbArtifacts();
+  }
+
+  function onWbDirectClick(ev) {
+    var btn = ev.target.closest("[data-wb-tool]");
+    if (!btn) return;
+    openWbTool(btn.getAttribute("data-wb-tool"));
+  }
+
+  function onWbMetricsChange(ev) {
+    if (ev.target.id === "wb-metric-source" || ev.target.id === "wb-metric-kind") {
+      wbSyncMetricFields();
+    }
+  }
+
+  function runWbMetricInline(ev) {
+    if (ev) ev.preventDefault();
+    if (!state.project) return;
+    var form = document.querySelector('#wb-metric-form form[data-wb-form="metric.run"]');
+    if (!form) return;
+    var spec = wbMetricSpecFromForm(form);
+    var pid = state.project;
+    api("projects/" + encodeURIComponent(pid) + "/metrics/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ spec: spec })
+    }).then(function (data) {
+      if (state.project !== pid) return;
+      state.analysis.wbMetricResult = data.metric;
+      renderWbMetrics();
+      loadWorkbench(true);
+      toast("指标已算出");
+    }).catch(function (err) { toast(err.message, true); });
+  }
+
+  function onWbDeliverClick(ev) {
+    var art = ev.target.closest("[data-wb-artifact-kind]");
+    if (art) {
+      wbOpenArtifact(art.getAttribute("data-wb-artifact-kind"), art.getAttribute("data-wb-artifact-id"));
+    }
+  }
+
   function loadWbRun(id) {
     if (!state.project || !id) return;
     var pid = state.project;
@@ -2083,7 +2243,7 @@
     if ($("wb-prompt")) $("wb-prompt").value = run.prompt;
     state.analysis.wbDraft = run.prompt;
     if (run.tools && run.tools.length) {
-      state.analysis.wbTools = run.tools.filter(function (tid) { return wbTool(tid); });
+      state.analysis.wbTools = run.tools.filter(function (tid) { return WB_GROUP_TOOLS[tid] && wbTool(tid); });
       renderWbSlots();
     }
     var model = $("wb-model");
@@ -2193,7 +2353,8 @@
     api("projects/" + encodeURIComponent(state.project) + "/workbench/prompts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "save", name: name, prompt: prompt, tools: state.analysis.wbTools || [] })
+      body: JSON.stringify({ action: "save", name: name, prompt: prompt,
+        tools: (state.analysis.wbTools || []).filter(function (tid) { return WB_GROUP_TOOLS[tid]; }) })
     }).then(function (data) {
       if (state.analysis.wb) state.analysis.wb.customPresets = data.prompts || [];
       renderWbPresets();
@@ -2229,7 +2390,7 @@
       if ($("wb-prompt")) $("wb-prompt").value = cp.prompt || "";
       state.analysis.wbDraft = cp.prompt || "";
       if (cp.tools && cp.tools.length) {
-        state.analysis.wbTools = cp.tools.slice();
+        state.analysis.wbTools = cp.tools.filter(function (tid) { return WB_GROUP_TOOLS[tid] && wbTool(tid); });
         renderWbSlots();
       }
       if ($("wb-prompt")) $("wb-prompt").focus();
@@ -2251,10 +2412,27 @@
   }
 
   function onWbSlotsClick(ev) {
+    var groupBtn = ev.target.closest("[data-wb-group]");
+    if (groupBtn) {
+      var gid = groupBtn.getAttribute("data-wb-group");
+      var group = WB_GROUPS.filter(function (row) { return row.id === gid; })[0];
+      if (!group) return;
+      var tools = group.tools.filter(function (tid) { return wbTool(tid); });
+      var picked = (state.analysis.wbTools || []).filter(function (tid) { return WB_GROUP_TOOLS[tid]; });
+      var allOn = tools.length && tools.every(function (tid) { return picked.indexOf(tid) >= 0; });
+      if (allOn) {
+        picked = picked.filter(function (tid) { return tools.indexOf(tid) < 0; });
+      } else {
+        tools.forEach(function (tid) { if (picked.indexOf(tid) < 0) picked.push(tid); });
+      }
+      state.analysis.wbTools = picked;
+      renderWbSlots();
+      return;
+    }
     var btn = ev.target.closest("[data-wb-slot]");
     if (!btn) return;
     var id = btn.getAttribute("data-wb-slot");
-    var picked = (state.analysis.wbTools || []).slice();
+    var picked = (state.analysis.wbTools || []).filter(function (tid) { return WB_GROUP_TOOLS[tid]; });
     var at = picked.indexOf(id);
     if (at >= 0) picked.splice(at, 1);
     else picked.push(id);
@@ -3286,10 +3464,15 @@
         detail: {}, mode: "cite", tab: "ask", draft: "", origin: "collected", channel: "", perModel: 20 };
       state.analysis = { board: null, loading: false, data: null, run: null, openId: "",
         timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null,
-        wb: null, wbRun: null, wbDraft: "", wbTools: null, wbPoll: 0, wbModal: null, wbHistory: null };
+        wb: null, wbRun: null, wbDraft: "", wbTools: null, wbPoll: 0, wbModal: null, wbHistory: null,
+        wbTab: "work", wbArtifactFilter: "all", wbMetricResult: null, wbSlotsDetail: false, wbExportUrl: "" };
       if (state.analysis.wbPoll) {
         clearTimeout(state.analysis.wbPoll);
         state.analysis.wbPoll = 0;
+      }
+      if ($("wb-metric-form")) {
+        $("wb-metric-form").removeAttribute("data-ready");
+        $("wb-metric-form").innerHTML = "";
       }
       state.media.items = [];
       state.media.loaded = false;
@@ -3679,8 +3862,10 @@
   if ($("wb-slots")) $("wb-slots").addEventListener("click", onWbSlotsClick);
   if ($("wb-slots-all")) {
     $("wb-slots-all").addEventListener("click", function () {
-      state.analysis.wbTools = wbToolList().filter(function (row) { return row.agent; })
-        .map(function (row) { return row.id; });
+      state.analysis.wbTools = WB_GROUPS.reduce(function (out, group) {
+        group.tools.forEach(function (tid) { if (wbTool(tid) && out.indexOf(tid) < 0) out.push(tid); });
+        return out;
+      }, []);
       renderWbSlots();
     });
   }
@@ -3690,17 +3875,45 @@
       renderWbSlots();
     });
   }
+  if ($("wb-slots-detail-btn")) {
+    $("wb-slots-detail-btn").addEventListener("click", function () {
+      state.analysis.wbSlotsDetail = !state.analysis.wbSlotsDetail;
+      renderWbSlots();
+    });
+  }
+  if ($("wb-tabs")) $("wb-tabs").addEventListener("click", onWbTabsClick);
+  if ($("wb-artifact-filters")) $("wb-artifact-filters").addEventListener("click", onWbArtifactFilterClick);
+  if ($("wb-direct")) $("wb-direct").addEventListener("click", onWbDirectClick);
+  if ($("wb-artifacts")) $("wb-artifacts").addEventListener("click", onWbSideClick);
+  if ($("wb-artifacts-refresh")) {
+    $("wb-artifacts-refresh").addEventListener("click", function () {
+      loadWorkbench(true);
+      toast("已刷新");
+    });
+  }
+  if ($("wb-metric-form")) {
+    $("wb-metric-form").addEventListener("submit", runWbMetricInline);
+    $("wb-metric-form").addEventListener("change", onWbMetricsChange);
+  }
+  if ($("wb-metric-registry")) $("wb-metric-registry").addEventListener("click", onWbSideClick);
+  if ($("wb-metric-adhoc")) $("wb-metric-adhoc").addEventListener("click", onWbSideClick);
+  if ($("wb-deliver-refresh")) {
+    $("wb-deliver-refresh").addEventListener("click", function () {
+      wbRunDirect("deliver.materialize", {});
+    });
+  }
+  if ($("wb-deliver-pack")) {
+    $("wb-deliver-pack").addEventListener("click", function () {
+      wbRunDirect("deliver.export", {});
+    });
+  }
+  if ($("wb-deliverables")) $("wb-deliverables").addEventListener("click", onWbDeliverClick);
   if ($("wb-prompt")) {
     $("wb-prompt").addEventListener("input", function () {
       state.analysis.wbDraft = this.value;
     });
   }
   if ($("wb-trace")) $("wb-trace").addEventListener("click", onWbTraceClick);
-  var wbSide = document.querySelector(".wb-side");
-  if (wbSide) wbSide.addEventListener("click", onWbSideClick);
-  if ($("wb-metric-open")) {
-    $("wb-metric-open").addEventListener("click", function () { openWbTool("metric.run"); });
-  }
   if ($("wb-modal-close")) $("wb-modal-close").addEventListener("click", closeWbModal);
   if ($("wb-modal")) $("wb-modal").addEventListener("click", onWbModalClick);
   if ($("wb-modal-body")) {

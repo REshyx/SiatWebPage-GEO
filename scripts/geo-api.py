@@ -7657,7 +7657,7 @@ WORKBENCH_TOOLS = {
             "required": ["kind", "target"], "additionalProperties": False},
     },
     "metric.schema": {
-        "label": "看指标字段", "group": "指标", "kind": "meta", "direct": True, "agent": True,
+        "label": "看指标字段", "group": "指标", "kind": "meta", "direct": True, "agent": True, "system": True,
         "desc": "列出指标 DSL 可用的数据源、字段、指标类型和过滤操作。",
         "fields": [],
         "schema": {"type": "object", "properties": {}, "additionalProperties": False},
@@ -7679,19 +7679,19 @@ WORKBENCH_TOOLS = {
             "required": ["spec"], "additionalProperties": False},
     },
     "metric.list": {
-        "label": "看指标注册表", "group": "指标", "kind": "meta", "direct": True, "agent": True,
+        "label": "看指标注册表", "group": "指标", "kind": "meta", "direct": True, "agent": True, "system": True,
         "desc": "列出已晋级的正式指标和最近的 ad-hoc 指标。",
         "fields": [],
         "schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     "artifact.list": {
-        "label": "列产物", "group": "产物", "kind": "meta", "direct": True, "agent": True,
+        "label": "列产物", "group": "产物", "kind": "meta", "direct": True, "agent": True, "system": True,
         "desc": "列出最近的分析、报告、结论、交付物和指标，供读取或引用。",
         "fields": [],
         "schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     "artifact.read": {
-        "label": "读产物", "group": "产物", "kind": "meta", "direct": True, "agent": True,
+        "label": "读产物", "group": "产物", "kind": "meta", "direct": True, "agent": True, "system": True,
         "desc": "按 kind + id 读取一份产物的完整内容。",
         "fields": [
             {"id": "kind", "label": "类型", "type": "select", "options": ["analysis", "report", "decision", "deliverable", "metric"], "required": True},
@@ -7703,18 +7703,21 @@ WORKBENCH_TOOLS = {
             "required": ["kind", "id"], "additionalProperties": False},
     },
     "deliver.materialize": {
-        "label": "刷新交付物", "group": "交付", "kind": "deliver", "direct": True, "agent": True,
+        "label": "刷新交付物", "group": "交付", "kind": "deliver", "direct": True, "agent": False,
         "desc": "把 dump / 分析 / 决策重新生成三份 md 交付物并刷新。",
         "fields": [],
         "schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     "deliver.export": {
-        "label": "打包下载", "group": "交付", "kind": "deliver", "direct": True, "agent": True,
+        "label": "打包下载", "group": "交付", "kind": "deliver", "direct": True, "agent": False,
         "desc": "返回交付包 zip 的下载地址；不把 zip 塞进模型上下文。",
         "fields": [],
         "schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
 }
+
+
+WORKBENCH_SYSTEM_TOOLS = [tid for tid, tool in WORKBENCH_TOOLS.items() if tool.get("system")]
 
 
 def workbench_tool_id(name: str) -> str:
@@ -8008,19 +8011,19 @@ def _wb_decision_save(project: Path, args: dict, model: str = "") -> dict:
 
 def _wb_artifacts(project: Path) -> dict:
     analyses = []
-    for row in analysis_runs(project)[:10]:
+    for row in analysis_runs(project)[:50]:
         analyses.append({"id": row.get("id"), "recipe": row.get("recipe"),
                          "at": row.get("at"), "status": row.get("status"),
                          "hasInsights": bool(row.get("insights")),
                          "tables": len((row.get("result") or {}).get("tables") or [])})
     reports = []
-    for row in report_list(project)[:10]:
+    for row in report_list(project)[:50]:
         reports.append({"id": row.get("id"), "title": row.get("title"),
                         "template": row.get("template"), "at": row.get("at"),
                         "status": row.get("status"), "chapters": row.get("chapters") or 0,
                         "tables": row.get("tables") or 0})
     decisions = []
-    for row in decision_list(project)[:8]:
+    for row in decision_list(project)[:30]:
         decisions.append({"id": row.get("id"), "at": row.get("at"),
                           "status": row.get("status"), "verdict": row.get("verdict") or ""})
     deliverables = []
@@ -8295,9 +8298,14 @@ def workbench_agent_start(project: Path, prompt: str, tool_ids: list[str],
     running = next((row for row in workbench_run_list(project) if row.get("status") == "running"), None)
     if running:
         raise ValueError("上一轮还在跑，等它结束再开新的")
-    enabled = [str(x) for x in (tool_ids or []) if str(x) in WORKBENCH_TOOLS]
+    enabled = [str(x) for x in (tool_ids or []) if str(x) in WORKBENCH_TOOLS
+               and WORKBENCH_TOOLS[str(x)].get("agent")]
+    for tid in WORKBENCH_SYSTEM_TOOLS:
+        if tid not in enabled:
+            enabled.append(tid)
     if not enabled:
-        enabled = [tid for tid, tool in WORKBENCH_TOOLS.items() if tool.get("agent")]
+        enabled = [tid for tid, tool in WORKBENCH_TOOLS.items()
+                   if tool.get("agent") and not tool.get("system")] + WORKBENCH_SYSTEM_TOOLS
     models = model_ids()
     chosen = model if model in models else (models[0] if models else "")
     if not chosen or not llm_available():

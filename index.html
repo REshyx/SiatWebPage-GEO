@@ -187,70 +187,104 @@
 
       <section class="col col-analysis" data-panel="analysis" hidden>
         <div class="analysis-bar section-toolbar wb-toolbar">
-          <span class="analysis-tab-static">立项工作台</span>
+          <div class="view-tabs" id="wb-tabs" role="tablist" aria-label="立项分区">
+            <button type="button" role="tab" data-wb-tab="work" aria-selected="true" class="on">工作台</button>
+            <button type="button" role="tab" data-wb-tab="artifacts" aria-selected="false">产物</button>
+            <button type="button" role="tab" data-wb-tab="metrics" aria-selected="false">指标</button>
+            <button type="button" role="tab" data-wb-tab="deliver" aria-selected="false">交付</button>
+          </div>
           <span class="toolbar-note" id="wb-meta"></span>
           <button type="button" id="wb-history" class="mini" title="全部运行记录">运行记录</button>
           <button type="button" id="wb-refresh" class="mini" title="重新读取">刷新</button>
         </div>
-        <div class="wb-layout">
-          <div class="wb-main">
-            <section class="wb-card wb-composer">
-              <div class="wb-presets-row">
-                <div class="wb-presets" id="wb-presets"></div>
-                <button type="button" id="wb-save-preset" class="wb-preset-add">+ 存为预设</button>
+
+        <div class="wb-view" id="wb-view-work">
+          <section class="wb-card wb-composer">
+            <div class="wb-presets-row">
+              <div class="wb-presets" id="wb-presets"></div>
+              <button type="button" id="wb-save-preset" class="wb-preset-add">+ 存为预设</button>
+            </div>
+            <textarea id="wb-prompt" rows="3" placeholder="这一轮想让模型做什么…例如：先算问法分布，再写一份用户搜索报告并保存。"></textarea>
+            <div class="wb-slots-head">
+              <span class="label">能力</span>
+              <span class="hint">按组开关；模型只能调开启组里的工具。系统读取工具默认常开。</span>
+              <button type="button" id="wb-slots-all" class="mini">全开</button>
+              <button type="button" id="wb-slots-none" class="mini">全关</button>
+              <button type="button" id="wb-slots-detail-btn" class="mini" aria-expanded="false">细节</button>
+            </div>
+            <div class="wb-slots" id="wb-slots"></div>
+            <div class="wb-slots-detail" id="wb-slots-detail" hidden></div>
+            <div class="wb-direct-head"><span class="label">直接算</span><span class="hint">不经过模型，直接拿确定性结果</span></div>
+            <div class="wb-direct" id="wb-direct"></div>
+            <div class="wb-composer-foot">
+              <div class="wb-run-controls">
+                <label class="effort-pick">模型
+                  <select id="wb-model"></select>
+                </label>
+                <label class="effort-pick">推理
+                  <select id="wb-effort">
+                    <option value="low">low</option>
+                    <option value="medium">medium</option>
+                    <option value="high" selected>high</option>
+                    <option value="xhigh">xhigh</option>
+                  </select>
+                </label>
+                <button type="button" id="wb-run" class="wb-run-btn">运行</button>
               </div>
-              <textarea id="wb-prompt" rows="3" placeholder="这一轮想让模型做什么…例如：先算问法分布，再写一份用户搜索报告并保存。"></textarea>
-              <div class="wb-slots-head">
-                <span class="label">工具槽</span>
-                <span class="hint">模型只能调选中的工具；硬工具也可以在工具架里直接跑。</span>
-                <button type="button" id="wb-slots-all" class="mini">全选</button>
-                <button type="button" id="wb-slots-none" class="mini">清空</button>
-              </div>
-              <div class="wb-slots" id="wb-slots"></div>
-              <div class="wb-composer-foot">
-                <div class="wb-run-controls">
-                  <label class="effort-pick">模型
-                    <select id="wb-model"></select>
-                  </label>
-                  <label class="effort-pick">推理
-                    <select id="wb-effort">
-                      <option value="low">low</option>
-                      <option value="medium">medium</option>
-                      <option value="high" selected>high</option>
-                      <option value="xhigh">xhigh</option>
-                    </select>
-                  </label>
-                  <button type="button" id="wb-run" class="wb-run-btn">运行</button>
-                </div>
-                <p class="hint" id="wb-run-hint">数字只认工具返回的 facts / tables；写报告和结论时，保存工具会再核一遍。</p>
-              </div>
-            </section>
-            <section id="wb-trace" class="wb-trace"></section>
-          </div>
-          <aside class="wb-side">
-            <section class="wb-card">
-              <header class="wb-card-head">
-                <h3>工具架</h3>
-                <span class="hint">直接算，不经过模型</span>
-              </header>
-              <div id="wb-tools" class="wb-tools"></div>
-            </section>
-            <section class="wb-card">
-              <header class="wb-card-head">
-                <h3>最近产物</h3>
-                <span class="hint" id="wb-artifacts-note"></span>
-              </header>
-              <div id="wb-artifacts" class="wb-artifacts"></div>
-            </section>
-            <section class="wb-card">
-              <header class="wb-card-head">
-                <h3>指标</h3>
-                <button type="button" id="wb-metric-open" class="mini">DSL</button>
-              </header>
-              <div id="wb-metrics" class="wb-metrics"></div>
-            </section>
-          </aside>
+              <p class="hint" id="wb-run-hint">数字只认工具返回的 facts / tables；写报告和结论时，保存工具会再核一遍。</p>
+            </div>
+          </section>
+          <section id="wb-trace" class="wb-trace"></section>
         </div>
+
+        <div class="wb-view" id="wb-view-artifacts" hidden>
+          <div class="wb-section-head">
+            <h3>产物</h3>
+            <span class="hint">分析、报告、结论、交付物都在这里；点开可看全文。</span>
+            <div class="view-tabs" id="wb-artifact-filters" role="tablist">
+              <button type="button" data-wb-art-filter="all" class="on">全部</button>
+              <button type="button" data-wb-art-filter="analysis">分析</button>
+              <button type="button" data-wb-art-filter="report">报告</button>
+              <button type="button" data-wb-art-filter="decision">结论</button>
+              <button type="button" data-wb-art-filter="deliverable">交付物</button>
+            </div>
+            <button type="button" id="wb-artifacts-refresh" class="mini">刷新</button>
+          </div>
+          <div id="wb-artifacts" class="wb-artifacts-full"></div>
+        </div>
+
+        <div class="wb-view" id="wb-view-metrics" hidden>
+          <div class="wb-section-head">
+            <h3>指标</h3>
+            <span class="hint">AI 写 spec，服务端只读执行；临时结果可晋级为正式指标。</span>
+          </div>
+          <div class="wb-metrics-grid">
+            <section class="wb-card">
+              <header class="wb-card-head"><h3>临时指标</h3><span class="hint">DSL</span></header>
+              <div id="wb-metric-form"></div>
+              <div id="wb-metric-result"></div>
+            </section>
+            <section class="wb-card">
+              <header class="wb-card-head"><h3>注册表</h3><span class="hint">正式 + 临时</span></header>
+              <div id="wb-metric-registry" class="wb-metric-list"></div>
+              <h4 class="wb-subhead">最近临时</h4>
+              <div id="wb-metric-adhoc" class="wb-metric-list"></div>
+            </section>
+          </div>
+        </div>
+
+        <div class="wb-view" id="wb-view-deliver" hidden>
+          <div class="wb-section-head">
+            <h3>交付</h3>
+            <span class="hint">三份 md 交付物；刷新会从 dump / 分析 / 决策重建。</span>
+            <button type="button" id="wb-deliver-refresh" class="mini">刷新交付物</button>
+            <button type="button" id="wb-deliver-pack" class="wb-run-btn">打包下载</button>
+          </div>
+          <div id="wb-deliverables" class="wb-deliverables"></div>
+          <div id="wb-deliver-link" class="wb-deliver-link"></div>
+          <p class="hint">交付物来自采集 / 分析 / 决策；zip 含三个文稿文件夹、AGENT.md、标杆配方和交付说明。</p>
+        </div>
+
         <div class="wb-modal" id="wb-modal" hidden>
           <div class="wb-modal-box">
             <header>
