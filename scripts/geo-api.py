@@ -119,40 +119,46 @@ PROVIDERS = {
 MODEL_CATALOG = [
     {
         "id": "deepseek/deepseek-flash", "provider": "deepseek", "model": "deepseek-flash",
-        "label": "DeepSeek-V4.1-Flash", "native": True,
-        "note": "官方 server tool，与 DeepSeek APP 同一条链路",
-    },    {
+        "label": "DeepSeek-V4.1-Flash", "native": True, "tier": "light",
+        "note": "官方 server tool，与 DeepSeek APP 同一条链路；DeepSeek 只有这一档",
+    },
+    {
         "id": "qwen/qwen4-max", "provider": "qwen", "model": "qwen4-max",
-        "label": "Qwen4-Max", "native": True,
-        "note": "千问 APP 当前旗舰；Responses 的 web_search 可用（实测有 sources）",
+        "label": "Qwen4-Max", "native": True, "tier": "flagship",
+        "note": "千问 APP 当前旗舰；Responses 的 web_search 可用",
     },
     {
         "id": "qwen/qwen3.8-max", "provider": "qwen", "model": "qwen3.8-max",
-        "label": "Qwen3.8-Max", "native": True,
+        "label": "Qwen3.8-Max", "native": True, "tier": "flagship",
         "note": "上一代旗舰；同样走 Responses 的 web_search",
     },
     {
         "id": "qwen/qwen3.8-flash", "provider": "qwen", "model": "qwen3.8-flash",
-        "label": "Qwen3.8-Flash", "native": True,
-        "note": "快版，同样走 Responses 的 web_search",
+        "label": "Qwen3.8-Flash", "native": True, "tier": "light",
+        "note": "通义轻量档（默认）；走 Responses 的 web_search",
     },
     {
         "id": "qwen/qwen-plus", "provider": "qwen", "model": "qwen-plus",
-        "label": "Qwen-Plus", "native": True,
+        "label": "Qwen-Plus", "native": True, "tier": "balanced",
         "note": "老一代均衡档；也走 Responses 的 web_search",
     },
     {
         "id": "ark/doubao-seed-2-1-pro-260915", "provider": "ark", "model": "doubao-seed-2-1-pro-260915",
-        "label": "Doubao-Seed-2.1-Pro", "native": True,
-        "note": "官方联网插件需在方舟控制台开通；未开通时自动走工具",
+        "label": "Doubao-Seed-2.1-Pro", "native": True, "tier": "flagship",
+        "note": "豆包旗舰档；Responses 的 web_search 可用",
+    },
+    {
+        "id": "ark/doubao-seed-2-1-lite-260915", "provider": "ark", "model": "doubao-seed-2-1-lite-260915",
+        "label": "Doubao-Seed-2.1-Lite", "native": True, "tier": "light",
+        "note": "豆包轻量档（默认）；Responses 的 web_search 可用",
     },
 ]
 
-# 采集页默认勾选：三家各一个，轻量默认组合。
+# 采集页默认勾选：三家各一个轻量档。
 DEFAULT_PLATFORMS = [
     "deepseek/deepseek-flash",
-    "qwen/qwen4-max",
-    "ark/doubao-seed-2-1-pro-260915",
+    "qwen/qwen3.8-flash",
+    "ark/doubao-seed-2-1-lite-260915",
 ]
 
 MEDIA_BASE = (os.environ.get("GEO_MEDIA_BASE") or LLM_BASE or "").rstrip("/")
@@ -5818,6 +5824,7 @@ def research_state(project: Path) -> dict:
                 "id": row["id"], "label": row["label"],
                 "provider": (PROVIDERS.get(row["provider"]) or {}).get("label") or row["provider"],
                 "native": bool(row["native"]), "note": row.get("note") or "",
+                "tier": row.get("tier") or "flagship",
             }
             for row in MODEL_CATALOG
         ],

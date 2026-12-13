@@ -879,6 +879,9 @@
     var chips = models.map(function (name) {
       var row = metaById[name] || {};
       var text = row.label || shortModel(name);
+      if (row.tier === "light") text += " · 轻量";
+      else if (row.tier === "balanced") text += " · 均衡";
+      else if (row.tier === "flagship") text += " · 旗舰";
       var title = (row.provider ? row.provider + " · " : "") + (row.note || name);
       return '<button type="button" class="chip' + (picked[name] ? " on" : "") + '" data-plat="' + esc(name) +
         '" title="' + esc(title) + '">' + esc(text) + "</button>";
