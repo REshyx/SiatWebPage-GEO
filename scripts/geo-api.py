@@ -121,8 +121,7 @@ MODEL_CATALOG = [
         "id": "deepseek/deepseek-flash", "provider": "deepseek", "model": "deepseek-flash",
         "label": "DeepSeek-V4.1-Flash", "native": True,
         "note": "官方 server tool，与 DeepSeek APP 同一条链路",
-    },
-    {
+    },    {
         "id": "qwen/qwen4-max", "provider": "qwen", "model": "qwen4-max",
         "label": "Qwen4-Max", "native": True,
         "note": "千问 APP 当前旗舰；Responses 的 web_search 可用（实测有 sources）",
@@ -147,6 +146,13 @@ MODEL_CATALOG = [
         "label": "Doubao-Seed-2.1-Pro", "native": True,
         "note": "官方联网插件需在方舟控制台开通；未开通时自动走工具",
     },
+]
+
+# 采集页默认勾选：三家各一个，轻量默认组合。
+DEFAULT_PLATFORMS = [
+    "deepseek/deepseek-flash",
+    "qwen/qwen4-max",
+    "ark/doubao-seed-2-1-pro-260915",
 ]
 
 MEDIA_BASE = (os.environ.get("GEO_MEDIA_BASE") or LLM_BASE or "").rstrip("/")
@@ -5806,6 +5812,7 @@ def research_state(project: Path) -> dict:
         "recsTop": sorted(rec_count.values(), key=lambda row: row["n"], reverse=True)[:15],
         "probes": query_probe_list(project),
         "models": model_ids(),
+        "defaults": DEFAULT_PLATFORMS,
         "catalog": [
             {
                 "id": row["id"], "label": row["label"],

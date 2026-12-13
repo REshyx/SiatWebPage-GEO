@@ -682,8 +682,14 @@
   function researchPicked() {
     var models = researchModels();
     if (!state.research.pickedInit && models.length) {
-      state.research.picked = {};
-      state.research.picked[models[0]] = 1;
+      var data = state.research.data || {};
+      var defaults = data.defaults || [];
+      var picked = {};
+      defaults.forEach(function (id) {
+        if (models.indexOf(id) >= 0) picked[id] = 1;
+      });
+      if (!Object.keys(picked).length) picked[models[0]] = 1;
+      state.research.picked = picked;
       state.research.pickedInit = true;
     }
     return state.research.picked || {};
