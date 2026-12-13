@@ -5127,6 +5127,40 @@ def research_scope_save(project: Path, scope) -> dict:
     return clean
 
 
+PROBE_SCOPE_FILE = "probe_scope.json"
+
+
+def probe_scope_path(project: Path) -> Path:
+    return research_root(project) / PROBE_SCOPE_FILE
+
+
+def probe_scope_clean(raw) -> dict:
+    """生成问句的两个开关：联网（默认走各家原生）、读资料。"""
+    scope = raw if isinstance(raw, dict) else {}
+    return {
+        "web": bool(scope.get("web", True)),
+        "sources": bool(scope.get("sources", False)),
+    }
+
+
+def probe_scope_load(project: Path) -> dict:
+    file = probe_scope_path(project)
+    if file.is_file():
+        try:
+            return probe_scope_clean(json.loads(file.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError):
+            pass
+    return probe_scope_clean({})
+
+
+def probe_scope_save(project: Path, raw) -> dict:
+    clean = probe_scope_clean(raw)
+    probe_scope_path(project).write_text(
+        json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+    return clean
+
+
 def research_tools(scope: dict) -> list[dict]:
     tools = scope.get("tools") or []
     offered: list[dict] = []
@@ -5823,6 +5857,7 @@ def research_state(project: Path) -> dict:
             for row in MODEL_CATALOG
         ],
         "scope": research_scope_load(project),
+        "probeScope": probe_scope_load(project),
         "search": {"chain": SEARCH_CHAIN, "ready": ready_engines()},
     }
 
@@ -7349,16 +7384,22 @@ QUERY_PROBE_SYSTEM = (
 )
 
 
-def query_probe_prompt(project: Path, count: int) -> str:
+def query_probe_prompt(project: Path, count: int, signals: str = "") -> str:
     brand, comps, _ = fact_terms(project)
     agent = read_agent(project)[:1500]
-    return (
+    body = (
         "项目信息：\n" + agent + "\n\n"
         "品牌：%s\n竞品：%s\n\n" % (brand, "、".join(comps) or "未给")
         + "请给出 %d 条中文用户会真实输入的问句，覆盖：品牌鉴别、产品评价、价格渠道、竞品对比、"
           "功效/风险、科普。每条标注意图、主题类目、决策阶段（认知期/考虑期/决策期）。\n"
           "要求：像真人输入（带品牌词或品类词），不要写成标题，不要重复。最后调用 geo_query_set。" % count
     )
+    if signals:
+        body += (
+            "\n\n下面是刚检索到的真实用户信号（只作参考，不要照抄、不要编造额外事实）：\n"
+            + signals[:3000]
+        )
+    return body
 
 
 QUERY_LABEL_TOOL = {
@@ -7472,12 +7513,28 @@ def query_label_text(model: str, need: list[dict], effort: str) -> dict[str, dic
     return mapping
 
 
-def query_probe_with_tools(project: Path, model: str, per_model: int, effort: str, scope: dict) -> dict | None:
+def query_probe_signals(model: str, project: Path) -> str:
+    """生成问句前先联网找真实用户信号：原话、痛点、没被满足的问题。"""
+    brand, _comps, _ = fact_terms(project)
+    ask = (
+        "请联网检索真实用户关于「%s」的提问、抱怨、比价和口碑，列出：1) 你看到的真实问法；"
+        "2) 高频痛点；3) 用户没被满足的问题。每条尽量带来源链接，不要编造。" % brand
+    )
+    res = research_native(model, ask, "cite", {"native": True})
+    text = str(res.get("answer") or "").strip()
+    cites = res.get("nativeCitations") or []
+    if cites:
+        text += "\n来源：" + "；".join(str(c.get("url") or "") for c in cites[:8])
+    return text[:3000]
+
+
+def query_probe_with_tools(project: Path, model: str, per_model: int, effort: str, scope: dict,
+                           signals: str = "") -> dict | None:
     """生成问句时也允许先用工具查一查，但最后仍要交 geo_query_set。"""
     tools = research_tools(scope) + [QUERY_PROBE_TOOL]
     msgs: list[dict] = [
         {"role": "system", "content": QUERY_PROBE_SYSTEM + "需要时可以用工具检索，确认用户会怎么问；最后仍要调用 geo_query_set 提交问句。"},
-        {"role": "user", "content": query_probe_prompt(project, per_model)},
+        {"role": "user", "content": query_probe_prompt(project, per_model, signals)},
     ]
     state = {
         "numbers": {}, "searched": [], "fetched": [], "reads": [], "seq": 0,
@@ -7536,26 +7593,38 @@ def query_probe_with_tools(project: Path, model: str, per_model: int, effort: st
 
 
 def query_probe_job(project: Path, pid: str, models: list[str], per_model: int, effort: str,
-                    scope: dict | None = None) -> None:
+                    scope: dict | None = None, probe_scope: dict | None = None) -> None:
     scope = research_scope_clean(scope) if scope is not None else research_scope_load(project)
+    probe_scope = probe_scope_clean(probe_scope) if probe_scope is not None else probe_scope_load(project)
     root = research_root(project)
     (root / "probes").mkdir(parents=True, exist_ok=True)
     rec = {"id": pid, "at": research_now(), "status": "running", "error": "", "models": {},
-           "total": len(models), "done": 0, "added": 0, "scope": scope}
+           "total": len(models), "done": 0, "added": 0, "scope": scope, "probeScope": probe_scope}
     (root / "probes" / (pid + ".json")).write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
     try:
         for model in models:
             err = ""
+            signals = ""
+            signal_error = ""
             try:
+                if probe_scope.get("web"):
+                    try:
+                        signals = query_probe_signals(model, project)
+                    except Exception as err_signal:
+                        signal_error = str(err_signal)[:160]
                 call = None
-                if scope.get("tools"):
-                    call = query_probe_with_tools(project, model, per_model, effort, scope)
+                tool_scope = {
+                    "tools": ["sources"] if probe_scope.get("sources") else [],
+                    "engines": [], "native": False,
+                }
+                if tool_scope["tools"]:
+                    call = query_probe_with_tools(project, model, per_model, effort, tool_scope, signals)
                 if not call:
                     payload = {
                         "model": model, "temperature": 0.6, "stream": False,
                         "messages": [
                             {"role": "system", "content": QUERY_PROBE_SYSTEM},
-                            {"role": "user", "content": query_probe_prompt(project, per_model)},
+                            {"role": "user", "content": query_probe_prompt(project, per_model, signals)},
                         ],
                         "tools": [QUERY_PROBE_TOOL], "tool_choice": "required", "reasoning_effort": effort,
                     }
@@ -7587,7 +7656,8 @@ def query_probe_job(project: Path, pid: str, models: list[str], per_model: int, 
                 labeled = query_label_rows(project, model, rows, effort)
                 result = query_add(project, rows)
                 rec["models"][model] = {"added": len(result["added"]), "skipped": len(result["skipped"]),
-                                        "labeled": labeled,
+                                        "labeled": labeled, "signals": bool(signals),
+                                        "signalError": signal_error,
                                         "note": str(args.get("note") or "")[:200]}
                 rec["added"] += len(result["added"])
             except Exception as err:
@@ -7602,7 +7672,7 @@ def query_probe_job(project: Path, pid: str, models: list[str], per_model: int, 
 
 
 def query_probe_start(project: Path, models: list[str], per_model: int, effort: str = "high",
-                      scope: dict | None = None) -> dict:
+                      scope: dict | None = None, probe_scope: dict | None = None) -> dict:
     if not llm_available():
         raise ValueError("还没有配置大模型接口")
     known = set(model_ids())
@@ -7620,10 +7690,16 @@ def query_probe_start(project: Path, models: list[str], per_model: int, effort: 
             raise ValueError("没有可用的检索引擎：先配密钥，或在采集范围里取消联网检索")
     else:
         scope = research_scope_load(project)
+    if probe_scope is not None:
+        probe_scope = probe_scope_save(project, probe_scope)
+    else:
+        probe_scope = probe_scope_load(project)
     pid = "p-%d" % int(time.time() * 1000)
     rec = {"id": pid, "at": research_now(), "status": "running", "models": {}, "total": len(models),
-           "done": 0, "added": 0, "perModel": per_model, "scope": scope}
-    threading.Thread(target=query_probe_job, args=(project, pid, models, per_model, effort, scope), daemon=True).start()
+           "done": 0, "added": 0, "perModel": per_model, "scope": scope, "probeScope": probe_scope}
+    threading.Thread(
+        target=query_probe_job, args=(project, pid, models, per_model, effort, scope, probe_scope), daemon=True
+    ).start()
     return rec
 
 
@@ -10911,6 +10987,17 @@ class Handler(BaseHTTPRequestHandler):
                 "rows": result["added"][:50],
             })
             return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "probe-scope":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                probe_scope = probe_scope_save(path, payload)
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            self._json(200, {"ok": True, "probeScope": probe_scope})
+            return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "scope":
             try:
                 path = project_dir(parts[1])
@@ -10952,12 +11039,14 @@ class Handler(BaseHTTPRequestHandler):
                     raise FileNotFoundError
                 models = payload.get("models") if isinstance(payload.get("models"), list) else []
                 scope = payload.get("scope") if isinstance(payload.get("scope"), dict) else None
+                probe_scope = payload.get("probeScope") if isinstance(payload.get("probeScope"), dict) else None
                 rec = query_probe_start(
                     path,
                     [str(item) for item in models],
                     int(payload.get("perModel") or 20),
                     str(payload.get("effort") or "high"),
                     scope,
+                    probe_scope,
                 )
             except FileNotFoundError:
                 self._json(404, {"ok": False, "error": "没有这个项目"})

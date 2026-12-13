@@ -809,9 +809,40 @@
     });
   }
 
+  function researchProbeScope() {
+    var data = state.research.data || {};
+    return data.probeScope || { web: true, sources: false };
+  }
+
+  function probeScopeCardHtml() {
+    var scope = researchProbeScope();
+    return '<section class="dump-card scope-card"><header><h3>生成问句的调研范围</h3>' +
+      '<p class="hint">联网默认走各家原生搜索，先找真实用户信号再出问句；读资料会打开资料夹工具。</p></header>' +
+      '<div class="dump-row scope-row">' +
+      '<button type="button" class="chip' + (scope.web ? " on" : "") + '" data-probe-scope="web">联网（原生）</button>' +
+      '<button type="button" class="chip' + (scope.sources ? " on" : "") + '" data-probe-scope="sources">读资料</button>' +
+      '<span class="hint">' + (scope.web ? "先检索再出问句" : "纯推演") +
+      (scope.sources ? " · 会读资料夹" : "") + "</span></div></section>";
+  }
+
+  function saveProbeScope(field) {
+    var scope = researchProbeScope();
+    var next = { web: !!scope.web, sources: !!scope.sources };
+    next[field] = !next[field];
+    api("projects/" + encodeURIComponent(state.project) + "/research/probe-scope", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(next)
+    }).then(function () {
+      return loadResearch(true);
+    }).catch(function (err) {
+      toast(err.message, true);
+    });
+  }
+
   function dumpAsk(queries, runs, probe) {
     var origin = state.research.origin || "collected";
-    var html = scopeCardHtml();
+    var html = probeScopeCardHtml();
     html += '<section class="dump-card">' +
       '<header><h3>加入提问</h3><p class="hint">一行一条；可写 <code>query | 意图 | 主题 | 漏斗 | 渠道</code>。' +
       "真实采集和模型推演分开标，报告里不混算。</p></header>" +
@@ -1081,7 +1112,7 @@
     api("projects/" + encodeURIComponent(state.project) + "/research/probe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ models: picked, perModel: per, scope: researchScope() })
+      body: JSON.stringify({ models: picked, perModel: per, scope: researchScope(), probeScope: researchProbeScope() })
     }).then(function () {
       toast("正在让 " + picked.length + " 个模型推演问句，约 30 秒");
       pollProbe(0);
@@ -1199,6 +1230,11 @@
     var scopeNative = target.closest("[data-scope-native]");
     if (scopeNative) {
       saveScope({ native: !researchScope().native });
+      return;
+    }
+    var probeScopeBtn = target.closest("[data-probe-scope]");
+    if (probeScopeBtn) {
+      saveProbeScope(probeScopeBtn.getAttribute("data-probe-scope"));
       return;
     }
     var scopeEngine = target.closest("[data-scope-engine]");
