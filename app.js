@@ -954,48 +954,56 @@
       var ib = catOrder[b] == null ? 999 : catOrder[b];
       return ia - ib;
     });
+    var active = state.research.runTab;
+    if (groupOrder.indexOf(active) < 0) active = groupOrder[0] || "";
+    state.research.runTab = active;
 
     html += '<section class="dump-card"><header><h3>最近采集（' + runs.length + '）</h3>' +
-      '<p class="hint">按模型分组；点一行看原始回答。引用数和推荐数是这一条回答里数出来的，不是估的。</p></header></section>';
+      '<p class="hint">按模型分板块，点上面的模型切换；点一行看原始回答。引用数和推荐数是这一条回答里数出来的，不是估的。</p></header>';
     if (!runs.length) {
-      html += '<section class="dump-card"><p class="proj-empty">还没有采集记录。</p></section>';
-    } else {
-      groupOrder.forEach(function (key) {
-        var rows = byModel[key];
-        var meta = metaById[key] || {};
-        var label = meta.label || shortModel(key);
-        var tierText = meta.tier === "light" ? "轻量" : meta.tier === "balanced" ? "均衡" : meta.tier === "flagship" ? "旗舰" : "";
-        var modes = {};
-        rows.forEach(function (row) {
-          var mode = row.searchMode || "none";
-          modes[mode] = (modes[mode] || 0) + 1;
-        });
-        var modeParts = [];
-        if (modes.native) modeParts.push("内建 " + modes.native);
-        if (modes.tools) modeParts.push("工具 " + modes.tools);
-        if (modes.none) modeParts.push("纯模型 " + modes.none);
-        var sub = (meta.provider ? meta.provider + " · " : "") + (tierText ? tierText + " · " : "") +
-          "检索方式：" + (modeParts.join(" / ") || "—");
-        html += '<section class="dump-card"><header><h3>' + esc(label) + '（' + rows.length + '）</h3>' +
-          '<p class="hint">' + esc(sub) + '</p></header>' +
-          '<table class="dump-table dump-runs" data-cols="6"><thead><tr><th>提问</th><th>引用</th><th>推荐</th><th>工具</th><th>品牌</th><th>时间</th></tr></thead><tbody>';
-        rows.forEach(function (row) {
-          var toolCell = row.searchMode === "native" ? "内建"
-            : ((row.tools || row.searches || row.fetches)
-              ? "搜" + (row.searches || 0) + " 抓" + (row.fetches || 0)
-              : "—");
-          html += '<tr class="dump-run" data-run="' + esc(row.id) + '">' +
-            "<td>" + esc(String(row.query || "").slice(0, 34)) + "</td>" +
-            '<td class="dim">' + (row.citations || 0) + "</td>" +
-            '<td class="dim">' + (row.recCount || 0) + "</td>" +
-            '<td class="dim">' + esc(toolCell) + "</td>" +
-            '<td class="dim">' + (row.brandMentioned ? "✓" : "—") + "</td>" +
-            '<td class="dim">' + esc(shortStamp(row.at) || "") + "</td></tr>";
-          html += '<tr class="dump-detail" data-detail="' + esc(row.id) + '" hidden></tr>';
-        });
-        html += "</tbody></table></section>";
-      });
+      html += '<p class="proj-empty">还没有采集记录。</p></section>';
+      return html;
     }
+    html += '<div class="dump-row"><div class="chips" id="dump-run-tabs">';
+    groupOrder.forEach(function (key) {
+      var meta = metaById[key] || {};
+      html += '<button type="button" class="chip' + (key === active ? " on" : "") +
+        '" data-run-tab="' + esc(key) + '">' + esc(meta.label || shortModel(key)) +
+        "（" + byModel[key].length + "）</button>";
+    });
+    html += "</div></div>";
+
+    var rows = byModel[active] || [];
+    var meta = metaById[active] || {};
+    var tierText = meta.tier === "light" ? "轻量" : meta.tier === "balanced" ? "均衡" : meta.tier === "flagship" ? "旗舰" : "";
+    var modes = {};
+    rows.forEach(function (row) {
+      var mode = row.searchMode || "none";
+      modes[mode] = (modes[mode] || 0) + 1;
+    });
+    var modeParts = [];
+    if (modes.native) modeParts.push("内建 " + modes.native);
+    if (modes.tools) modeParts.push("工具 " + modes.tools);
+    if (modes.none) modeParts.push("纯模型 " + modes.none);
+    var sub = (meta.provider ? meta.provider + " · " : "") + (tierText ? tierText + " · " : "") +
+      "检索方式：" + (modeParts.join(" / ") || "—");
+    html += '<p class="dump-scope">' + esc(sub) + "</p>" +
+      '<table class="dump-table dump-runs" data-cols="6"><thead><tr><th>提问</th><th>引用</th><th>推荐</th><th>工具</th><th>品牌</th><th>时间</th></tr></thead><tbody>';
+    rows.forEach(function (row) {
+      var toolCell = row.searchMode === "native" ? "内建"
+        : ((row.tools || row.searches || row.fetches)
+          ? "搜" + (row.searches || 0) + " 抓" + (row.fetches || 0)
+          : "—");
+      html += '<tr class="dump-run" data-run="' + esc(row.id) + '">' +
+        "<td>" + esc(String(row.query || "").slice(0, 34)) + "</td>" +
+        '<td class="dim">' + (row.citations || 0) + "</td>" +
+        '<td class="dim">' + (row.recCount || 0) + "</td>" +
+        '<td class="dim">' + esc(toolCell) + "</td>" +
+        '<td class="dim">' + (row.brandMentioned ? "✓" : "—") + "</td>" +
+        '<td class="dim">' + esc(shortStamp(row.at) || "") + "</td></tr>";
+      html += '<tr class="dump-detail" data-detail="' + esc(row.id) + '" hidden></tr>';
+    });
+    html += "</tbody></table></section>";
     return html;
   }
 
@@ -1308,6 +1316,12 @@
     var out = target.closest("[data-out]");
     if (out) {
       openOutput(Number(out.getAttribute("data-out")));
+      return;
+    }
+    var runTab = target.closest("[data-run-tab]");
+    if (runTab) {
+      state.research.runTab = runTab.getAttribute("data-run-tab");
+      renderDump();
       return;
     }
     var run = target.closest("[data-run]");
