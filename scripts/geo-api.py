@@ -4694,6 +4694,9 @@ RESEARCH_SOURCE_CHARS = 4_000
 QUERY_ORIGINS = ("collected", "assumed", "user")
 QUERY_INTENTS = ("信息型", "评估型", "交易型", "对比型", "推荐型", "科普型", "风险型")
 QUERY_FUNNELS = ("认知期", "考虑期", "决策期")
+# 主题改成固定枚举：原来让模型自由命名，18 条问句能出 14 个主题，分析层没法聚合。
+QUERY_TOPICS = ("品牌鉴别", "产品评价", "价格咨询", "竞品对比", "功效与风险",
+                "售后保障", "渠道网点", "洗护常识", "其他")
 
 # 来源类型是确定性映射，不是模型判断；顺序敏感，先匹配先得。
 SOURCE_TYPE_RULES = (
@@ -6245,6 +6248,15 @@ def analysis_job(project: Path, run_id: str, recipe: str, interpret: bool, effor
     analysis_write(project, run)
     try:
         queries = research_queries(project)
+        # 意图/主题/决策阶段在分析阶段统一标注（生成问句时不再要求模型输出）
+        if recipe in ("query-map", "matrix") and llm_available():
+            missing = any(not (q.get("intent") and q.get("topic") and q.get("funnel")) for q in queries)
+            if missing:
+                try:
+                    query_classify(project, model_ids()[0], effort)
+                    queries = research_queries(project)
+                except Exception as err:
+                    run["labelError"] = str(err)[:200]
         root = research_root(project)
         runs = jsonl_rows(root / RESEARCH_RUNS)
         if recipe == "query-map":
@@ -7378,9 +7390,6 @@ QUERY_PROBE_TOOL = {
                         "type": "object",
                         "properties": {
                             "text": {"type": "string", "description": "用户会输入的问句，18-40 字"},
-                            "intent": {"type": "string", "enum": list(QUERY_INTENTS)},
-                            "topic": {"type": "string", "description": "主题类目，如 品牌鉴别/价格咨询"},
-                            "funnel": {"type": "string", "enum": list(QUERY_FUNNELS)},
                         },
                         "required": ["text"],
                         "additionalProperties": False,
@@ -7406,7 +7415,7 @@ def query_probe_prompt(project: Path, count: int, signals: str = "") -> str:
         "项目信息：\n" + agent + "\n\n"
         "品牌：%s\n竞品：%s\n\n" % (brand, "、".join(comps) or "未给")
         + "请给出 %d 条中文用户会真实输入的问句，覆盖：品牌鉴别、产品评价、价格渠道、竞品对比、"
-          "功效/风险、科普。每条标注意图、主题类目、决策阶段（认知期/考虑期/决策期）。\n"
+          "功效/风险、科普。只出问句，不要标注意图/主题/决策阶段（这些在分析阶段统一分类）。\n"
           "要求：像真人输入（带品牌词或品类词），不要写成标题，不要重复。最后调用 geo_query_set。" % count
     )
     if signals:
@@ -7432,7 +7441,7 @@ QUERY_LABEL_TOOL = {
                         "properties": {
                             "text": {"type": "string"},
                             "intent": {"type": "string", "enum": list(QUERY_INTENTS)},
-                            "topic": {"type": "string", "description": "主题类目，如 品牌鉴别/价格咨询"},
+                            "topic": {"type": "string", "enum": list(QUERY_TOPICS)},
                             "funnel": {"type": "string", "enum": list(QUERY_FUNNELS)},
                         },
                         "required": ["text", "intent", "topic", "funnel"],
@@ -7460,8 +7469,8 @@ def query_label_rows(project: Path, model: str, rows: list[dict], effort: str) -
         "messages": [
             {"role": "system", "content": "你只做标注：给每条问句补意图、主题类目和决策阶段，不改写问句。"},
             {"role": "user", "content": (
-                "意图只能取：%s；决策阶段只能取：%s；主题是自由类目（如 品牌鉴别/价格咨询/竞品对比）。\n\n%s"
-                % ("、".join(QUERY_INTENTS), "、".join(QUERY_FUNNELS), listing)
+                "意图只能取：%s；决策阶段只能取：%s；主题只能取：%s。\n\n%s"
+                % ("、".join(QUERY_INTENTS), "、".join(QUERY_FUNNELS), "、".join(QUERY_TOPICS), listing)
             )},
         ],
         "tools": [QUERY_LABEL_TOOL],
@@ -7486,8 +7495,9 @@ def query_label_rows(project: Path, model: str, rows: list[dict], effort: str) -
             continue
         if not row.get("intent") and hit.get("intent") in QUERY_INTENTS:
             row["intent"] = hit["intent"]
-        if not row.get("topic") and str(hit.get("topic") or "").strip():
-            row["topic"] = str(hit["topic"]).strip()[:40]
+        topic = str(hit.get("topic") or "").strip()
+        if not row.get("topic") and topic in QUERY_TOPICS:
+            row["topic"] = topic
         if not row.get("funnel") and hit.get("funnel") in QUERY_FUNNELS:
             row["funnel"] = hit["funnel"]
         if row.get("intent") and row.get("topic") and row.get("funnel"):
@@ -7506,9 +7516,9 @@ def query_label_text(model: str, need: list[dict], effort: str) -> dict[str, dic
             {"role": "system", "content": "你只做标注，只输出 JSON 数组，不要解释，不要调用工具。"},
             {"role": "user", "content": (
                 "给下面每条问句标注意图、主题类目、决策阶段。意图只能取 %s；决策阶段只能取 %s；"
-                "主题是自由类目（如 品牌鉴别/价格咨询/竞品对比）。\n"
+                "主题只能取 %s。\n"
                 "输出格式：[{\"text\":\"原问句\",\"intent\":\"…\",\"topic\":\"…\",\"funnel\":\"…\"}]\n\n%s"
-                % ("、".join(QUERY_INTENTS), "、".join(QUERY_FUNNELS), listing)
+                % ("、".join(QUERY_INTENTS), "、".join(QUERY_FUNNELS), "、".join(QUERY_TOPICS), listing)
             )},
         ],
         "reasoning_effort": effort,
@@ -7526,6 +7536,22 @@ def query_label_text(model: str, need: list[dict], effort: str) -> dict[str, dic
         if isinstance(item, dict) and item.get("text"):
             mapping[query_key(str(item["text"]))] = item
     return mapping
+
+
+def query_classify(project: Path, model: str, effort: str = "high") -> int:
+    """分析阶段统一标注：缺意图/主题/阶段的问句补齐后写回提问单。"""
+    rows = research_queries(project)
+    need = [row for row in rows if not (row.get("intent") and row.get("topic") and row.get("funnel"))]
+    if not need:
+        return 0
+    filled = query_label_rows(project, model, need, effort)
+    if not filled:
+        return 0
+    file = research_root(project) / RESEARCH_QUERIES
+    file.write_text(
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n", encoding="utf-8"
+    )
+    return filled
 
 
 def query_probe_signals(model: str, project: Path) -> str:
@@ -7663,15 +7689,12 @@ def query_probe_job(project: Path, pid: str, models: list[str], per_model: int, 
                         continue
                     rows.append({
                         "text": text, "origin": "assumed", "channel": platform_slug(model),
-                        "intent": extra.get("intent") if extra.get("intent") in QUERY_INTENTS else "",
-                        "topic": str(extra.get("topic") or "")[:40],
-                        "funnel": extra.get("funnel") if extra.get("funnel") in QUERY_FUNNELS else "",
+                        "intent": "", "topic": "", "funnel": "",
                         "note": "模型推演：%s" % model,
                     })
-                labeled = query_label_rows(project, model, rows, effort)
                 result = query_add(project, rows)
                 rec["models"][model] = {"added": len(result["added"]), "skipped": len(result["skipped"]),
-                                        "labeled": labeled, "signals": bool(signals),
+                                        "signals": bool(signals),
                                         "signalError": signal_error,
                                         "note": str(args.get("note") or "")[:200]}
                 rec["added"] += len(result["added"])

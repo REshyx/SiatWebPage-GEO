@@ -747,6 +747,10 @@
     return data.catalog || [];
   }
 
+  function platformSlug(id) {
+    return String(id || "").replace(/[^A-Za-z0-9._+-]+/g, "_").replace(/^[._]+|[._]+$/g, "").slice(0, 64);
+  }
+
   function scopeCardHtml() {
     var scope = researchScope();
     var meta = researchSearchMeta();
@@ -864,7 +868,7 @@
     var perModel = state.research.perModel || 20;
     html += '<section class="dump-card"><header><h3>先问模型：用户会怎么搜</h3>' +
       '<p class="hint">用「采集」里选中的平台，各自推演用户会输入的问句；生成结果标为「模型推演」，' +
-      "和真实采集的占比分开算，报告里不混。</p></header>" +
+      "和真实采集的占比分开算。意图 / 主题 / 决策阶段在分析阶段统一标注，生成时不带。</p></header>" +
       '<div class="dump-row"><label>每个模型 <input id="dump-per" type="number" min="5" max="40" value="' +
       perModel + '"></label>' +
       '<button type="button" data-probe-run="1"' + (probe && probe.status === "running" ? " disabled" : "") + ">" +
@@ -873,28 +877,63 @@
         ? "上次：" + (probe.done || 0) + "/" + (probe.total || 0) + " 个模型，新增 " + (probe.added || 0) + " 条"
         : "还没有跑过；建议先跑一次，再补真实搜索词") + "</span></div></section>";
 
-    html += '<section class="dump-card"><header><h3>提问单（' + queries.length + '）</h3></header>';
+    html += '<section class="dump-card"><header><h3>提问单（' + queries.length + '）</h3>' +
+      '<p class="hint">按模型分板块，点上面的模型切换。意图 / 主题 / 决策阶段由分析阶段统一标注，生成问句时不再要求模型输出。</p></header>';
     if (!queries.length) {
-      html += '<p class="proj-empty">还没有提问。</p>';
-    } else {
-      html += '<table class="dump-table dump-queries"><thead><tr><th>#</th><th>提问</th><th>意图 / 主题</th><th>来源</th><th>采集</th><th></th></tr></thead><tbody>';
-      var runCount = {};
-      runs.forEach(function (row) { runCount[row.queryId] = (runCount[row.queryId] || 0) + 1; });
-      queries.forEach(function (row) {
-        var tags = [row.intent, row.topic].filter(Boolean).join(" · ");
-        html += "<tr>" +
-          '<td class="dim">' + esc(row.id) + "</td>" +
-          "<td>" + esc(row.text) + "</td>" +
-          '<td class="dim">' + esc(tags || "—") + "</td>" +
-          '<td class="dim">' + esc(DUMP_ORIGIN[row.origin] || row.origin || "") +
-          (row.channel ? '<span class="q-channel"> · ' + esc(row.channel) + "</span>" : "") + "</td>" +
-          '<td class="dim">' + (runCount[row.id] || 0) + "</td>" +
-          '<td><button type="button" class="mini" data-del-query="' + esc(row.id) + '">删</button></td>' +
-          "</tr>";
-      });
-      html += "</tbody></table>";
+      html += '<p class="proj-empty">还没有提问。</p></section>';
+      return html;
     }
-    html += "</section>";
+    var catalog = researchCatalog();
+    var labelByChannel = {};
+    var chanOrder = {};
+    catalog.forEach(function (row, idx) {
+      var slug = platformSlug(row.id);
+      labelByChannel[slug] = row.label || row.id;
+      chanOrder[slug] = idx;
+    });
+    var byChannel = {};
+    var order = [];
+    queries.forEach(function (row) {
+      var key = row.channel || "";
+      if (!byChannel[key]) {
+        byChannel[key] = [];
+        order.push(key);
+      }
+      byChannel[key].push(row);
+    });
+    order.sort(function (a, b) {
+      var ia = chanOrder[a] == null ? 999 : chanOrder[a];
+      var ib = chanOrder[b] == null ? 999 : chanOrder[b];
+      return ia - ib;
+    });
+    var activeQuery = state.research.queryTab;
+    if (order.indexOf(activeQuery) < 0) activeQuery = order[0] || "";
+    state.research.queryTab = activeQuery;
+
+    html += '<div class="dump-row"><div class="chips" id="dump-query-tabs">';
+    order.forEach(function (key) {
+      var label = labelByChannel[key] || (key || "手动添加");
+      html += '<button type="button" class="chip' + (key === activeQuery ? " on" : "") +
+        '" data-query-tab="' + esc(key) + '">' + esc(label) + "（" + byChannel[key].length + "）</button>";
+    });
+    html += "</div></div>";
+
+    var runCount = {};
+    runs.forEach(function (row) { runCount[row.queryId] = (runCount[row.queryId] || 0) + 1; });
+    html += '<p class="dump-scope">意图 / 主题 / 决策阶段在分析阶段标注；「采集」列是这个提问已经被问过几次。</p>' +
+      '<table class="dump-table dump-queries"><thead><tr><th>#</th><th>提问</th><th>意图 / 主题</th><th>来源</th><th>采集</th><th></th></tr></thead><tbody>';
+    (byChannel[activeQuery] || []).forEach(function (row) {
+      var tags = [row.intent, row.topic].filter(Boolean).join(" · ");
+      html += "<tr>" +
+        '<td class="dim">' + esc(row.id) + "</td>" +
+        "<td>" + esc(row.text) + "</td>" +
+        '<td class="dim">' + esc(tags || "—") + "</td>" +
+        '<td class="dim">' + esc(DUMP_ORIGIN[row.origin] || row.origin || "") + "</td>" +
+        '<td class="dim">' + (runCount[row.id] || 0) + "</td>" +
+        '<td><button type="button" class="mini" data-del-query="' + esc(row.id) + '">删</button></td>' +
+        "</tr>";
+    });
+    html += "</tbody></table></section>";
     return html;
   }
 
@@ -1321,6 +1360,12 @@
     var runTab = target.closest("[data-run-tab]");
     if (runTab) {
       state.research.runTab = runTab.getAttribute("data-run-tab");
+      renderDump();
+      return;
+    }
+    var queryTab = target.closest("[data-query-tab]");
+    if (queryTab) {
+      state.research.queryTab = queryTab.getAttribute("data-query-tab");
       renderDump();
       return;
     }
