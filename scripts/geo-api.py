@@ -4700,7 +4700,7 @@ SOURCE_TYPE_RULES = (
     (r"(\.gov\.cn|\.gov|\.mil)$", "政府信源"),
     (r"^(baike\.baidu\.com|zh\.wikipedia\.org|wikipedia\.org|baike\.so\.com|baike\.com|wiki\.mbalib\.com)$", "百科"),
     (r"(qcc\.com|qixin\.com|tianyancha\.com|aiqicha\.baidu\.com|qichacha\.com)$", "企业查询"),
-    (r"(douyin\.com|iesdouyin\.com|kuaishou\.com|xiaohongshu\.com|xhslink\.com|bilibili\.com|weibo\.com)$", "短视频/社交"),
+    (r"(douyin\.com|iesdouyin\.com|kuaishou\.com|xiaohongshu\.com|xhslink\.com|bilibili\.com|weibo\.com|youtube\.com|youtu\.be)$", "短视频/社交"),
     (r"(zhihu\.com)$", "问答社区"),
     (r"(mp\.weixin\.qq\.com|weixin\.qq\.com|qq\.com)$", "公众号/腾讯系"),
     (r"(sohu\.com|sina\.com\.cn|sina\.cn|163\.com|ifeng\.com|thepaper\.cn|jiemian\.com|yicai\.com|caixin\.com|36kr\.com)$", "媒体"),
@@ -5441,7 +5441,7 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
             "tools": [{"type": "web_search"}],
             "stream": False,
         }
-        data = provider_post(route["base"] + "/responses", route["key"], payload, timeout=180)
+        data = provider_post(route["base"] + "/responses", route["key"], payload, timeout=300)
         texts: list[str] = []
         calls: list[dict] = []
         cites: list[dict] = []
@@ -5461,7 +5461,11 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
                     if not url or url in seen:
                         continue
                     seen.add(url)
-                    cites.append({"url": url, "title": "", "start": -1})
+                    cites.append({"url": url, "title": "", "start": -1, "depth": "retrieved"})
+                    if len(cites) >= 30:
+                        break
+                if len(cites) >= 30:
+                    break
             elif item.get("type") == "message":
                 for part in item.get("content") or []:
                     if part.get("text"):
@@ -5578,7 +5582,7 @@ def research_citations(answer: str, result: dict) -> list[dict]:
         by_url[url] = row
 
     for row in (result.get("nativeCitations") or [])[:40]:
-        add(row.get("url"), row.get("start", -1), "native", "cited", None, row.get("title"))
+        add(row.get("url"), row.get("start", -1), "native", row.get("depth") or "cited", None, row.get("title"))
     for num, info in numbers.items():
         pos = answer.find("[%s]" % num)
         if pos < 0:
@@ -5810,6 +5814,8 @@ def research_state(project: Path) -> dict:
         by_origin[key] = by_origin.get(key, 0) + 1
     dom_count: dict[str, dict] = {}
     for row in sources:
+        if str(row.get("depth") or "cited") == "retrieved":
+            continue  # 检索候选不算引用，不进来源 Top
         domain = str(row.get("domain") or "")
         if not domain:
             continue
@@ -6018,6 +6024,9 @@ def metrics_query_map(project: Path, queries: list[dict], runs: list[dict]) -> d
 
 
 def metrics_source_ecology(project: Path, sources: list[dict], runs: list[dict]) -> dict:
+    # 只统计“答案里真引用的”；Qwen 的 web_search 会返回一堆检索候选（depth=retrieved），
+    # 里面常有 YouTube 这类泛结果，混进来会把信源生态带偏。
+    sources = [row for row in sources if str(row.get("depth") or "cited") != "retrieved"]
     ok_runs = [row for row in runs if row.get("ok")]
     with_cite = [row for row in ok_runs if int(row.get("citations") or 0) > 0]
     brand_domains = set(read_meta(project).get("brand_domains") or [])
