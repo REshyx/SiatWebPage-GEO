@@ -4070,6 +4070,49 @@
     });
   }
 
+  function installClearButtons() {
+    var panels = document.querySelectorAll(".col[data-panel]");
+    Array.prototype.forEach.call(panels, function (col) {
+      if (col.querySelector(".clear-project")) return;
+      var bar = col.querySelector(".section-toolbar");
+      if (!bar) {
+        bar = document.createElement("div");
+        bar.className = "section-toolbar clear-toolbar";
+        col.insertBefore(bar, col.firstChild);
+      }
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mini clear-project";
+      btn.textContent = "清空数据";
+      btn.title = "清空这个项目的全部运行数据（保留 AGENT.md）";
+      btn.addEventListener("click", clearProject);
+      bar.appendChild(btn);
+    });
+  }
+
+  function clearProject() {
+    if (!state.project) return;
+    var ok = window.confirm(
+      "清空「" + state.project + "」的所有项目数据？\n\n" +
+      "会删除：对话、资料、采集、媒体、分析、报告、决策、运行记录。\n" +
+      "保留：项目本身和 AGENT.md。\n\n不可恢复。"
+    );
+    if (!ok) return;
+    api("projects/" + encodeURIComponent(state.project) + "/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    }).then(function (data) {
+      toast("已清空 " + ((data.removed || []).length) + " 项");
+      return enterProject(state.project);
+    }).then(function () {
+      showPanel("collect");
+      loadResearch(true);
+    }).catch(function (err) {
+      toast(err.message, true);
+    });
+  }
+
   function boot() {
     api("models").then(function (data) {
       state.models = data.models || [];
@@ -5725,5 +5768,6 @@
     }
   });
 
+  installClearButtons();
   boot();
 })();

@@ -3252,6 +3252,43 @@ def delete_project(pid: str) -> None:
     shutil.rmtree(path)
 
 
+def project_running_tasks(project: Path) -> list[str]:
+    names: list[str] = []
+    checks = (
+        ("调研/batches/*.json", "采集"),
+        ("调研/probes/*.json", "生成问句"),
+        ("分析/an-*.json", "分析"),
+        ("立项/runs/wb-*.json", "立项工作台"),
+    )
+    for pattern, label in checks:
+        for file in project.glob(pattern):
+            try:
+                data = json.loads(file.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(data, dict) and data.get("status") == "running":
+                names.append("%s %s" % (label, file.stem))
+    return names
+
+
+def project_reset(project: Path) -> dict:
+    """清空一个项目的全部运行数据，保留项目本身与 AGENTS.md。"""
+    running = project_running_tasks(project)
+    if running:
+        raise ValueError("还有任务在跑，等它结束再清空：" + "、".join(running[:3]))
+    keep = {"meta.json", "AGENT.md", "AGENTS.md"}
+    removed: list[str] = []
+    for child in sorted(project.iterdir()):
+        if child.name in keep:
+            continue
+        if child.is_dir():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+        removed.append(child.name)
+    return {"removed": removed}
+
+
 def list_chats(project: Path) -> list[dict]:
     ensure_layout(project)
     import_legacy_threads(project)
@@ -11631,6 +11668,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(err)})
                 return
             self._json(200, {"ok": True, "judge": wanted})
+            return
+        if len(parts) == 3 and parts[0] == "projects" and parts[2] == "reset":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                result = project_reset(path)
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(409, {"ok": False, "error": str(err)})
+                return
+            except OSError as err:
+                self._json(500, {"ok": False, "error": "清空失败：" + str(err)})
+                return
+            self._json(200, {"ok": True, **result})
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "agent":
             try:

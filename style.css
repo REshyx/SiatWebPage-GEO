@@ -2930,3 +2930,7 @@ button svg { flex: 0 0 auto; }
 .scope-card .scope-row { flex-wrap: wrap; gap: 8px; align-items: center; }
 .chip.is-off, .chip[disabled] { opacity: .45; cursor: not-allowed; }
 .dump-scope { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; }
+
+/* 清空项目数据 */
+.clear-project { margin-left: auto; color: #b42318; }
+.clear-toolbar { justify-content: flex-end; }
