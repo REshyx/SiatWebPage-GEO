@@ -937,30 +937,65 @@
       (batch ? "采集中…" : "跑采集") + "</button>" +
       '<span class="hint" id="dump-progress">' + esc(progress + scopeNote) + "</span></div></section>";
 
+    var byModel = {};
+    var groupOrder = [];
+    runs.forEach(function (row) {
+      var key = row.model || row.platform || "";
+      if (!byModel[key]) {
+        byModel[key] = [];
+        groupOrder.push(key);
+      }
+      byModel[key].push(row);
+    });
+    var catOrder = {};
+    catalog.forEach(function (row, idx) { catOrder[row.id] = idx; });
+    groupOrder.sort(function (a, b) {
+      var ia = catOrder[a] == null ? 999 : catOrder[a];
+      var ib = catOrder[b] == null ? 999 : catOrder[b];
+      return ia - ib;
+    });
+
     html += '<section class="dump-card"><header><h3>最近采集（' + runs.length + '）</h3>' +
-      '<p class="hint">点一行看原始回答。引用数和推荐数是这一条回答里数出来的，不是估的。</p></header>';
+      '<p class="hint">按模型分组；点一行看原始回答。引用数和推荐数是这一条回答里数出来的，不是估的。</p></header></section>';
     if (!runs.length) {
-      html += '<p class="proj-empty">还没有采集记录。</p>';
+      html += '<section class="dump-card"><p class="proj-empty">还没有采集记录。</p></section>';
     } else {
-      html += '<table class="dump-table dump-runs"><thead><tr><th>平台</th><th>提问</th><th>引用</th><th>推荐</th><th>工具</th><th>品牌</th><th>时间</th></tr></thead><tbody>';
-      runs.forEach(function (row) {
-        var toolCell = row.searchMode === "native" ? "内建"
-          : ((row.tools || row.searches || row.fetches)
-            ? "搜" + (row.searches || 0) + " 抓" + (row.fetches || 0)
-            : "—");
-        html += '<tr class="dump-run" data-run="' + esc(row.id) + '">' +
-          '<td class="dim">' + esc(shortModel(row.model || row.platform || "")) + "</td>" +
-          "<td>" + esc(String(row.query || "").slice(0, 34)) + "</td>" +
-          '<td class="dim">' + (row.citations || 0) + "</td>" +
-          '<td class="dim">' + (row.recCount || 0) + "</td>" +
-          '<td class="dim">' + esc(toolCell) + "</td>" +
-          '<td class="dim">' + (row.brandMentioned ? "✓" : "—") + "</td>" +
-          '<td class="dim">' + esc(shortStamp(row.at) || "") + "</td></tr>";
-        html += '<tr class="dump-detail" data-detail="' + esc(row.id) + '" hidden></tr>';
+      groupOrder.forEach(function (key) {
+        var rows = byModel[key];
+        var meta = metaById[key] || {};
+        var label = meta.label || shortModel(key);
+        var tierText = meta.tier === "light" ? "轻量" : meta.tier === "balanced" ? "均衡" : meta.tier === "flagship" ? "旗舰" : "";
+        var modes = {};
+        rows.forEach(function (row) {
+          var mode = row.searchMode || "none";
+          modes[mode] = (modes[mode] || 0) + 1;
+        });
+        var modeParts = [];
+        if (modes.native) modeParts.push("内建 " + modes.native);
+        if (modes.tools) modeParts.push("工具 " + modes.tools);
+        if (modes.none) modeParts.push("纯模型 " + modes.none);
+        var sub = (meta.provider ? meta.provider + " · " : "") + (tierText ? tierText + " · " : "") +
+          "检索方式：" + (modeParts.join(" / ") || "—");
+        html += '<section class="dump-card"><header><h3>' + esc(label) + '（' + rows.length + '）</h3>' +
+          '<p class="hint">' + esc(sub) + '</p></header>' +
+          '<table class="dump-table dump-runs" data-cols="6"><thead><tr><th>提问</th><th>引用</th><th>推荐</th><th>工具</th><th>品牌</th><th>时间</th></tr></thead><tbody>';
+        rows.forEach(function (row) {
+          var toolCell = row.searchMode === "native" ? "内建"
+            : ((row.tools || row.searches || row.fetches)
+              ? "搜" + (row.searches || 0) + " 抓" + (row.fetches || 0)
+              : "—");
+          html += '<tr class="dump-run" data-run="' + esc(row.id) + '">' +
+            "<td>" + esc(String(row.query || "").slice(0, 34)) + "</td>" +
+            '<td class="dim">' + (row.citations || 0) + "</td>" +
+            '<td class="dim">' + (row.recCount || 0) + "</td>" +
+            '<td class="dim">' + esc(toolCell) + "</td>" +
+            '<td class="dim">' + (row.brandMentioned ? "✓" : "—") + "</td>" +
+            '<td class="dim">' + esc(shortStamp(row.at) || "") + "</td></tr>";
+          html += '<tr class="dump-detail" data-detail="' + esc(row.id) + '" hidden></tr>';
+        });
+        html += "</tbody></table></section>";
       });
-      html += "</tbody></table>";
     }
-    html += "</section>";
     return html;
   }
 
@@ -1143,6 +1178,9 @@
       next.hidden = true;
       return;
     }
+    var table = tr.closest ? tr.closest("table") : null;
+    var cols = table && table.getAttribute("data-cols") ? Number(table.getAttribute("data-cols")) : 7;
+    if (!cols || cols < 1) cols = 7;
     var paint = function (detail) {
       var scope = detail.scope || {};
       var modeLabel = detail.searchMode === "native" ? "内建联网"
@@ -1162,7 +1200,7 @@
         return "[" + row.n + "] " + row.type + " · " + (row.via || "text") + "/" + (row.depth || "cited") +
           " · " + row.url;
       }).join("\n");
-      next.innerHTML = '<td colspan="7"><div class="dump-answer">' +
+      next.innerHTML = '<td colspan="' + cols + '"><div class="dump-answer">' +
         '<p class="dump-scope">范围：' + esc(modeLabel + " · " + scopeLabel) + "</p>" +
         '<div class="md" data-md="' + esc(detail.answer || "（空）") + '"></div>' +
         (trace ? '<pre class="dump-cites">' + esc(trace) + "</pre>" : "") +
@@ -1174,7 +1212,7 @@
       paint(state.research.detail[id]);
       return;
     }
-    next.innerHTML = '<td colspan="7"><p class="proj-empty">读取中…</p></td>';
+    next.innerHTML = '<td colspan="' + cols + '"><p class="proj-empty">读取中…</p></td>';
     next.hidden = false;
     api("projects/" + encodeURIComponent(state.project) + "/research/runs/" + encodeURIComponent(id))
       .then(function (data) {
@@ -1182,7 +1220,7 @@
         paint(data.run);
       })
       .catch(function (err) {
-        next.innerHTML = '<td colspan="7"><p class="proj-empty">' + esc(err.message) + "</p></td>";
+        next.innerHTML = '<td colspan="' + cols + '"><p class="proj-empty">' + esc(err.message) + "</p></td>";
       });
   }
 
