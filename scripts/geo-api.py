@@ -5873,6 +5873,7 @@ def research_state(project: Path) -> dict:
         ],
         "scope": research_scope_load(project),
         "probeScope": probe_scope_load(project),
+        "taxonomy": query_taxonomy(project),
         "search": {"chain": SEARCH_CHAIN, "ready": ready_engines()},
     }
 
@@ -6248,12 +6249,12 @@ def analysis_job(project: Path, run_id: str, recipe: str, interpret: bool, effor
     analysis_write(project, run)
     try:
         queries = research_queries(project)
-        # 意图/主题/决策阶段在分析阶段统一标注（生成问句时不再要求模型输出）
+        # 意图/主题/决策阶段在分析阶段归纳（主题从语料长出来，不用预设类目）
         if recipe in ("query-map", "matrix") and llm_available():
             missing = any(not (q.get("intent") and q.get("topic") and q.get("funnel")) for q in queries)
-            if missing:
+            if missing or not query_taxonomy(project):
                 try:
-                    query_classify(project, model_ids()[0], effort)
+                    query_induce(project, model_ids()[0], effort)
                     queries = research_queries(project)
                 except Exception as err:
                     run["labelError"] = str(err)[:200]
@@ -7403,7 +7404,7 @@ QUERY_PROBE_TOOL = {
     },
 }
 QUERY_PROBE_SYSTEM = (
-    "你是搜索行为研究员。只凭给定的品牌与品类常识，推演真实用户会怎么搜，"
+    "你是搜索行为研究员。你的任务不是设计问卷，而是模仿真实用户在搜索框里会敲的那句话；"
     "不要预设任何平台的来源偏好，不要编造数据。"
 )
 
@@ -7414,9 +7415,12 @@ def query_probe_prompt(project: Path, count: int, signals: str = "") -> str:
     body = (
         "项目信息：\n" + agent + "\n\n"
         "品牌：%s\n竞品：%s\n\n" % (brand, "、".join(comps) or "未给")
-        + "请给出 %d 条中文用户会真实输入的问句，覆盖：品牌鉴别、产品评价、价格渠道、竞品对比、"
-          "功效/风险、科普。只出问句，不要标注意图/主题/决策阶段（这些在分析阶段统一分类）。\n"
-          "要求：像真人输入（带品牌词或品类词），不要写成标题，不要重复。最后调用 geo_query_set。" % count
+        + "先不要想“分成几类”。把自己代入 5–8 个不同处境里的真实用户——第一次听说这个品牌的人、"
+          "正在比价的人、已经踩过坑的人、替家人做决定的人、急着用的人、在本地找店的人……\n"
+          "分别写下他们在搜索框里真的会敲的那句话：带口语、带犹豫、带具体场景，而不是行业术语或标题。\n"
+          "一共 %d 条，尽量分散在不同处境和不同决策阶段。\n"
+          "要求：像真人输入（18–40 字，带品牌词或品类词），不要写成标题，不要为了凑类别编造，不要重复。"
+          "最后调用 geo_query_set。" % count
     )
     if signals:
         body += (
@@ -7552,6 +7556,170 @@ def query_classify(project: Path, model: str, effort: str = "high") -> int:
         "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n", encoding="utf-8"
     )
     return filled
+
+
+QUERY_TAXONOMY_FILE = "taxonomy.json"
+
+
+def query_taxonomy_path(project: Path) -> Path:
+    return research_root(project) / QUERY_TAXONOMY_FILE
+
+
+def query_taxonomy(project: Path) -> dict:
+    file = query_taxonomy_path(project)
+    if file.is_file():
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            pass
+    return {}
+
+
+QUERY_TAXONOMY_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "geo_query_taxonomy",
+        "description": "先归纳这批问句实际在问什么，产出主题类目，再给每条问句标注意图、主题、决策阶段。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "topics": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", "description": "主题名，2-8 字，必须来自语料"},
+                            "desc": {"type": "string", "description": "一句话说明这类问句在问什么"},
+                        },
+                        "required": ["name"],
+                        "additionalProperties": False,
+                    },
+                },
+                "intents": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", "description": "意图名，2-6 字，必须来自语料"},
+                            "desc": {"type": "string", "description": "一句话说明用户问这句话想干什么"},
+                        },
+                        "required": ["name"],
+                        "additionalProperties": False,
+                    },
+                },
+                "queries": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "text": {"type": "string"},
+                            "topic": {"type": "string", "description": "必须是 topics 里的 name"},
+                            "intent": {"type": "string", "description": "必须是 intents 里的 name"},
+                            "funnel": {"type": "string", "enum": list(QUERY_FUNNELS)},
+                        },
+                        "required": ["text", "topic", "intent", "funnel"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["topics", "intents", "queries"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
+def query_induce(project: Path, model: str, effort: str = "high") -> dict:
+    """分析阶段归纳：主题和意图都从语料里长出来，再把每条问句标注到归纳出的类目上。"""
+    rows = research_queries(project)
+    if not rows:
+        return {"topics": [], "intents": [], "labeled": 0}
+    listing = "\n".join("%d. %s" % (idx + 1, row["text"]) for idx, row in enumerate(rows))
+    payload = {
+        "model": model, "temperature": 0.3, "stream": False,
+        "messages": [
+            {"role": "system", "content": "你是搜索行为研究员。先读语料，归纳这批问句实际在问什么；"
+                                          "主题和意图都必须从问句里长出来，不要套用预设类目。"},
+            {"role": "user", "content": (
+                "下面是 %d 条用户可能输入的问句：\n%s\n\n"
+                "请：1) 归纳 4–8 个主题类目（名称 2–8 字，来自语料，不要用「其他」兜底）；"
+                "2) 归纳 3–6 个意图（用户问这句话想干什么，名称 2–6 字，来自语料）；"
+                "3) 给每条问句标注 topic（必须用主题名）、intent（必须用意图名）、"
+                "funnel（只能取：%s）。调用 geo_query_taxonomy。"
+                % (len(rows), listing, "、".join(QUERY_FUNNELS))
+            )},
+        ],
+        "tools": [QUERY_TAXONOMY_TOOL], "tool_choice": "required", "reasoning_effort": effort,
+    }
+    calls, err = tool_round(payload)
+    call = next((item for item in calls if item.get("name") == "geo_query_taxonomy"), None)
+    if not call:
+        raise RuntimeError(err or "模型没有归纳主题")
+    args = parse_args(call.get("arguments") or "")
+
+    def uniq(key: str, limit: int) -> list[dict]:
+        out: list[dict] = []
+        seen: set[str] = set()
+        for item in args.get(key) or []:
+            if not isinstance(item, dict):
+                continue
+            name = " ".join(str(item.get("name") or "").split())[:12]
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            out.append({"name": name, "desc": str(item.get("desc") or "")[:80]})
+            if len(out) >= limit:
+                break
+        return out
+
+    topics = uniq("topics", 8)
+    intents = uniq("intents", 6) or [{"name": name, "desc": ""} for name in QUERY_INTENTS]
+    names = [item["name"] for item in topics]
+    intent_names = [item["name"] for item in intents]
+    mapping: dict[str, dict] = {}
+    for item in args.get("queries") or []:
+        if isinstance(item, dict) and item.get("text"):
+            mapping[query_key(str(item["text"]))] = item
+    labeled = 0
+    for row in rows:
+        hit = mapping.get(query_key(row["text"]))
+        if not hit:
+            continue
+        intent = str(hit.get("intent") or "").strip()
+        if intent in intent_names:
+            row["intent"] = intent
+        topic = str(hit.get("topic") or "").strip()
+        if topic in names:
+            row["topic"] = topic
+        if hit.get("funnel") in QUERY_FUNNELS:
+            row["funnel"] = hit["funnel"]
+        if row.get("intent") and row.get("topic") and row.get("funnel"):
+            labeled += 1
+    file = research_root(project) / RESEARCH_QUERIES
+    file.write_text(
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n", encoding="utf-8"
+    )
+    counts: dict[str, int] = {}
+    intent_counts: dict[str, int] = {}
+    for row in rows:
+        topic = str(row.get("topic") or "")
+        if topic in names:
+            counts[topic] = counts.get(topic, 0) + 1
+        intent = str(row.get("intent") or "")
+        if intent in intent_names:
+            intent_counts[intent] = intent_counts.get(intent, 0) + 1
+    taxonomy = {
+        "at": research_now(), "model": model, "labeled": labeled,
+        "topics": [{"name": item["name"], "desc": item["desc"], "count": counts.get(item["name"], 0)}
+                   for item in topics],
+        "intents": [{"name": item["name"], "desc": item["desc"], "count": intent_counts.get(item["name"], 0)}
+                    for item in intents],
+    }
+    query_taxonomy_path(project).write_text(
+        json.dumps(taxonomy, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+    return taxonomy
 
 
 def query_probe_signals(model: str, project: Path) -> str:

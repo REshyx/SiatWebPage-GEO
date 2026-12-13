@@ -868,7 +868,7 @@
     var perModel = state.research.perModel || 20;
     html += '<section class="dump-card"><header><h3>先问模型：用户会怎么搜</h3>' +
       '<p class="hint">用「采集」里选中的平台，各自推演用户会输入的问句；生成结果标为「模型推演」，' +
-      "和真实采集的占比分开算。意图 / 主题 / 决策阶段在分析阶段统一标注，生成时不带。</p></header>" +
+      "和真实采集的占比分开算。模型模仿真实用户搜索，不预设类目；意图 / 主题 / 决策阶段在分析阶段归纳。</p></header>" +
       '<div class="dump-row"><label>每个模型 <input id="dump-per" type="number" min="5" max="40" value="' +
       perModel + '"></label>' +
       '<button type="button" data-probe-run="1"' + (probe && probe.status === "running" ? " disabled" : "") + ">" +
@@ -920,7 +920,18 @@
 
     var runCount = {};
     runs.forEach(function (row) { runCount[row.queryId] = (runCount[row.queryId] || 0) + 1; });
-    html += '<p class="dump-scope">意图 / 主题 / 决策阶段在分析阶段标注；「采集」列是这个提问已经被问过几次。</p>' +
+    var taxonomy = (state.research.data || {}).taxonomy || {};
+    var topicText = (taxonomy.topics || []).map(function (item) {
+      return esc(item.name) + "（" + (item.count || 0) + "）";
+    }).join("、");
+    var intentText = (taxonomy.intents || []).map(function (item) {
+      return esc(item.name) + "（" + (item.count || 0) + "）";
+    }).join("、");
+    html += '<p class="dump-scope">意图 / 主题 / 决策阶段由分析阶段归纳，全部来自本批语料' +
+      (topicText ? "；主题：" + topicText : "") +
+      (intentText ? "；意图：" + intentText : "") +
+      (topicText || intentText ? "" : "（还没归纳，跑一次问法分布分析即可）") +
+      '；「采集」列是这个提问已经被问过几次。</p>' +
       '<table class="dump-table dump-queries"><thead><tr><th>#</th><th>提问</th><th>意图 / 主题</th><th>来源</th><th>采集</th><th></th></tr></thead><tbody>';
     (byChannel[activeQuery] || []).forEach(function (row) {
       var tags = [row.intent, row.topic].filter(Boolean).join(" · ");
