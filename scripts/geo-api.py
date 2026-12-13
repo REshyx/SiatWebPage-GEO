@@ -104,7 +104,7 @@ PROVIDERS = {
         "base": DASHSCOPE_MODEL_BASE + "/compatible-mode/v1",
         "key": DASHSCOPE_KEY,
         "chat": "/chat/completions",
-        "native": "dashscope_native",
+        "native": "dashscope_responses",
     },
     "ark": {
         "label": "豆包",
@@ -124,23 +124,23 @@ MODEL_CATALOG = [
     },
     {
         "id": "qwen/qwen4-max", "provider": "qwen", "model": "qwen4-max",
-        "label": "Qwen4-Max", "native": False,
-        "note": "千问 APP 当前旗舰（2026-11 上线）；官方只开兼容接口，联网靠工具",
+        "label": "Qwen4-Max", "native": True,
+        "note": "千问 APP 当前旗舰；Responses 的 web_search 可用（实测有 sources）",
     },
     {
         "id": "qwen/qwen3.8-max", "provider": "qwen", "model": "qwen3.8-max",
-        "label": "Qwen3.8-Max", "native": False,
-        "note": "上一代旗舰；该模型官方只提供兼容接口，联网靠工具",
+        "label": "Qwen3.8-Max", "native": True,
+        "note": "上一代旗舰；同样走 Responses 的 web_search",
     },
     {
         "id": "qwen/qwen3.8-flash", "provider": "qwen", "model": "qwen3.8-flash",
-        "label": "Qwen3.8-Flash", "native": False,
-        "note": "同上，快版",
+        "label": "Qwen3.8-Flash", "native": True,
+        "note": "快版，同样走 Responses 的 web_search",
     },
     {
         "id": "qwen/qwen-plus", "provider": "qwen", "model": "qwen-plus",
-        "label": "Qwen-Plus（原生联网）", "native": True,
-        "note": "唯一实测支持百炼 enable_search 并返回来源的入口",
+        "label": "Qwen-Plus", "native": True,
+        "note": "老一代均衡档；也走 Responses 的 web_search",
     },
     {
         "id": "ark/doubao-seed-2-1-pro-260915", "provider": "ark", "model": "doubao-seed-2-1-pro-260915",
@@ -5398,34 +5398,45 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
             "numbers": {}, "searched": [], "fetched": [], "reads": [],
             "native": "deepseek_server_tool",
         }
-    if kind == "dashscope_native":
+    if kind == "dashscope_responses":
         payload = {
             "model": route["model"],
-            "input": {"messages": [{"role": "user", "content": ask}]},
-            "parameters": {
-                "enable_search": True,
-                "result_format": "message",
-                "search_options": {"enable_source": True},
-            },
+            "input": ask,
+            "tools": [{"type": "web_search"}],
+            "stream": False,
         }
-        data = provider_post(
-            DASHSCOPE_MODEL_BASE + "/api/v1/services/aigc/text-generation/generation", route["key"], payload
-        )
-        out = data.get("output") or {}
-        msg = (((out.get("choices") or [{}])[0]).get("message") or {})
-        results = ((out.get("search_info") or {}).get("search_results") or [])
-        cites = [
-            {"url": row.get("url"), "title": str(row.get("title") or ""), "start": -1}
-            for row in results if row.get("url")
-        ]
+        data = provider_post(route["base"] + "/responses", route["key"], payload, timeout=180)
+        texts: list[str] = []
+        calls: list[dict] = []
+        cites: list[dict] = []
+        seen: set[str] = set()
+        for item in data.get("output") or []:
+            if item.get("type") == "web_search_call":
+                action = item.get("action") or {}
+                calls.append({
+                    "name": "web_search",
+                    "args": {"queries": action.get("queries") or []},
+                    "ok": item.get("status") != "failed",
+                    "ms": 0,
+                    "summary": " / ".join(action.get("queries") or [])[:160],
+                })
+                for source in action.get("sources") or []:
+                    url = str((source or {}).get("url") or "")
+                    if not url or url in seen:
+                        continue
+                    seen.add(url)
+                    cites.append({"url": url, "title": "", "start": -1})
+            elif item.get("type") == "message":
+                for part in item.get("content") or []:
+                    if part.get("text"):
+                        texts.append(str(part["text"]))
         return {
-            "answer": str(msg.get("content") or "").strip(),
-            "trace": [{"name": "enable_search", "args": {"query": query}, "ok": bool(cites), "ms": 0,
-                       "summary": "%d 条来源" % len(cites)}],
-            "toolCalls": 1 if cites else 0,
+            "answer": "\n".join(texts).strip(),
+            "trace": calls,
+            "toolCalls": len(calls),
             "nativeCitations": cites,
             "numbers": {}, "searched": [], "fetched": [], "reads": [],
-            "native": "dashscope_enable_search",
+            "native": "dashscope_responses_web_search",
         }
     if kind == "ark_plugin":
         payload = {
@@ -5526,7 +5537,7 @@ def research_citations(answer: str, result: dict) -> list[dict]:
         rows.append(row)
         by_url[url] = row
 
-    for row in result.get("nativeCitations") or []:
+    for row in (result.get("nativeCitations") or [])[:40]:
         add(row.get("url"), row.get("start", -1), "native", "cited", None, row.get("title"))
     for num, info in numbers.items():
         pos = answer.find("[%s]" % num)
