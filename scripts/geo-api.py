@@ -5116,7 +5116,7 @@ def research_scope_load(project: Path) -> dict:
             return research_scope_clean(json.loads(file.read_text(encoding="utf-8")))
         except (OSError, json.JSONDecodeError):
             pass
-    return {"tools": [], "engines": ready_engines(), "native": False}
+    return {"tools": [], "engines": ready_engines(), "native": True}
 
 
 def research_scope_save(project: Path, scope) -> dict:
@@ -5497,10 +5497,14 @@ def research_ask(model: str, project: Path, query: str, mode: str, scope: dict) 
     if scope.get("native") and route.get("native"):
         try:
             return research_native(model, query, mode, scope)
-        except Exception as err:  # 没开通就退回工具，别让整批失败
-            if not research_tools(scope):
-                raise
-            result = research_with_tools(model, project, query, mode, scope)
+        except Exception as err:  # 没开通就退回工具；没工具就退回纯模型，别让整批失败
+            if research_tools(scope):
+                result = research_with_tools(model, project, query, mode, scope)
+            else:
+                result = {
+                    "answer": research_answer(model, query, mode), "trace": [], "numbers": {},
+                    "searched": [], "fetched": [], "reads": [], "toolCalls": 0,
+                }
             result["nativeError"] = str(err)[:200]
             return result
     if research_tools(scope):
