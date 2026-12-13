@@ -935,13 +935,11 @@
       (intentText ? "；意图：" + intentText : "") +
       (topicText || intentText ? "" : "（还没归纳，跑一次问法分布分析即可）") +
       '；「采集」列是这个提问已经被问过几次。</p>' +
-      '<table class="dump-table dump-queries"><thead><tr><th>#</th><th>提问</th><th>意图 / 主题</th><th>来源</th><th>采集</th><th></th></tr></thead><tbody>';
+      '<table class="dump-table dump-queries"><thead><tr><th>#</th><th>提问</th><th>来源</th><th>采集</th><th></th></tr></thead><tbody>';
     (byGroup[activeQuery] || []).forEach(function (row) {
-      var tags = [row.intent, row.topic].filter(Boolean).join(" · ");
       html += "<tr>" +
         '<td class="dim">' + esc(row.id) + "</td>" +
         "<td>" + esc(row.text) + "</td>" +
-        '<td class="dim">' + esc(tags || "—") + "</td>" +
         '<td class="dim">' + esc(DUMP_ORIGIN[row.origin] || row.origin || "") + "</td>" +
         '<td class="dim">' + (runCount[row.id] || 0) + "</td>" +
         '<td><button type="button" class="mini" data-del-query="' + esc(row.id) + '">删</button></td>' +
