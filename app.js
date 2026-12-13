@@ -726,9 +726,72 @@
     }
   }
 
+  function researchScope() {
+    var data = state.research.data || {};
+    return data.scope || { tools: [], engines: [] };
+  }
+
+  function researchSearchMeta() {
+    var data = state.research.data || {};
+    return data.search || { chain: [], ready: [] };
+  }
+
+  function scopeCardHtml() {
+    var scope = researchScope();
+    var meta = researchSearchMeta();
+    var tools = scope.tools || [];
+    var on = function (key) { return tools.indexOf(key) >= 0; };
+    var engines = scope.engines || [];
+    var chips = (meta.chain || []).map(function (name) {
+      var ready = (meta.ready || []).indexOf(name) >= 0;
+      var picked = ready && engines.indexOf(name) >= 0;
+      return '<button type="button" class="chip' + (picked ? " on" : "") + (ready ? "" : " is-off") +
+        '" data-scope-engine="' + esc(name) + '"' + (ready ? "" : ' disabled title="未配置密钥"') + ">" +
+        esc(name) + (ready ? "" : " · 未配置") + "</button>";
+    }).join("");
+    var html = '<section class="dump-card scope-card"><header><h3>采集范围</h3>' +
+      '<p class="hint">勾了就真调工具：检索结果带 S 编号、打开过的页面记 depth=fetched；不勾就是纯模型回答，和以前的数据可比。' +
+      "范围按项目保存，生成问句和采集共用。</p></header>" +
+      '<div class="dump-row scope-row">' +
+      '<button type="button" class="chip' + (on("search") ? " on" : "") + '" data-scope-tool="search">联网检索</button>' +
+      '<button type="button" class="chip' + (on("fetch") ? " on" : "") + '" data-scope-tool="fetch">抓网页</button>' +
+      '<button type="button" class="chip' + (on("sources") ? " on" : "") + '" data-scope-tool="sources">读上传资料</button>' +
+      '<span class="hint">' + (tools.length ? "本轮会带工具" : "纯模型回答") + "</span></div>";
+    if (on("search")) {
+      html += '<div class="dump-row scope-row"><span class="hint">检索引擎</span><div class="chips">' +
+        (chips || '<span class="hint">没有可用引擎</span>') + "</div></div>";
+    }
+    html += "</section>";
+    return html;
+  }
+
+  function saveScope(patch) {
+    var next = JSON.parse(JSON.stringify(researchScope()));
+    next.tools = next.tools || [];
+    next.engines = next.engines || [];
+    if (patch.tool) {
+      var i = next.tools.indexOf(patch.tool);
+      if (i >= 0) next.tools.splice(i, 1); else next.tools.push(patch.tool);
+    }
+    if (patch.engine) {
+      var j = next.engines.indexOf(patch.engine);
+      if (j >= 0) next.engines.splice(j, 1); else next.engines.push(patch.engine);
+    }
+    api("projects/" + encodeURIComponent(state.project) + "/research/scope", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(next)
+    }).then(function () {
+      return loadResearch(true);
+    }).catch(function (err) {
+      toast(err.message, true);
+    });
+  }
+
   function dumpAsk(queries, runs, probe) {
     var origin = state.research.origin || "collected";
-    var html = '<section class="dump-card">' +
+    var html = scopeCardHtml();
+    html += '<section class="dump-card">' +
       '<header><h3>加入提问</h3><p class="hint">一行一条；可写 <code>query | 意图 | 主题 | 漏斗 | 渠道</code>。' +
       "真实采集和模型推演分开标，报告里不混算。</p></header>" +
       '<textarea id="dump-input" rows="5" placeholder="示例泉水矿泉水是正规品牌吗 | 信息型 | 品牌鉴别 | 考虑期 | baidu_paa">' +
@@ -800,7 +863,8 @@
         : "已选 " + chosen.length + " 个平台 · " + queries.length + " 条提问 · 预计 " + planned + " 次调用" +
           (calls > 40 ? "（上限 40，按未采优先截断）" : ""));
 
-    var html = '<section class="dump-card">' +
+    var scopeNote = (researchScope().tools || []).length ? " · 带工具" : " · 纯模型";
+    var html = scopeCardHtml() + '<section class="dump-card">' +
       '<header><h3>采集</h3><p class="hint">每条提问 × 每个平台各问一次；回答原样存，引用按域名归类，推荐只记提及与位次。' +
       "也可以在工作台勾「采集」技能，让模型补问句后直接发起。信源偏好 / 洞察 / 立项结论在「立项」页。</p></header>" +
       '<div class="dump-row"><div class="chips" id="dump-platforms">' + chips + "</div>" +
@@ -810,20 +874,24 @@
       "</select></label>" +
       '<button type="button" id="btn-dump-run"' + (batch || !queries.length ? " disabled" : "") + ">" +
       (batch ? "采集中…" : "跑采集") + "</button>" +
-      '<span class="hint" id="dump-progress">' + esc(progress) + "</span></div></section>";
+      '<span class="hint" id="dump-progress">' + esc(progress + scopeNote) + "</span></div></section>";
 
     html += '<section class="dump-card"><header><h3>最近采集（' + runs.length + '）</h3>' +
       '<p class="hint">点一行看原始回答。引用数和推荐数是这一条回答里数出来的，不是估的。</p></header>';
     if (!runs.length) {
       html += '<p class="proj-empty">还没有采集记录。</p>';
     } else {
-      html += '<table class="dump-table dump-runs"><thead><tr><th>平台</th><th>提问</th><th>引用</th><th>推荐</th><th>品牌</th><th>时间</th></tr></thead><tbody>';
+      html += '<table class="dump-table dump-runs"><thead><tr><th>平台</th><th>提问</th><th>引用</th><th>推荐</th><th>工具</th><th>品牌</th><th>时间</th></tr></thead><tbody>';
       runs.forEach(function (row) {
+        var toolCell = (row.tools || row.searches || row.fetches)
+          ? "搜" + (row.searches || 0) + " 抓" + (row.fetches || 0)
+          : "—";
         html += '<tr class="dump-run" data-run="' + esc(row.id) + '">' +
           '<td class="dim">' + esc(shortModel(row.model || row.platform || "")) + "</td>" +
           "<td>" + esc(String(row.query || "").slice(0, 34)) + "</td>" +
           '<td class="dim">' + (row.citations || 0) + "</td>" +
           '<td class="dim">' + (row.recCount || 0) + "</td>" +
+          '<td class="dim">' + esc(toolCell) + "</td>" +
           '<td class="dim">' + (row.brandMentioned ? "✓" : "—") + "</td>" +
           '<td class="dim">' + esc(shortStamp(row.at) || "") + "</td></tr>";
         html += '<tr class="dump-detail" data-detail="' + esc(row.id) + '" hidden></tr>';
@@ -960,7 +1028,7 @@
     api("projects/" + encodeURIComponent(state.project) + "/research/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ platforms: picked, mode: mode })
+      body: JSON.stringify({ platforms: picked, mode: mode, scope: researchScope() })
     }).then(function (data) {
       var note = data.batch.trimmed ? "（超预算，少采 " + data.batch.trimmed + " 条）" : "";
       toast("已开始采集 · 共 " + (data.batch.total || 0) + " 次调用" + note);
@@ -982,7 +1050,7 @@
     api("projects/" + encodeURIComponent(state.project) + "/research/probe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ models: picked, perModel: per })
+      body: JSON.stringify({ models: picked, perModel: per, scope: researchScope() })
     }).then(function () {
       toast("正在让 " + picked.length + " 个模型推演问句，约 30 秒");
       pollProbe(0);
@@ -1014,11 +1082,25 @@
       return;
     }
     var paint = function (detail) {
-      var rows = (detail.citationRows || []).map(function (row) {
-        return "[" + row.n + "] " + row.type + " · " + row.url;
+      var scope = detail.scope || {};
+      var scopeLabel = (scope.tools || []).map(function (key) {
+        return key === "search" ? "联网检索" : key === "fetch" ? "抓网页" : "读资料";
+      }).join(" + ") || "纯模型回答";
+      if (scope.engines && scope.engines.length) scopeLabel += "（" + scope.engines.join("、") + "）";
+      var trace = (detail.toolTrace || []).map(function (item) {
+        var args = item.args || {};
+        var arg = args.query || args.url || args.name || "";
+        return "· " + item.name + " " + String(arg).slice(0, 60) + " → " + (item.ok ? "ok" : "fail") +
+          " " + (item.ms || 0) + "ms";
       }).join("\n");
-      next.innerHTML = '<td colspan="6"><div class="dump-answer"><div class="md" data-md="' +
-        esc(detail.answer || "（空）") + '"></div>' +
+      var rows = (detail.citationRows || []).map(function (row) {
+        return "[" + row.n + "] " + row.type + " · " + (row.via || "text") + "/" + (row.depth || "cited") +
+          " · " + row.url;
+      }).join("\n");
+      next.innerHTML = '<td colspan="7"><div class="dump-answer">' +
+        '<p class="dump-scope">范围：' + esc(scopeLabel) + "</p>" +
+        '<div class="md" data-md="' + esc(detail.answer || "（空）") + '"></div>' +
+        (trace ? '<pre class="dump-cites">' + esc(trace) + "</pre>" : "") +
         (rows ? '<pre class="dump-cites">' + esc(rows) + "</pre>" : "") + "</div></td>";
       hydrateMd(next);
       next.hidden = false;
@@ -1027,7 +1109,7 @@
       paint(state.research.detail[id]);
       return;
     }
-    next.innerHTML = '<td colspan="6"><p class="proj-empty">读取中…</p></td>';
+    next.innerHTML = '<td colspan="7"><p class="proj-empty">读取中…</p></td>';
     next.hidden = false;
     api("projects/" + encodeURIComponent(state.project) + "/research/runs/" + encodeURIComponent(id))
       .then(function (data) {
@@ -1035,7 +1117,7 @@
         paint(data.run);
       })
       .catch(function (err) {
-        next.innerHTML = '<td colspan="6"><p class="proj-empty">' + esc(err.message) + "</p></td>";
+        next.innerHTML = '<td colspan="7"><p class="proj-empty">' + esc(err.message) + "</p></td>";
       });
   }
 
@@ -1073,6 +1155,16 @@
     var del = target.closest("[data-del-query]");
     if (del) {
       dumpDelete(del.getAttribute("data-del-query"));
+      return;
+    }
+    var scopeTool = target.closest("[data-scope-tool]");
+    if (scopeTool) {
+      saveScope({ tool: scopeTool.getAttribute("data-scope-tool") });
+      return;
+    }
+    var scopeEngine = target.closest("[data-scope-engine]");
+    if (scopeEngine) {
+      saveScope({ engine: scopeEngine.getAttribute("data-scope-engine") });
       return;
     }
     var plat = target.closest("[data-plat]");

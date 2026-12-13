@@ -2925,3 +2925,8 @@ button svg { flex: 0 0 auto; }
   .wb-section-head .view-tabs { width: auto; flex: 1 1 auto; margin-left: 0; overflow-x: auto; }
   .wb-section-head .view-tabs button { padding: 5px 8px; font-size: 12px; }
 }
+
+/* 采集范围：search / fetch / sources */
+.scope-card .scope-row { flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip.is-off, .chip[disabled] { opacity: .45; cursor: not-allowed; }
+.dump-scope { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; }

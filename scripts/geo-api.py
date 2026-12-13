@@ -2141,14 +2141,16 @@ def filter_relevant(rows: list[dict], query: str) -> tuple[list[dict], int]:
     return kept, len(rows) - len(kept)
 
 
-def web_search(query: str, count: int) -> tuple[list[dict], str, list[str], list[str]]:
+def web_search(query: str, count: int, only: list[str] | None = None) -> tuple[list[dict], str, list[str], list[str]]:
     """按链路依次尝试，返回（结果、实际引擎、失败原因、引擎提示）。
 
+    `only` 给了就只用这些引擎（采集里按勾选过滤），顺序仍按 SEARCH_CHAIN。
     抓来的结果先过相关性闸门：引擎被反爬或降级时会返回词典页、推荐站，
     这种结果宁可判失败，也不能喂给模型当信源。
     """
     errors: list[str] = []
-    for name in SEARCH_CHAIN:
+    wanted = {str(name) for name in (only or [])}
+    for name in [item for item in SEARCH_CHAIN if not wanted or item in wanted]:
         engine = ENGINES.get(name)
         if engine is None:
             continue
@@ -4595,6 +4597,16 @@ RESEARCH_RECS = "recs.jsonl"
 RESEARCH_MAX_RUNS = int(os.environ.get("GEO_RESEARCH_MAX_RUNS", "40"))
 RESEARCH_WORKERS = max(1, int(os.environ.get("GEO_RESEARCH_WORKERS", "2")))
 RESEARCH_MAX_CHARS = 60_000
+# 采集范围：search / fetch / sources 三个都是 function tool，按项目保存，每轮采集生效。
+RESEARCH_SCOPE_FILE = "scope.json"
+RESEARCH_SCOPE_TOOLS = ("search", "fetch", "sources")
+RESEARCH_TOOL_ROUNDS = max(1, min(int(os.environ.get("GEO_RESEARCH_TOOL_ROUNDS", "3")), 6))
+RESEARCH_TOOL_SEARCHES = max(0, int(os.environ.get("GEO_RESEARCH_TOOL_SEARCHES", "2")))
+RESEARCH_TOOL_FETCHES = max(0, int(os.environ.get("GEO_RESEARCH_TOOL_FETCHES", "2")))
+RESEARCH_TOOL_READS = max(0, int(os.environ.get("GEO_RESEARCH_TOOL_READS", "2")))
+RESEARCH_TOOL_CHARS = 14_000
+RESEARCH_PAGE_CHARS = 4_000
+RESEARCH_SOURCE_CHARS = 4_000
 QUERY_ORIGINS = ("collected", "assumed", "user")
 QUERY_INTENTS = ("信息型", "评估型", "交易型", "对比型", "推荐型", "科普型", "风险型")
 QUERY_FUNNELS = ("认知期", "考虑期", "决策期")
@@ -4877,7 +4889,8 @@ def extract_recs(text: str, brand: str, comps: list[str], run_id: str,
     for rank, hit in enumerate(hits, 1):
         near = [
             cite for cite in citations
-            if abs(int(cite.get("start") or 0) - hit["firstIndex"]) <= 400
+            if cite.get("start") is not None and int(cite.get("start")) >= 0
+            and abs(int(cite.get("start")) - hit["firstIndex"]) <= 400
         ]
         supported = ["%s-s%d" % (run_id, int(cite["n"])) for cite in near][:5]
         rows.append({
@@ -4927,7 +4940,357 @@ def research_answer(model: str, query: str, mode: str) -> str:
     return "".join(parts).strip()
 
 
-def research_one(project: Path, batch_id: str, query: dict, model: str, mode: str) -> dict:
+# ---------- 采集范围：search / fetch / sources 三个 function tool ----------
+
+RESEARCH_TOOL_SYSTEM = (
+    "你是用户正在使用的一个 AI 助手。需要时可以用工具联网检索、打开网页、读取用户上传的资料，"
+    "然后直接给出答案。引用检索结果时写 [S1] 这样的编号，编号只能来自工具返回；不要编造 URL。"
+    "正文写给用户看，不要描述你的检索过程。"
+)
+RESEARCH_TOOL_CITE_HINT = (
+    "\n\n回答完成后，另起一行写「来源：」，只列工具返回过的链接，每条一行；"
+    "正文引用检索结果的地方标 [S1] 这样的编号。"
+)
+
+RESEARCH_SEARCH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "web_search",
+        "description": "联网检索公开网页，返回带 S 编号的结果（标题、URL、日期、摘要）。只能引用这里出现的编号和链接。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "检索词，中文长尾提问比关键词更有效"},
+                "count": {"type": "integer", "description": "返回条数 1-10，默认 6"},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    },
+}
+RESEARCH_FETCH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "fetch_url",
+        "description": "打开一个已知网页读正文，用于核对细节；不要用它搜东西。",
+        "parameters": {
+            "type": "object",
+            "properties": {"url": {"type": "string"}},
+            "required": ["url"],
+            "additionalProperties": False,
+        },
+    },
+}
+RESEARCH_LIST_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "list_sources",
+        "description": "列出用户上传的资料：文件名、类型、字数、状态。",
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+}
+RESEARCH_READ_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "read_source",
+        "description": "读取一份用户上传资料解析后的正文。引用时写「用户提供：文件名」。",
+        "parameters": {
+            "type": "object",
+            "properties": {"name": {"type": "string", "description": "资料文件名，先用 list_sources 看"}},
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
+def research_scope_path(project: Path) -> Path:
+    return research_root(project) / RESEARCH_SCOPE_FILE
+
+
+def research_scope_clean(scope) -> dict:
+    """只收认识的工具和已就绪的引擎；勾了 search 却没勾引擎时用全部就绪引擎。"""
+    raw = scope if isinstance(scope, dict) else {}
+    tools = [str(t) for t in (raw.get("tools") or []) if str(t) in RESEARCH_SCOPE_TOOLS]
+    ready = ready_engines()
+    engines = [str(e) for e in (raw.get("engines") or []) if str(e) in ready]
+    if "search" in tools and not engines:
+        engines = ready[:]
+    if "search" in tools and not engines:
+        tools = [t for t in tools if t != "search"]
+    return {"tools": list(dict.fromkeys(tools)), "engines": list(dict.fromkeys(engines))}
+
+
+def research_scope_load(project: Path) -> dict:
+    file = research_scope_path(project)
+    if file.is_file():
+        try:
+            return research_scope_clean(json.loads(file.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError):
+            pass
+    return {"tools": [], "engines": ready_engines()}
+
+
+def research_scope_save(project: Path, scope) -> dict:
+    clean = research_scope_clean(scope)
+    research_scope_path(project).write_text(
+        json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+    return clean
+
+
+def research_tools(scope: dict) -> list[dict]:
+    tools = scope.get("tools") or []
+    offered: list[dict] = []
+    if "search" in tools:
+        offered.append(RESEARCH_SEARCH_TOOL)
+    if "fetch" in tools:
+        offered.append(RESEARCH_FETCH_TOOL)
+    if "sources" in tools:
+        offered.extend([RESEARCH_LIST_TOOL, RESEARCH_READ_TOOL])
+    return offered
+
+
+def research_stream(payload: dict) -> tuple[str, list[dict]]:
+    """跑一次，拿正文和工具调用；文本协议（字节 Seed）在调用处再兜底。"""
+    parts: list[str] = []
+    calls: list[dict] = []
+    for kind, data in stream_chat(payload):
+        if kind == "content":
+            parts.append(str(data or ""))
+        elif kind == "done":
+            content = str(data.get("content") or "")
+            if content and not "".join(parts):
+                parts.append(content)
+            calls = data.get("tools") or []
+    return "".join(parts).strip(), calls
+
+
+def strip_text_tool_calls(text: str) -> str:
+    return re.sub(r"<[A-Za-z0-9_:-]*tool_call>.*?</[A-Za-z0-9_:-]*tool_call>", "", str(text or ""), flags=re.S).strip()
+
+
+def research_tool_exec(project: Path, name: str, args: dict, state: dict, scope: dict) -> str:
+    """执行一个采集期工具。所有结果都记账，最后写进 answers/<platform>/<runId>.json。"""
+    if name == "web_search":
+        if state["searchLeft"] <= 0:
+            return "本轮检索次数已用完，请根据已有结果作答。"
+        query = " ".join(str(args.get("query") or "").split())[:120]
+        if not query:
+            return "检索词为空"
+        try:
+            count = max(1, min(int(args.get("count") or 6), 10))
+        except (TypeError, ValueError):
+            count = 6
+        state["searchLeft"] -= 1
+        try:
+            rows, engine, errors, _notes = web_search(query, count, only=scope.get("engines"))
+        except Exception as err:  # 单次工具失败只回给模型，不中断采集
+            return "检索失败: %s" % str(err)[:200]
+        if not rows:
+            return "没有检索到结果：%s" % ("；".join(errors[-2:]) or "未知原因")
+        lines: list[str] = []
+        urls: list[str] = []
+        for row in rows:
+            state["seq"] += 1
+            num = "S%d" % state["seq"]
+            state["numbers"][num] = {
+                "url": row.get("url") or "",
+                "title": row.get("title") or "",
+                "date": row.get("date") or "",
+                "site": row.get("site") or "",
+                "authority": row.get("authority"),
+                "engine": engine,
+            }
+            urls.append(row.get("url") or "")
+            lines.append("[%s] %s | %s | %s | %s" % (
+                num,
+                str(row.get("title") or "")[:80],
+                row.get("url") or "",
+                str(row.get("date") or "")[:10],
+                str(row.get("snippet") or "")[:160].replace("\n", " "),
+            ))
+        state["searched"].append({"engine": engine, "query": query, "count": len(rows), "urls": urls[:10]})
+        return "引擎 %s，%d 条：\n%s" % (engine, len(rows), "\n".join(lines))
+    if name == "fetch_url":
+        if state["fetchLeft"] <= 0:
+            return "本轮打开网页的次数已用完。"
+        url = str(args.get("url") or "").strip()
+        if not url:
+            return "URL 为空"
+        state["fetchLeft"] -= 1
+        body = fetch_url(url)
+        ok = not body.startswith(("读取失败", "这个地址不能读", "不支持的类型"))
+        body = body[:RESEARCH_PAGE_CHARS]
+        state["fetched"].append({"url": url, "ok": ok, "chars": len(body)})
+        return body
+    if name == "list_sources":
+        rows = list_sources(project, preview=160)
+        if not rows:
+            return "用户没有上传资料。"
+        lines = [
+            "- %s（%s，%d 字，%s）" % (
+                row["name"], row.get("kind_label") or row.get("kind") or "",
+                int(row.get("chars") or 0), row.get("status") or "",
+            )
+            for row in rows[:40]
+        ]
+        return "共 %d 份资料：\n%s" % (len(rows), "\n".join(lines))
+    if name == "read_source":
+        if state["readLeft"] <= 0:
+            return "本轮读资料的次数已用完。"
+        want = str(args.get("name") or "").strip()
+        names = [row["name"] for row in list_sources(project, preview=0)]
+        match = next((item for item in names if item == want), "")
+        if not match:
+            match = next((item for item in names if want and want in item), "")
+        if not match:
+            return "没有这份资料；现有：%s" % ("、".join(names[:20]) or "无")
+        state["readLeft"] -= 1
+        body = source_model_text(project, match)[:RESEARCH_SOURCE_CHARS]
+        state["reads"].append({"name": match, "chars": len(body)})
+        return "资料《%s》：\n%s" % (match, body or "（没有解析出文字）")
+    return "没有这个工具"
+
+
+def research_ask(model: str, project: Path, query: str, mode: str, scope: dict) -> dict:
+    """按采集范围跑一次：没有工具就是纯模型回答，有工具就先跑工具轮再作答。"""
+    tools = research_tools(scope)
+    if not tools:
+        return {
+            "answer": research_answer(model, query, mode), "trace": [], "numbers": {},
+            "searched": [], "fetched": [], "reads": [], "toolCalls": 0,
+        }
+    hint = RESEARCH_TOOL_CITE_HINT if mode == "cite" else ""
+    msgs: list[dict] = [
+        {"role": "system", "content": RESEARCH_TOOL_SYSTEM},
+        {"role": "user", "content": query + hint},
+    ]
+    state = {
+        "numbers": {}, "searched": [], "fetched": [], "reads": [], "seq": 0,
+        "searchLeft": RESEARCH_TOOL_SEARCHES, "fetchLeft": RESEARCH_TOOL_FETCHES,
+        "readLeft": RESEARCH_TOOL_READS,
+    }
+    trace: list[dict] = []
+    for _round in range(RESEARCH_TOOL_ROUNDS):
+        payload = {
+            "model": model,
+            "temperature": 0.5,
+            "stream": True,
+            "messages": msgs,
+            "tools": tools,
+            "tool_choice": "auto",
+        }
+        content, calls = research_stream(payload)
+        text_protocol = False
+        if not calls:
+            calls = parse_text_tool_calls(content)
+            text_protocol = bool(calls)
+        if text_protocol:
+            content = strip_text_tool_calls(content)
+        if not calls:
+            return dict(state, answer=content.strip(), trace=trace, toolCalls=len(trace))
+        started = time.time()
+        if text_protocol or any(str(tc.get("id") or "").startswith("text-") for tc in calls):
+            msgs.append({"role": "assistant", "content": content or "（调用工具）"})
+            results: list[str] = []
+            for tc in calls:
+                name = str(tc.get("name") or "")
+                args = parse_args(str(tc.get("arguments") or ""))
+                result = research_tool_exec(project, name, args, state, scope)
+                trace.append({
+                    "name": name, "args": args, "ok": not result.startswith(("检索失败", "没有这个工具")),
+                    "ms": int((time.time() - started) * 1000),
+                    "summary": result[:200],
+                })
+                results.append("【%s】\n%s" % (name, result[:RESEARCH_TOOL_CHARS // max(1, len(calls))]))
+            msgs.append({"role": "user", "content": "工具结果：\n\n" + "\n\n".join(results)})
+            continue
+        msgs.append({
+            "role": "assistant",
+            "content": content,
+            "tool_calls": [
+                {
+                    "id": str(tc.get("id") or "c%d-%d" % (_round, i)),
+                    "type": "function",
+                    "function": {"name": tc.get("name") or "", "arguments": tc.get("arguments") or "{}"},
+                }
+                for i, tc in enumerate(calls)
+            ],
+        })
+        for i, tc in enumerate(calls):
+            name = str(tc.get("name") or "")
+            args = parse_args(str(tc.get("arguments") or ""))
+            result = research_tool_exec(project, name, args, state, scope)
+            trace.append({
+                "name": name, "args": args, "ok": not result.startswith(("检索失败", "没有这个工具")),
+                "ms": int((time.time() - started) * 1000),
+                "summary": result[:200],
+            })
+            msgs.append({
+                "role": "tool",
+                "tool_call_id": str(tc.get("id") or "c%d-%d" % (_round, i)),
+                "content": result[:RESEARCH_TOOL_CHARS],
+            })
+    # 轮数用完还没收口：不带工具再要一次正文
+    payload = {
+        "model": model,
+        "temperature": 0.5,
+        "stream": True,
+        "messages": msgs + [{"role": "user", "content": "请基于以上结果直接回答用户的问题，不要再用工具。"}],
+    }
+    answer, _calls = research_stream(payload)
+    return dict(state, answer=answer.strip(), trace=trace, toolCalls=len(trace))
+
+
+def research_citations(answer: str, result: dict) -> list[dict]:
+    """引用合并：先认 [S#]（工具真返回过的），再认正文 URL，最后补抓过的页面。
+
+    `via` 说明这条引用怎么来的：search=检索结果、fetch=打开过的页面、text=只是正文里写了。
+    """
+    numbers = result.get("numbers") or {}
+    rows: list[dict] = []
+    by_url: dict[str, dict] = {}
+
+    def add(url, start, via: str, depth: str, authority=None, title="") -> None:
+        url = str(url or "").strip()
+        if not url.startswith("http") or url in by_url:
+            return
+        domain = domain_of(url)
+        row = {
+            "n": len(rows) + 1,
+            "url": url,
+            "domain": domain,
+            "type": source_type(domain),
+            "start": int(start),
+            "via": via,
+            "depth": depth,
+            "authority": authority if isinstance(authority, int) and not isinstance(authority, bool) else None,
+            "title": str(title or "")[:120],
+        }
+        rows.append(row)
+        by_url[url] = row
+
+    for num, info in numbers.items():
+        pos = answer.find("[%s]" % num)
+        if pos < 0:
+            continue
+        add(info.get("url"), pos, "search", "cited", info.get("authority"), info.get("title"))
+    for url, start in url_spans(answer):
+        add(url, start, "text", "cited")
+    for row in result.get("fetched") or []:
+        url = str(row.get("url") or "")
+        if not row.get("ok"):
+            continue
+        if url in by_url and by_url[url]["via"] == "text":
+            by_url[url]["via"] = "fetch"
+            by_url[url]["depth"] = "fetched"
+            continue
+        add(url, -1, "fetch", "fetched")
+    return rows
+
+
+def research_one(project: Path, batch_id: str, query: dict, model: str, mode: str, scope: dict | None = None) -> dict:
     """采一次：回答原样存，引用与推荐分开落表。失败也落一条。"""
     root = research_root(project)
     slug = platform_slug(model)
@@ -4935,22 +5298,15 @@ def research_one(project: Path, batch_id: str, query: dict, model: str, mode: st
     run_id = "run-%s-%s-%03d" % (stamp, str(query.get("id") or "q").replace("-", ""), int(time.time() * 1000) % 1000)
     at = research_now()
     answer, error = "", ""
+    result: dict = {}
     try:
-        answer = research_answer(model, str(query.get("text") or ""), mode)
+        result = research_ask(model, project, str(query.get("text") or ""), mode, scope or {"tools": [], "engines": []})
+        answer = str(result.get("answer") or "")
     except Exception as err:  # 单条失败不影响整批
         error = str(err)[:300]
     answer = answer[:RESEARCH_MAX_CHARS]
     brands, comps, _ = fact_terms(project)
-    citations: list[dict] = []
-    for idx, (url, start) in enumerate(url_spans(answer), 1):
-        domain = domain_of(url)
-        citations.append({
-            "n": idx,
-            "url": url,
-            "domain": domain,
-            "type": source_type(domain),
-            "start": start,
-        })
+    citations = research_citations(answer, result)
     recs, mentioned = extract_recs(answer, brands, comps, run_id, str(query.get("id") or ""), model, citations)
     ok = bool(answer) and not error
     record = {
@@ -4968,10 +5324,23 @@ def research_one(project: Path, batch_id: str, query: dict, model: str, mode: st
         "citations": len(citations),
         "brandMentioned": mentioned,
         "recCount": len(recs),
+        "scope": scope or {"tools": [], "engines": []},
+        "toolCalls": int(result.get("toolCalls") or 0),
+        "searches": len(result.get("searched") or []),
+        "fetches": len(result.get("fetched") or []),
+        "reads": len(result.get("reads") or []),
     }
     folder = root / "answers" / slug
     folder.mkdir(parents=True, exist_ok=True)
-    detail = dict(record, answer=answer, citationRows=citations)
+    detail = dict(
+        record,
+        answer=answer,
+        citationRows=citations,
+        toolTrace=result.get("trace") or [],
+        searchResults=result.get("searched") or [],
+        fetchRows=result.get("fetched") or [],
+        readRows=result.get("reads") or [],
+    )
     (folder / (run_id + ".json")).write_text(json.dumps(detail, ensure_ascii=False, indent=1), encoding="utf-8")
 
     brand_domains = set(read_meta(project).get("brand_domains") or [])
@@ -4985,8 +5354,10 @@ def research_one(project: Path, batch_id: str, query: dict, model: str, mode: st
             "url": cite["url"],
             "domain": cite["domain"],
             "type": cite["type"],
-            "authority": None,
-            "depth": "cited",
+            "authority": cite.get("authority"),
+            "depth": cite.get("depth") or "cited",
+            "via": cite.get("via") or "text",
+            "title": cite.get("title") or "",
             "isBrandOwned": cite["domain"] in brand_domains,
             "firstSeen": at[:10],
         })
@@ -4998,13 +5369,16 @@ def research_one(project: Path, batch_id: str, query: dict, model: str, mode: st
     return record
 
 
-def research_run_job(project: Path, batch_id: str, queries: list[dict], models: list[str], mode: str) -> None:
+def research_run_job(project: Path, batch_id: str, queries: list[dict], models: list[str], mode: str,
+                     scope: dict | None = None) -> None:
+    scope = research_scope_clean(scope) if scope is not None else research_scope_load(project)
     total = len(queries) * len(models)
     batch = {
         "id": batch_id,
         "at": research_now(),
         "status": "running",
         "mode": mode,
+        "scope": scope,
         "queries": [str(q.get("id") or "") for q in queries],
         "models": models,
         "total": total,
@@ -5018,7 +5392,7 @@ def research_run_job(project: Path, batch_id: str, queries: list[dict], models: 
     try:
         with ThreadPoolExecutor(max_workers=min(RESEARCH_WORKERS, total or 1)) as pool:
             futs = {
-                pool.submit(research_one, project, batch_id, q, model, mode): (q, model)
+                pool.submit(research_one, project, batch_id, q, model, mode, scope): (q, model)
                 for q in queries for model in models
             }
             for fut in as_completed(futs):
@@ -5041,6 +5415,9 @@ def research_run_job(project: Path, batch_id: str, queries: list[dict], models: 
                     "id": record.get("id"), "queryId": record.get("queryId"),
                     "platform": record.get("platform"), "ok": record.get("ok"),
                     "citations": record.get("citations"), "chars": record.get("chars"),
+                    "tools": record.get("toolCalls") or 0,
+                    "searches": record.get("searches") or 0,
+                    "fetches": record.get("fetches") or 0,
                 })
                 batch_write(project, batch)
         batch["status"] = "done"
@@ -5055,7 +5432,8 @@ def research_run_job(project: Path, batch_id: str, queries: list[dict], models: 
             pass
 
 
-def research_start(project: Path, query_ids: list[str], models: list[str], mode: str = "cite") -> dict:
+def research_start(project: Path, query_ids: list[str], models: list[str], mode: str = "cite",
+                   scope: dict | None = None) -> dict:
     if not llm_available():
         raise ValueError("还没有配置大模型接口")
     known = set(model_ids())
@@ -5086,12 +5464,19 @@ def research_start(project: Path, query_ids: list[str], models: list[str], mode:
         trimmed = len(picked) - keep
         picked = picked[:keep]
     mode = mode if mode in ("cite", "native") else "cite"
+    if scope is not None:
+        wanted = [str(item) for item in (scope.get("tools") or [])]
+        scope = research_scope_save(project, scope)
+        if "search" in wanted and "search" not in (scope.get("tools") or []):
+            raise ValueError("没有可用的检索引擎：先配密钥，或在采集范围里取消联网检索")
+    else:
+        scope = research_scope_load(project)
     batch_id = "b-%d" % int(time.time() * 1000)
     threading.Thread(
-        target=research_run_job, args=(project, batch_id, picked, models, mode), daemon=True
+        target=research_run_job, args=(project, batch_id, picked, models, mode, scope), daemon=True
     ).start()
     return {
-        "id": batch_id, "status": "running", "mode": mode,
+        "id": batch_id, "status": "running", "mode": mode, "scope": scope,
         "queries": [str(row.get("id") or "") for row in picked],
         "models": models, "total": len(picked) * len(models), "done": 0, "trimmed": trimmed,
     }
@@ -5146,6 +5531,8 @@ def research_state(project: Path) -> dict:
         "recsTop": sorted(rec_count.values(), key=lambda row: row["n"], reverse=True)[:15],
         "probes": query_probe_list(project),
         "models": model_ids(),
+        "scope": research_scope_load(project),
+        "search": {"chain": SEARCH_CHAIN, "ready": ready_engines()},
     }
 
 
@@ -6683,25 +7070,206 @@ def query_probe_prompt(project: Path, count: int) -> str:
     )
 
 
-def query_probe_job(project: Path, pid: str, models: list[str], per_model: int, effort: str) -> None:
+QUERY_LABEL_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "geo_query_label",
+        "description": "给问句补上意图、主题类目、决策阶段，不改写问句。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "queries": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "text": {"type": "string"},
+                            "intent": {"type": "string", "enum": list(QUERY_INTENTS)},
+                            "topic": {"type": "string", "description": "主题类目，如 品牌鉴别/价格咨询"},
+                            "funnel": {"type": "string", "enum": list(QUERY_FUNNELS)},
+                        },
+                        "required": ["text", "intent", "topic", "funnel"],
+                        "additionalProperties": False,
+                    },
+                }
+            },
+            "required": ["queries"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
+def query_label_rows(project: Path, model: str, rows: list[dict], effort: str) -> int:
+    """问句缺标注时补一次。字符串数组回来的问句（字节 Seed）就是靠这一步补上意图/主题。"""
+    need = [row for row in rows if not (row.get("intent") and row.get("topic") and row.get("funnel"))]
+    if not need:
+        return 0
+    listing = "\n".join("%d. %s" % (idx + 1, row["text"]) for idx, row in enumerate(need))
+    payload = {
+        "model": model,
+        "temperature": 0.2,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": "你只做标注：给每条问句补意图、主题类目和决策阶段，不改写问句。"},
+            {"role": "user", "content": (
+                "意图只能取：%s；决策阶段只能取：%s；主题是自由类目（如 品牌鉴别/价格咨询/竞品对比）。\n\n%s"
+                % ("、".join(QUERY_INTENTS), "、".join(QUERY_FUNNELS), listing)
+            )},
+        ],
+        "tools": [QUERY_LABEL_TOOL],
+        "tool_choice": "required",
+        "reasoning_effort": effort,
+    }
+    calls, _err = tool_round(payload)
+    call = next((item for item in calls if item.get("name") == "geo_query_label"), None)
+    mapping: dict[str, dict] = {}
+    if call:
+        args = parse_args(call.get("arguments") or "")
+        for item in args.get("queries") or []:
+            if isinstance(item, dict) and item.get("text"):
+                mapping[query_key(str(item["text"]))] = item
+    if not mapping:
+        # 工具调用给不出对象（字节 Seed 常回字符串数组）时，改要一段纯 JSON
+        mapping = query_label_text(model, need, effort)
+    filled = 0
+    for row in need:
+        hit = mapping.get(query_key(row["text"]))
+        if not hit:
+            continue
+        if not row.get("intent") and hit.get("intent") in QUERY_INTENTS:
+            row["intent"] = hit["intent"]
+        if not row.get("topic") and str(hit.get("topic") or "").strip():
+            row["topic"] = str(hit["topic"]).strip()[:40]
+        if not row.get("funnel") and hit.get("funnel") in QUERY_FUNNELS:
+            row["funnel"] = hit["funnel"]
+        if row.get("intent") and row.get("topic") and row.get("funnel"):
+            filled += 1
+    return filled
+
+
+def query_label_text(model: str, need: list[dict], effort: str) -> dict[str, dict]:
+    """要模型直接吐 JSON 数组，兼容不会按 schema 调工具的模型。"""
+    listing = "\n".join("%d. %s" % (idx + 1, row["text"]) for idx, row in enumerate(need))
+    payload = {
+        "model": model,
+        "temperature": 0.1,
+        "stream": True,
+        "messages": [
+            {"role": "system", "content": "你只做标注，只输出 JSON 数组，不要解释，不要调用工具。"},
+            {"role": "user", "content": (
+                "给下面每条问句标注意图、主题类目、决策阶段。意图只能取 %s；决策阶段只能取 %s；"
+                "主题是自由类目（如 品牌鉴别/价格咨询/竞品对比）。\n"
+                "输出格式：[{\"text\":\"原问句\",\"intent\":\"…\",\"topic\":\"…\",\"funnel\":\"…\"}]\n\n%s"
+                % ("、".join(QUERY_INTENTS), "、".join(QUERY_FUNNELS), listing)
+            )},
+        ],
+        "reasoning_effort": effort,
+    }
+    content, _calls = research_stream(payload)
+    match = re.search(r"\[.*\]", content, re.S)
+    if not match:
+        return {}
+    try:
+        items = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return {}
+    mapping: dict[str, dict] = {}
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, dict) and item.get("text"):
+            mapping[query_key(str(item["text"]))] = item
+    return mapping
+
+
+def query_probe_with_tools(project: Path, model: str, per_model: int, effort: str, scope: dict) -> dict | None:
+    """生成问句时也允许先用工具查一查，但最后仍要交 geo_query_set。"""
+    tools = research_tools(scope) + [QUERY_PROBE_TOOL]
+    msgs: list[dict] = [
+        {"role": "system", "content": QUERY_PROBE_SYSTEM + "需要时可以用工具检索，确认用户会怎么问；最后仍要调用 geo_query_set 提交问句。"},
+        {"role": "user", "content": query_probe_prompt(project, per_model)},
+    ]
+    state = {
+        "numbers": {}, "searched": [], "fetched": [], "reads": [], "seq": 0,
+        "searchLeft": RESEARCH_TOOL_SEARCHES, "fetchLeft": RESEARCH_TOOL_FETCHES,
+        "readLeft": RESEARCH_TOOL_READS,
+    }
+    for round_no in range(RESEARCH_TOOL_ROUNDS):
+        payload = {
+            "model": model, "temperature": 0.6, "stream": True, "messages": msgs,
+            "tools": tools, "tool_choice": "auto", "reasoning_effort": effort,
+        }
+        content, calls = research_stream(payload)
+        text_protocol = False
+        if not calls:
+            calls = parse_text_tool_calls(content)
+            text_protocol = bool(calls)
+        if text_protocol:
+            content = strip_text_tool_calls(content)
+        if not calls:
+            return None
+        submit = next((item for item in calls if item.get("name") == "geo_query_set"), None)
+        if submit:
+            return submit
+        if text_protocol or any(str(tc.get("id") or "").startswith("text-") for tc in calls):
+            msgs.append({"role": "assistant", "content": content or "（调用工具）"})
+            results: list[str] = []
+            for tc in calls:
+                name = str(tc.get("name") or "")
+                args = parse_args(str(tc.get("arguments") or ""))
+                result = research_tool_exec(project, name, args, state, scope)
+                results.append("【%s】\n%s" % (name, result[:RESEARCH_TOOL_CHARS // max(1, len(calls))]))
+            msgs.append({"role": "user", "content": "工具结果：\n\n" + "\n\n".join(results)})
+            continue
+        msgs.append({
+            "role": "assistant",
+            "content": content,
+            "tool_calls": [
+                {
+                    "id": str(tc.get("id") or "c%d-%d" % (round_no, i)),
+                    "type": "function",
+                    "function": {"name": tc.get("name") or "", "arguments": tc.get("arguments") or "{}"},
+                }
+                for i, tc in enumerate(calls)
+            ],
+        })
+        for i, tc in enumerate(calls):
+            name = str(tc.get("name") or "")
+            args = parse_args(str(tc.get("arguments") or ""))
+            result = research_tool_exec(project, name, args, state, scope)
+            msgs.append({
+                "role": "tool",
+                "tool_call_id": str(tc.get("id") or "c%d-%d" % (round_no, i)),
+                "content": result[:RESEARCH_TOOL_CHARS],
+            })
+    return None
+
+
+def query_probe_job(project: Path, pid: str, models: list[str], per_model: int, effort: str,
+                    scope: dict | None = None) -> None:
+    scope = research_scope_clean(scope) if scope is not None else research_scope_load(project)
     root = research_root(project)
     (root / "probes").mkdir(parents=True, exist_ok=True)
     rec = {"id": pid, "at": research_now(), "status": "running", "error": "", "models": {},
-           "total": len(models), "done": 0, "added": 0}
+           "total": len(models), "done": 0, "added": 0, "scope": scope}
     (root / "probes" / (pid + ".json")).write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
     try:
         for model in models:
+            err = ""
             try:
-                payload = {
-                    "model": model, "temperature": 0.6, "stream": False,
-                    "messages": [
-                        {"role": "system", "content": QUERY_PROBE_SYSTEM},
-                        {"role": "user", "content": query_probe_prompt(project, per_model)},
-                    ],
-                    "tools": [QUERY_PROBE_TOOL], "tool_choice": "required", "reasoning_effort": effort,
-                }
-                calls, err = tool_round(payload)
-                call = next((item for item in calls if item.get("name") == "geo_query_set"), None)
+                call = None
+                if scope.get("tools"):
+                    call = query_probe_with_tools(project, model, per_model, effort, scope)
+                if not call:
+                    payload = {
+                        "model": model, "temperature": 0.6, "stream": False,
+                        "messages": [
+                            {"role": "system", "content": QUERY_PROBE_SYSTEM},
+                            {"role": "user", "content": query_probe_prompt(project, per_model)},
+                        ],
+                        "tools": [QUERY_PROBE_TOOL], "tool_choice": "required", "reasoning_effort": effort,
+                    }
+                    calls, err = tool_round(payload)
+                    call = next((item for item in calls if item.get("name") == "geo_query_set"), None)
                 if not call:
                     raise RuntimeError(err or "模型没有提交问句")
                 args = parse_args(call.get("arguments") or "")
@@ -6725,8 +7293,10 @@ def query_probe_job(project: Path, pid: str, models: list[str], per_model: int, 
                         "funnel": extra.get("funnel") if extra.get("funnel") in QUERY_FUNNELS else "",
                         "note": "模型推演：%s" % model,
                     })
+                labeled = query_label_rows(project, model, rows, effort)
                 result = query_add(project, rows)
                 rec["models"][model] = {"added": len(result["added"]), "skipped": len(result["skipped"]),
+                                        "labeled": labeled,
                                         "note": str(args.get("note") or "")[:200]}
                 rec["added"] += len(result["added"])
             except Exception as err:
@@ -6740,7 +7310,8 @@ def query_probe_job(project: Path, pid: str, models: list[str], per_model: int, 
     (root / "probes" / (pid + ".json")).write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def query_probe_start(project: Path, models: list[str], per_model: int, effort: str = "high") -> dict:
+def query_probe_start(project: Path, models: list[str], per_model: int, effort: str = "high",
+                      scope: dict | None = None) -> dict:
     if not llm_available():
         raise ValueError("还没有配置大模型接口")
     known = set(model_ids())
@@ -6751,10 +7322,17 @@ def query_probe_start(project: Path, models: list[str], per_model: int, effort: 
         if model not in known:
             raise ValueError("未配置的模型: " + model)
     per_model = max(5, min(int(per_model or 20), 40))
+    if scope is not None:
+        wanted = [str(item) for item in (scope.get("tools") or [])]
+        scope = research_scope_save(project, scope)
+        if "search" in wanted and "search" not in (scope.get("tools") or []):
+            raise ValueError("没有可用的检索引擎：先配密钥，或在采集范围里取消联网检索")
+    else:
+        scope = research_scope_load(project)
     pid = "p-%d" % int(time.time() * 1000)
     rec = {"id": pid, "at": research_now(), "status": "running", "models": {}, "total": len(models),
-           "done": 0, "added": 0, "perModel": per_model}
-    threading.Thread(target=query_probe_job, args=(project, pid, models, per_model, effort), daemon=True).start()
+           "done": 0, "added": 0, "perModel": per_model, "scope": scope}
+    threading.Thread(target=query_probe_job, args=(project, pid, models, per_model, effort, scope), daemon=True).start()
     return rec
 
 
@@ -10048,6 +10626,17 @@ class Handler(BaseHTTPRequestHandler):
                 "rows": result["added"][:50],
             })
             return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "scope":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                scope = research_scope_save(path, payload)
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            self._json(200, {"ok": True, "scope": scope})
+            return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "run":
             try:
                 path = project_dir(parts[1])
@@ -10055,11 +10644,13 @@ class Handler(BaseHTTPRequestHandler):
                     raise FileNotFoundError
                 ids = payload.get("queryIds") if isinstance(payload.get("queryIds"), list) else []
                 models = payload.get("platforms") if isinstance(payload.get("platforms"), list) else []
+                scope = payload.get("scope") if isinstance(payload.get("scope"), dict) else None
                 batch = research_start(
                     path,
                     [str(item) for item in ids],
                     [str(item) for item in models],
                     str(payload.get("mode") or "cite"),
+                    scope,
                 )
             except FileNotFoundError:
                 self._json(404, {"ok": False, "error": "没有这个项目"})
@@ -10075,11 +10666,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not path.is_dir():
                     raise FileNotFoundError
                 models = payload.get("models") if isinstance(payload.get("models"), list) else []
+                scope = payload.get("scope") if isinstance(payload.get("scope"), dict) else None
                 rec = query_probe_start(
                     path,
                     [str(item) for item in models],
                     int(payload.get("perModel") or 20),
                     str(payload.get("effort") or "high"),
+                    scope,
                 )
             except FileNotFoundError:
                 self._json(404, {"ok": False, "error": "没有这个项目"})
