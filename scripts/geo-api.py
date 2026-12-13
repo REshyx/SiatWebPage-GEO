@@ -123,9 +123,14 @@ MODEL_CATALOG = [
         "note": "官方 server tool，与 DeepSeek APP 同一条链路",
     },
     {
+        "id": "qwen/qwen4-max", "provider": "qwen", "model": "qwen4-max",
+        "label": "Qwen4-Max", "native": False,
+        "note": "千问 APP 当前旗舰（2026-11 上线）；官方只开兼容接口，联网靠工具",
+    },
+    {
         "id": "qwen/qwen3.8-max", "provider": "qwen", "model": "qwen3.8-max",
         "label": "Qwen3.8-Max", "native": False,
-        "note": "千问 APP 旗舰位；该模型官方只提供兼容接口，联网靠工具",
+        "note": "上一代旗舰；该模型官方只提供兼容接口，联网靠工具",
     },
     {
         "id": "qwen/qwen3.8-flash", "provider": "qwen", "model": "qwen3.8-flash",
@@ -5425,26 +5430,48 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
     if kind == "ark_plugin":
         payload = {
             "model": route["model"],
-            "messages": [{"role": "user", "content": ask}],
-            "web_search_options": {},
+            "input": ask,
+            "tools": [{"type": "web_search"}],
             "stream": False,
         }
         try:
-            data = provider_post(route["base"] + "/chat/completions", route["key"], payload, timeout=90)
+            data = provider_post(route["base"] + "/responses", route["key"], payload, timeout=150)
         except RuntimeError as err:
             text = str(err)
             if "ToolNotOpen" in text or "not activated" in text:
                 raise RuntimeError("豆包官方联网未开通（需在方舟控制台开通联网搜索组件）") from err
             raise
-        msg = ((data.get("choices") or [{}])[0].get("message") or {})
-        cites = _native_citations(msg.get("annotations"))
+        texts: list[str] = []
+        calls: list[dict] = []
+        cites: list[dict] = []
+        seen: set[str] = set()
+        for item in data.get("output") or []:
+            if item.get("type") == "web_search_call":
+                action = item.get("action") or {}
+                calls.append({
+                    "name": "web_search",
+                    "args": action,
+                    "ok": item.get("status") != "failed",
+                    "ms": 0,
+                    "summary": str(action.get("query") or "")[:160],
+                })
+            elif item.get("type") == "message":
+                for part in item.get("content") or []:
+                    if part.get("text"):
+                        texts.append(str(part["text"]))
+                    for ann in part.get("annotations") or []:
+                        url = str(ann.get("url") or "")
+                        if not url or url in seen:
+                            continue
+                        seen.add(url)
+                        cites.append({"url": url, "title": str(ann.get("title") or ""), "start": -1})
         if not cites:
             raise RuntimeError("豆包官方联网没有返回引用（组件可能未开通）")
         return {
-            "answer": str(msg.get("content") or "").strip(),
-            "trace": [{"name": "web_search_options", "args": {"query": query}, "ok": True, "ms": 0,
-                       "summary": "%d 条引用" % len(cites)}],
-            "toolCalls": 1, "nativeCitations": cites,
+            "answer": "\n".join(texts).strip(),
+            "trace": calls,
+            "toolCalls": len(calls),
+            "nativeCitations": cites,
             "numbers": {}, "searched": [], "fetched": [], "reads": [],
             "native": "ark_web_search_options",
         }
