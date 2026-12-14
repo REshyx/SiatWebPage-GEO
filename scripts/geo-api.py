@@ -4730,7 +4730,7 @@ RESEARCH_PAGE_CHARS = 4_000
 RESEARCH_SOURCE_CHARS = 4_000
 QUERY_ORIGINS = ("collected", "assumed", "user")
 QUERY_INTENTS = ("信息型", "评估型", "交易型", "对比型", "推荐型", "科普型", "风险型")
-QUERY_FUNNELS = ("认知期", "考虑期", "决策期")
+QUERY_FUNNELS = ("发现期", "认知期", "考虑期", "决策期")
 # 主题改成固定枚举：原来让模型自由命名，18 条问句能出 14 个主题，分析层没法聚合。
 QUERY_TOPICS = ("品牌鉴别", "产品评价", "价格咨询", "竞品对比", "功效与风险",
                 "售后保障", "渠道网点", "洗护常识", "其他")
@@ -5910,9 +5910,20 @@ def research_overview(project: Path) -> dict:
         type_counts[name] = type_counts.get(name, 0) + 1
     source_types = [{"name": key, "count": value} for key, value in
                     sorted(type_counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    funnel_counts = {name: 0 for name in QUERY_FUNNELS}
+    funnel_other = 0
+    for row in queries:
+        name = str(row.get("funnel") or "")
+        if name in funnel_counts:
+            funnel_counts[name] += 1
+        else:
+            funnel_other += 1
+    funnels = [{"name": key, "count": value} for key, value in funnel_counts.items()]
+    if funnel_other:
+        funnels.append({"name": "未标", "count": funnel_other})
     return {
         "total": total, "labeled": labeled,
-        "intents": dist("intent"), "topics": dist("topic"), "funnels": dist("funnel"),
+        "intents": dist("intent"), "topics": dist("topic"), "funnels": funnels,
         "coverage": coverage, "models": models,
         "sources": len(cited), "sourceTypes": source_types,
     }
@@ -6120,6 +6131,11 @@ def metrics_query_map(project: Path, queries: list[dict], runs: list[dict]) -> d
                        ("funnel", "决策阶段分布"), ("channel", "采集渠道分布"),
                        ("origin", "提问来源分布")):
         pairs = _by(queries, key)
+        if key == "funnel":
+            counts = dict(pairs)
+            pairs = [(name, counts.get(name, 0)) for name in QUERY_FUNNELS]
+            if counts.get("未标"):
+                pairs.append(("未标", counts["未标"]))
         if key == "origin":
             pairs = [(origin_label.get(name, name), n) for name, n in pairs]
         rows = [[name, n, pct(n, total)] for name, n in pairs]

@@ -1054,92 +1054,105 @@
     return html;
   }
 
+  function lookTab() {
+    return state.research.lookTab === "runs" ? "runs" : "ask";
+  }
+
+  function chartRows(rows, total) {
+    var max = 1;
+    rows.forEach(function (row) { if (Number(row.count) > max) max = Number(row.count); });
+    return rows.map(function (row) {
+      var width = Math.round(Number(row.count) * 100 / max);
+      var pctText = total ? " · " + (Math.round(Number(row.count) * 1000 / total) / 10) + "%" : "";
+      return '<div class="chart-row"><span class="chart-label" title="' + esc(row.name) + '">' +
+        esc(row.name) + '</span><span class="chart-track"><i style="width:' + width +
+        '%"></i></span><span class="chart-val">' + row.count + esc(pctText) + "</span></div>";
+    }).join("");
+  }
+
+  function chartCard(title, rows, total, note) {
+    var html = '<section class="dump-card"><header><h3>' + title + "</h3>" +
+      (note ? '<p class="hint">' + esc(note) + "</p>" : "") + "</header>";
+    if (!rows || !rows.length) html += '<p class="proj-empty">还没有数据。</p>';
+    else html += '<div class="chart">' + chartRows(rows, total) + "</div>";
+    return html + "</section>";
+  }
+
   function dumpLook(src, recs, ov) {
     ov = ov || {};
     var total = ov.total || 0;
     var labeled = ov.labeled || 0;
-    var html = '<p class="dump-note">这一页只描述数据：归纳、计数、覆盖率和模型差异。判断、报告和结论在「立项」。' +
-      '<button type="button" class="mini" data-go-analysis="1">去立项 →</button></p>';
+    var tab = lookTab();
+    var html = '<div class="dump-row"><div class="chips" id="dump-look-tabs">' +
+      '<button type="button" class="chip' + (tab === "ask" ? " on" : "") +
+      '" data-look-tab="ask">提问分析</button>' +
+      '<button type="button" class="chip' + (tab === "runs" ? " on" : "") +
+      '" data-look-tab="runs">采集分析</button></div><span class="hint">' +
+      (tab === "ask" ? "提问单的形状：归纳、意图、主题、阶段、覆盖"
+        : "采集结果的质量：模型差异、来源、推荐") + "</span></div>";
 
-    html += '<section class="dump-card"><header><h3>语料标注</h3>' +
-      '<p class="hint">意图 / 主题 / 决策阶段由模型从本批问句归纳；归纳之后下面的分布才有类目。</p></header>' +
-      '<div class="dump-row"><button type="button" data-induce="1">' +
-      (total && labeled >= total ? "重新归纳" : "归纳主题 / 意图") + "</button>" +
-      '<span class="hint">已标 ' + labeled + " / " + total + " 条" +
-      (total && labeled >= total ? "" : "；还没归纳") + "</span></div>";
-    if ((ov.intents || []).length) {
-      html += '<div class="dump-row scope-row"><span class="label">意图</span>' +
-        ov.intents.map(function (x) {
-          return '<span class="chip on">' + esc(x.name) + "（" + x.count + "）</span>";
-        }).join("") + "</div>";
-    }
-    if ((ov.topics || []).length) {
-      html += '<div class="dump-row scope-row"><span class="label">主题</span>' +
-        ov.topics.map(function (x) {
-          return '<span class="chip on">' + esc(x.name) + "（" + x.count + "）</span>";
-        }).join("") + "</div>";
-    }
-    html += "</section>";
-
-    var distCard = function (title, rows, note) {
-      var out = '<section class="dump-card"><header><h3>' + title + "</h3>" +
-        (note ? '<p class="hint">' + esc(note) + "</p>" : "") + "</header>";
-      if (!rows || !rows.length) out += '<p class="proj-empty">还没有数据。</p>';
-      else {
-        out += '<table class="dump-table"><thead><tr><th>类目</th><th>条数</th><th>占比</th></tr></thead><tbody>';
-        rows.forEach(function (row) {
-          var pct = total ? Math.round(row.count * 1000 / total) / 10 : 0;
-          out += "<tr><td>" + esc(row.name) + '</td><td class="dim">' + row.count +
-            '</td><td class="dim">' + pct + "%</td></tr>";
-        });
-        out += "</tbody></table>";
+    if (tab === "ask") {
+      html += '<section class="dump-card"><header><h3>语料标注</h3>' +
+        '<p class="hint">意图 / 主题 / 决策阶段由模型从本批问句归纳；归纳之后下面的分布才有类目。</p></header>' +
+        '<div class="dump-row"><button type="button" data-induce="1">' +
+        (total && labeled >= total ? "重新归纳" : "归纳主题 / 意图") + "</button>" +
+        '<span class="hint">已标 ' + labeled + " / " + total + " 条" +
+        (total && labeled >= total ? "" : "；还没归纳") + "</span></div>";
+      if ((ov.intents || []).length) {
+        html += '<div class="dump-row scope-row"><span class="label">意图</span>' +
+          ov.intents.map(function (x) {
+            return '<span class="chip on">' + esc(x.name) + "（" + x.count + "）</span>";
+          }).join("") + "</div>";
       }
-      return out + "</section>";
-    };
-    html += '<div class="dump-grid">' +
-      distCard("意图分布", ov.intents, "分母是提问单全部 " + total + " 条") +
-      distCard("主题分布", ov.topics, "主题由模型归纳，不是预设类目") +
-      distCard("决策阶段", ov.funnels, "认知 / 考虑 / 决策") +
-      "</div>";
+      if ((ov.topics || []).length) {
+        html += '<div class="dump-row scope-row"><span class="label">主题</span>' +
+          ov.topics.map(function (x) {
+            return '<span class="chip on">' + esc(x.name) + "（" + x.count + "）</span>";
+          }).join("") + "</div>";
+      }
+      html += "</section>";
 
-    html += '<section class="dump-card"><header><h3>覆盖率（按主题）</h3>' +
-      '<p class="hint">这一主题下有多少提问已经被采集过。</p></header>';
-    if (!(ov.coverage || []).length) html += '<p class="proj-empty">还没有数据。</p>';
-    else {
-      html += '<table class="dump-table"><thead><tr><th>主题</th><th>提问</th><th>已采</th><th>覆盖率</th></tr></thead><tbody>';
-      ov.coverage.forEach(function (row) {
-        html += "<tr><td>" + esc(row.topic) + '</td><td class="dim">' + row.queries +
-          '</td><td class="dim">' + row.collected + '</td><td class="dim">' + row.rate + "%</td></tr>";
-      });
-      html += "</tbody></table>";
+      html += '<div class="dump-grid">' +
+        chartCard("意图分布", ov.intents, total, "分母是提问单全部 " + total + " 条") +
+        chartCard("主题分布", ov.topics, total, "主题由模型归纳，不是预设类目") +
+        chartCard("决策阶段", ov.funnels, total, "发现 → 认知 → 考虑 → 决策") +
+        "</div>";
+
+      html += '<section class="dump-card"><header><h3>覆盖率（按主题）</h3>' +
+        '<p class="hint">这一主题下有多少提问已经被采集过。</p></header>';
+      if (!(ov.coverage || []).length) html += '<p class="proj-empty">还没有数据。</p>';
+      else {
+        html += '<div class="chart">';
+        ov.coverage.forEach(function (row) {
+          html += '<div class="chart-row"><span class="chart-label" title="' + esc(row.topic) + '">' +
+            esc(row.topic) + '</span><span class="chart-track"><i style="width:' + row.rate +
+            '%"></i></span><span class="chart-val">' + row.collected + "/" + row.queries +
+            " · " + row.rate + "%</span></div>";
+        });
+        html += "</div>";
+      }
+      html += "</section>";
+      return html;
     }
-    html += "</section>";
 
     html += '<section class="dump-card"><header><h3>模型差异</h3>' +
-      '<p class="hint">各平台的采集量、平均引用、品牌提及率和零引用次数。</p></header>';
+      '<p class="hint">平均引用、品牌提及率与零引用次数；数字来自采集记录，可回查。</p></header>';
     if (!(ov.models || []).length) html += '<p class="proj-empty">还没有采集。</p>';
     else {
       html += '<table class="dump-table"><thead><tr><th>平台</th><th>采集</th><th>平均引用</th><th>品牌提及</th><th>平均推荐</th><th>零引用</th></tr></thead><tbody>';
       ov.models.forEach(function (row) {
         html += "<tr><td>" + esc(shortModel(row.platform)) + '</td><td class="dim">' + row.ok + "/" + row.runs +
-          '</td><td class="dim">' + row.citeAvg + '</td><td class="dim">' + row.brandRate + "%" +
-          '</td><td class="dim">' + row.recAvg + '</td><td class="dim">' + row.zero + "</td></tr>";
+          '</td><td class="dim">' + row.citeAvg + '</td>' +
+          '<td class="dim"><span class="chart-inline"><i style="width:' + Math.min(100, row.brandRate) +
+          '%"></i></span>' + row.brandRate + "%</td>" +
+          '<td class="dim">' + row.recAvg + '</td><td class="dim">' + row.zero + "</td></tr>";
       });
       html += "</tbody></table>";
     }
     html += "</section>";
 
     html += '<div class="dump-grid">';
-    html += '<section class="dump-card"><header><h3>来源类型</h3></header>';
-    if (!(ov.sourceTypes || []).length) html += '<p class="proj-empty">还没有引用。</p>';
-    else {
-      html += '<table class="dump-table"><thead><tr><th>类型</th><th>次数</th></tr></thead><tbody>';
-      ov.sourceTypes.forEach(function (row) {
-        html += "<tr><td>" + esc(row.name) + '</td><td class="dim">' + row.count + "</td></tr>";
-      });
-      html += "</tbody></table>";
-    }
-    html += "</section>";
+    html += chartCard("来源类型", ov.sourceTypes, ov.sources || 0, "只算答案里真正引用的来源");
     html += '<section class="dump-card"><header><h3>引用来源 Top</h3></header>';
     if (!src.length) html += '<p class="proj-empty">还没有引用。</p>';
     else {
@@ -1197,8 +1210,10 @@
         ? "采集中 " + (batch.done || 0) + "/" + (batch.total || 0)
         : "成功 " + (st.ok || 0) + " / " + (st.runs || 0) + " 次";
     } else {
-      note = "引用 " + (st.sources || 0) + " 条 · 域名 " + src.length +
-        " · 推荐 " + (st.recs || 0) + " 条 · 实体 " + recs.length;
+      var ov = state.research.overview || {};
+      note = lookTab() === "runs"
+        ? "采集 " + (st.runs || 0) + " 次 · 引用 " + (st.sources || 0) + " 条 · 推荐 " + (st.recs || 0) + " 条"
+        : "提问 " + queries.length + " 条 · 已标 " + (ov.labeled || 0);
     }
     if (batch && tab !== "run") {
       note = "采集中 " + (batch.done || 0) + "/" + (batch.total || 0) + " · " + note;
@@ -1431,6 +1446,12 @@
     var scopeEngine = target.closest("[data-scope-engine]");
     if (scopeEngine) {
       saveScope({ engine: scopeEngine.getAttribute("data-scope-engine") });
+      return;
+    }
+    var lookBtn = target.closest("[data-look-tab]");
+    if (lookBtn) {
+      state.research.lookTab = lookBtn.getAttribute("data-look-tab");
+      renderDump();
       return;
     }
     var plat = target.closest("[data-plat]");
@@ -3831,7 +3852,7 @@
       state.chats = [];
       state.docs = { files: [], scores: [], agent: "", profiles: [], models: [], slot: "信息收集", model: "", loaded: false };
             state.research = { loaded: false, data: null, timer: 0, picked: {}, pickedInit: false, open: "",
-        detail: {}, mode: "cite", tab: "ask", draft: "", origin: "user", channel: "", perModel: 20 };
+        detail: {}, mode: "cite", tab: "ask", lookTab: "ask", draft: "", origin: "user", channel: "", perModel: 20 };
       state.analysis = { board: null, loading: false, data: null, run: null, openId: "",
         timer: 0, reports: null, decision: null, rpTimer: 0, objKind: "report", objResult: null,
         wb: null, wbRun: null, wbDraft: "", wbTools: null, wbPoll: 0, wbModal: null, wbHistory: null,

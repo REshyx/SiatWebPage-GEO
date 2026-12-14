@@ -2934,3 +2934,13 @@ button svg { flex: 0 0 auto; }
 /* 清空项目数据 */
 .clear-project { margin-left: auto; color: #b42318; }
 .clear-toolbar { justify-content: flex-end; }
+
+/* 分析图表 */
+.chart { display: flex; flex-direction: column; gap: 7px; padding: 4px 0 2px; }
+.chart-row { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.chart-label { flex: 0 0 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-track { flex: 1 1 auto; height: 10px; background: rgba(0,0,0,.07); border-radius: 5px; overflow: hidden; }
+.chart-track i { display: block; height: 100%; background: var(--accent, #8a5a2b); border-radius: 5px; }
+.chart-val { flex: 0 0 auto; min-width: 78px; text-align: right; color: var(--muted, #8a8175); font-variant-numeric: tabular-nums; }
+.chart-inline { display: inline-block; width: 54px; height: 6px; margin-right: 6px; background: rgba(0,0,0,.07); border-radius: 3px; vertical-align: middle; overflow: hidden; }
+.chart-inline i { display: block; height: 100%; background: var(--accent, #8a5a2b); }
