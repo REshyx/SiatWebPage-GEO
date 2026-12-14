@@ -5847,6 +5847,90 @@ def research_start(project: Path, query_ids: list[str], models: list[str], mode:
     }
 
 
+def research_overview(project: Path) -> dict:
+    """采集 → 分析 的 L2 看板：只描述这批数据，不做判断、不调模型。"""
+    queries = research_queries(project)
+    root = research_root(project)
+    runs = jsonl_rows(root / RESEARCH_RUNS)
+    sources = jsonl_rows(root / RESEARCH_SOURCES)
+    total = len(queries)
+    labeled = sum(1 for row in queries
+                  if row.get("intent") and row.get("topic") and row.get("funnel"))
+
+    def dist(field: str) -> list[dict]:
+        counts: dict[str, int] = {}
+        for row in queries:
+            name = str(row.get(field) or "未标")
+            counts[name] = counts.get(name, 0) + 1
+        rows = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        return [{"name": key, "count": value} for key, value in rows]
+
+    ok_runs = [row for row in runs if row.get("ok")]
+    collected = {str(row.get("queryId") or "") for row in ok_runs}
+    by_topic: dict[str, dict] = {}
+    for row in queries:
+        topic = str(row.get("topic") or "未标")
+        slot = by_topic.setdefault(topic, {"topic": topic, "queries": 0, "collected": 0})
+        slot["queries"] += 1
+        if str(row.get("id")) in collected:
+            slot["collected"] += 1
+    coverage = sorted(by_topic.values(), key=lambda slot: (-slot["queries"], slot["topic"]))
+    for slot in coverage:
+        slot["rate"] = round(slot["collected"] * 100.0 / slot["queries"], 1) if slot["queries"] else 0.0
+
+    per: dict[str, dict] = {}
+    for row in runs:
+        plat = str(row.get("platform") or "")
+        slot = per.setdefault(plat, {"platform": plat, "runs": 0, "ok": 0, "citations": 0,
+                                     "brand": 0, "recs": 0, "zero": 0})
+        slot["runs"] += 1
+        if row.get("ok"):
+            slot["ok"] += 1
+            slot["citations"] += int(row.get("citations") or 0)
+            slot["brand"] += 1 if row.get("brandMentioned") else 0
+            slot["recs"] += int(row.get("recCount") or 0)
+            if not int(row.get("citations") or 0):
+                slot["zero"] += 1
+    models = []
+    for slot in sorted(per.values(), key=lambda item: item["platform"]):
+        ok = slot["ok"] or 0
+        models.append({
+            "platform": slot["platform"], "runs": slot["runs"], "ok": ok,
+            "citations": slot["citations"],
+            "citeAvg": round(slot["citations"] / ok, 1) if ok else 0,
+            "brandRate": round(slot["brand"] * 100.0 / ok, 1) if ok else 0,
+            "recAvg": round(slot["recs"] / ok, 1) if ok else 0,
+            "zero": slot["zero"],
+        })
+
+    cited = [row for row in sources if str(row.get("depth") or "cited") != "retrieved"]
+    type_counts: dict[str, int] = {}
+    for row in cited:
+        name = str(row.get("type") or "其他")
+        type_counts[name] = type_counts.get(name, 0) + 1
+    source_types = [{"name": key, "count": value} for key, value in
+                    sorted(type_counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return {
+        "total": total, "labeled": labeled,
+        "intents": dist("intent"), "topics": dist("topic"), "funnels": dist("funnel"),
+        "coverage": coverage, "models": models,
+        "sources": len(cited), "sourceTypes": source_types,
+    }
+
+
+def research_induce(project: Path, model: str = "") -> dict:
+    """采集 → 分析 的显式动作：让模型从语料归纳主题/意图并写回提问单。"""
+    if not llm_available():
+        raise ValueError("还没有配置可用的大模型")
+    chosen = model if model in model_ids() else (model_ids()[0] if model_ids() else "")
+    if not chosen:
+        raise ValueError("还没有配置可用的大模型")
+    taxonomy = query_induce(project, chosen, "high")
+    rows = research_queries(project)
+    labeled = sum(1 for row in rows if row.get("intent") and row.get("topic") and row.get("funnel"))
+    return {"ok": True, "taxonomy": taxonomy, "labeled": labeled, "total": len(rows)}
+
+
 def research_state(project: Path) -> dict:
     root = research_root(project)
     queries = jsonl_rows(root / RESEARCH_QUERIES)
@@ -10756,6 +10840,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "project": read_meta(path), "board": build_board(path, "files")})
             return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "overview":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                self._json(200, {"ok": True, "overview": research_overview(path)})
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "research":
             try:
                 path = project_dir(parts[1])
@@ -11254,6 +11347,20 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             self._json(400, {"ok": False, "error": "JSON 无效"})
+            return
+        if len(parts) == 4 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "induce":
+            try:
+                path = project_dir(parts[1])
+                if not path.is_dir():
+                    raise FileNotFoundError
+                result = research_induce(path, str(payload.get("model") or ""))
+            except FileNotFoundError:
+                self._json(404, {"ok": False, "error": "没有这个项目"})
+                return
+            except ValueError as err:
+                self._json(400, {"ok": False, "error": str(err)})
+                return
+            self._json(200, result)
             return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "research" and parts[3] == "queries":
             try:
