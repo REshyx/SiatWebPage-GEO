@@ -1811,7 +1811,7 @@
   function renderWbDirect() {
     var box = $("wb-direct");
     if (!box) return;
-    var direct = ["analysis.compute", "report.data", "decision.data", "review.object"];
+    var direct = ["analysis.induce", "analysis.compute", "analysis.interpret", "report.data", "decision.data", "review.object"];
     box.innerHTML = direct.map(function (tid) {
       var tool = wbTool(tid);
       if (!tool || !tool.direct) return "";

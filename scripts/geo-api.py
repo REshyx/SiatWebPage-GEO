@@ -4869,7 +4869,8 @@ def query_add(project: Path, rows: list[dict]) -> dict:
     now = research_now()
     for row in rows:
         text = " ".join(str(row.get("text") or "").split())[:200]
-        if not text:
+        if len(text) < 6 or not re.search(r"[\u4e00-\u9fffA-Za-z]", text):
+            skipped.append(text or "（空）")
             continue
         key = query_key(text)
         if key in seen:
@@ -8763,6 +8764,19 @@ WORKBENCH_TOOLS = {
             "actions": {"type": "array", "items": {"type": "string"}}},
             "required": ["runId", "summary"], "additionalProperties": False},
     },
+    "analysis.induce": {
+        "label": "归纳主题 / 意图", "group": "分析", "kind": "compute", "direct": True, "agent": False,
+        "desc": "调用一次模型，从全部问句归纳主题与意图并写回提问单；之后算分布才有类目可用。",
+        "fields": [],
+        "schema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    "analysis.interpret": {
+        "label": "解读最近分析", "group": "分析", "kind": "compute", "direct": True, "agent": False,
+        "desc": "读最近一份（或指定）分析结果，调用模型写 summary / findings / gaps / actions。",
+        "fields": [{"id": "runId", "label": "分析编号（留空=最近一份）", "type": "text"}],
+        "schema": {"type": "object", "properties": {"runId": {"type": "string"}},
+                   "additionalProperties": False},
+    },
     "report.data": {
         "label": "取报告数据", "group": "取数", "kind": "compute", "direct": True, "agent": True,
         "desc": "按报告模板取 facts、表格预览和章节大纲；正文由模型写，数字只能来自这里。",
@@ -8974,6 +8988,13 @@ def _wb_analysis_compute(project: Path, args: dict) -> dict:
                                 jsonl_rows(root / RESEARCH_SOURCES), jsonl_rows(root / RESEARCH_RECS))
     else:
         result = metrics_rec_landscape(project, jsonl_rows(root / RESEARCH_RECS), runs)
+    if recipe in ("query-map", "matrix"):
+        unlabeled = sum(1 for row in queries
+                        if not (row.get("intent") and row.get("topic") and row.get("funnel")))
+        if unlabeled:
+            notes = list(result.get("notes") or [])
+            notes.append("%d 条问句还没标注意图/主题，先点「归纳主题 / 意图」再算分布。" % unlabeled)
+            result["notes"] = notes
     rid = "an-%d" % int(time.time() * 1000)
     run = {"id": rid, "recipe": recipe, "at": research_now(), "status": "done",
            "interpret": False, "error": "", "result": result, "insights": None,
@@ -9027,6 +9048,51 @@ def _wb_analysis_save(project: Path, args: dict, model: str = "") -> dict:
     except Exception as err:
         notes.append("交付物刷新失败：" + str(err)[:120])
     return {"ok": True, "runId": rid, "saved": True, "notes": notes}
+
+
+def _wb_analysis_induce(project: Path) -> dict:
+    """显式动作：让模型从语料归纳主题/意图，并写回提问单。"""
+    if not llm_available():
+        raise ValueError("还没有配置可用的大模型")
+    model = model_ids()[0] if model_ids() else ""
+    taxonomy = query_induce(project, model, "high")
+    rows = research_queries(project)
+    labeled = sum(1 for row in rows
+                  if row.get("intent") and row.get("topic") and row.get("funnel"))
+    return {"ok": True, "taxonomy": taxonomy, "labeled": labeled, "total": len(rows),
+            "topics": taxonomy.get("topics") or [], "intents": taxonomy.get("intents") or []}
+
+
+def _wb_analysis_interpret(project: Path, args: dict, model: str = "") -> dict:
+    """显式动作：给最近一份（或指定）分析结果写解读。"""
+    if not llm_available():
+        raise ValueError("还没有配置可用的大模型")
+    rid = str(args.get("runId") or "")
+    runs = analysis_runs(project)
+    if rid:
+        run = next((row for row in runs if str(row.get("id")) == rid), None)
+        if not run:
+            raise ValueError("没有这份分析：" + rid)
+    else:
+        run = next((row for row in runs if row.get("status") == "done" and row.get("result")), None)
+        if not run:
+            raise ValueError("还没有可解读的分析，先算一次指标")
+    if run.get("status") != "done" or not run.get("result"):
+        raise ValueError("这份分析还没算好")
+    chosen = model if model in model_ids() else (model_ids()[0] if model_ids() else "")
+    if not chosen:
+        raise ValueError("还没有配置可用的大模型")
+    insights = analysis_insight(project, chosen, str(run.get("recipe") or ""), run["result"], "high")
+    run["insights"] = insights
+    run["interpret"] = True
+    run["status"] = "done"
+    analysis_write(project, run)
+    try:
+        materialize_insights(project)
+    except Exception:
+        pass
+    return {"ok": True, "runId": run.get("id"), "recipe": run.get("recipe"),
+            "summary": insights.get("summary") or "", "insights": insights}
 
 
 def _wb_report_data(project: Path, args: dict) -> dict:
@@ -9302,6 +9368,10 @@ def workbench_run_tool(project: Path, name: str, args: dict, model: str = "", di
     args = args if isinstance(args, dict) else {}
     if tid == "analysis.compute":
         return _wb_analysis_compute(project, args)
+    if tid == "analysis.induce":
+        return _wb_analysis_induce(project)
+    if tid == "analysis.interpret":
+        return _wb_analysis_interpret(project, args, model)
     if tid == "analysis.save":
         return _wb_analysis_save(project, args, model)
     if tid == "report.data":
