@@ -17,14 +17,14 @@
   const path=(op)=>'/geo/api/'+addr()+op+'?stage='+encodeURIComponent(stage||'');
   const mode=v=>({native:'原问',cite:'索引提问'})[v]||v;
   const search=v=>({native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
-  const names={create:'委托',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',log:'记录'};
+  const names={create:'委托',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',methods:'方法与工具',log:'记录'};
   const tasks={discover:'业务发现',signal:'公开联想',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
   const failText=x=>x==='TimeoutError'?'接口超时，已发费用待核':x;
   const status={ready:'待规划',queued:'排队中',running:'执行中',paused:'已暂停',cancelled:'已取消',done:'本轮结束',failed:'失败',unknown:'待对账',blocked:'待补齐'};
   let project='',stage='',data={},s=null,tab='',timer=0,sequence=0,pending=false,current='',detail=null,draft={},lastError='';
   const labels=['未提及','提及','候选','明确推荐','劝退','主体待核','待复核'];
   const live=()=>['running','queued'].includes(s?.status)||s?.cells.some(j=>j.state==='running');
-  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced)||[];
+  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced&&!j.kind.startsWith('method'))||[];
   const answers=()=>Object.values(s?.answers||{}).sort((a,b)=>[a.qid,a.kind,a.model].join('|').localeCompare([b.qid,b.kind,b.model].join('|'),'en'));
   const manifest=()=>s?.manifests.at(-1);
   const next=()=>!s?'create':s.reports.length?'report':answers().length?'answer':s.pool.length?'sample':s.brief?'pool':'scope';
@@ -41,7 +41,9 @@
     clear(){ for(const k of Object.keys(draft))if(k.startsWith('special'))delete draft[k]; }});
   const editions=window.EditionStudy({esc,btn,tag,opt,note,card,field,area,val,num,short,search,send,path,request,render,live,links,stage:()=>s,
     clear(){ for(const k of Object.keys(draft))if(k.startsWith('editions'))delete draft[k]; }});
-  Object.assign(tasks,addon.types,{edWrite:'综合研判与写作',edReview:'独立审读',edWeave:'跨章研判'});
+  const methods=window.MethodStudy({esc,btn,tag,opt,note,card,field,area,val,num,short,send,render,stage:()=>s,
+    clear(){ for(const k of Object.keys(draft))if(k.startsWith('methods'))delete draft[k]; }});
+  Object.assign(tasks,addon.types,{methodDesign:'拟定方法',methodJudge:'角色对照',methodTest:'隔离计算',edWrite:'综合研判与写作',edReview:'独立审读',edWeave:'跨章研判'});
   status.skipped='条件未触发';
   function remember(){
     if(!dialog.querySelector('#st-scroll'))return;
@@ -58,7 +60,8 @@
              (last.report?links(last.report):''):'')+'</div>':'')+
         (s.raw.length?'<div class="st-line">'+btn('open',s.labs?.length?'查看专项研究':'追加专项研究',false,'special')+(recent?links(recent):'')+'</div>':'')+
         (report?'<div class="st-line"><b>首报 · 第 '+report.version+' 版</b>'+links(report)+(report.stale?note('证据已有更新'):'')+'</div>':'')+
-        note('已发 '+s.cells.filter(x=>x.attempt).length+' 次请求 · '+s.reports.length+' 份首报 · '+s.editions.length+' 个研判版本'):
+        '<div class="st-line">'+btn('open','方法与工具',false,'methods')+'</div>'+
+        note('已发 '+s.cells.filter(x=>x.attempt&&!x.local).length+' 次请求 · '+s.reports.length+' 份首报 · '+s.editions.length+' 个研判版本'):
         '<p>从品牌或一份资料开始，了解人们会怎样提问，核对三家 AI 的实际回答。</p>'+btn('open','新建研究　→',true)+note('提交研究范围后再确认采集用量。'));
   }
   async function refresh(keep=true){
@@ -204,8 +207,8 @@
       [...s.reports].reverse().map(r=>card('第 '+r.version+' 版 · '+r.at.slice(0,10),(r.stale?'<div class="st-note">此后证据有变化</div>':'')+links(r))).join('');
   }
   function log(){
-    const used=s.cells.filter(x=>x.attempt);
-    return card('授权与用量',esc('阶段限额 '+(s.callLimit||240)+' 次　已发 '+used.length+' 次　待发 '+s.cells.filter(x=>x.state==='queued').length+' 次　已返回用量 '+used.reduce((sum,x)=>sum+(x.usage?.total_tokens||0),0)+' tokens')+note('按外部请求次数授权，包含公开联想和失败尝试。供应商未返回的用量及费用待账单核对。')+
+    const used=s.cells.filter(x=>x.attempt&&!x.local);
+    return card('授权与用量',esc('阶段限额 '+(s.callLimit||240)+' 次　已发 '+used.length+' 次　待发 '+s.cells.filter(x=>x.state==='queued'&&!x.local).length+' 次　已返回用量 '+used.reduce((sum,x)=>sum+(x.usage?.total_tokens||0),0)+' tokens')+note('按外部请求次数授权，包含公开联想和失败尝试。供应商未返回的用量及费用待账单核对。')+
       used.slice().reverse().map(x=>'<div class="st-line">'+esc([tasks[x.kind],x.qid,short(x.model)||x.channel,status[x.state],x.usage?.total_tokens?x.usage.total_tokens+' tokens':'',x.error].filter(Boolean).join(' · '))+note(x.at+'　'+x.attempt)+'</div>').join(''))+
       card('操作记录',s.events.slice().reverse().map(x=>'<p>'+esc(x.at.slice(11,19)+' UTC　'+x.text)+'</p>').join(''));
   }
@@ -217,12 +220,12 @@
     const fail=failures();
     let h='<header><strong>研究计划</strong>'+(s?'<select aria-label="切换委托" id="st-switch">'+data.stages.map((v,i)=>opt(v.id,v.brand+' · '+(data.stages.length-i)+(v.mode==='replay'?' 回放':''),stage===v.id)).join('')+'</select>'+btn('tab','＋ 委托',false,'create'):'')+btn('close','关闭')+'</header>';
     if(s)h+='<nav>'+Object.entries(names).filter(([k])=>k!=='create').map(([k,v])=>'<button data-act="tab" data-key="'+k+'" class="'+(tab===k?'active':'')+'">'+v+'</button>').join('')+'</nav>'+
-      '<div class="st-progress"><span>'+esc(status[s.status])+' · '+s.cells.filter(j=>j.attempt).length+' 次已发'+(left?' · '+left+' 项待完成':'')+'</span>'+
+      '<div class="st-progress"><span>'+esc(status[s.status])+' · '+s.cells.filter(j=>j.attempt&&!j.local).length+' 次已发'+(left?' · '+left+' 项待完成':'')+'</span>'+
       (s.status==='paused'?btn('resume','继续执行')+btn('cancel','取消待发'):s.status==='unknown'?btn('resolve','已对账，挂起项记失败'):live()?btn('pause','暂停'):'')+
       btn('refresh','刷新')+'</div>';
     h+='<div id="st-alert" role="alert"></div><div id="st-scroll">';
     if(fail.length)h+=card(fail.length+' 项待处理',note([...new Set(fail.map(j=>failText(j.error)))].join(' · '))+btn('retry','仅重试失败项 · '+fail.length+' 次'));
-    h+=({create,scope,pool,sample,answer,report,special:addon.body,editions:editions.body,log})[tab]();
+    h+=({create,scope,pool,sample,answer,report,special:addon.body,editions:editions.body,methods:methods.body,log})[tab]();
     dialog.innerHTML=h+'</div>';
     $('st-alert').textContent=lastError;
     for(const el of dialog.querySelectorAll('#st-scroll [id]')){
@@ -239,6 +242,7 @@
     if(dialog.open&&tab)remember();tab=key;detail=null;current='';lastError='';render(true);
   }
   async function act(a,k){
+    if(a.startsWith('mt'))return methods.action(a,k);
     if(a.startsWith('lx'))return addon.action(a,k);
     if(a.startsWith('ed')&&a!=='edit')return editions.action(a,k);
     if(a==='close'){remember();dialog.close();return;}
@@ -246,6 +250,7 @@
     if(a==='tab')return switchTab(k);
     if(a==='back'){detail=null;current='';render(true);return;}
     if(a==='open'){
+      if(k==='methods')methods.fromChat();
       if(k==='brief'){
         editions.fromChat();k='editions';
         for(const key of Object.keys(draft))if(key.startsWith('editions'))delete draft[key];
@@ -294,12 +299,12 @@
   });
   dialog.addEventListener('change',e=>{
     if(e.target.id==='st-switch'){
-      addon.reset();editions.reset();draft={};stage=e.target.value;tab='scope';detail=null;lastError='';refresh(false);
+      addon.reset();editions.reset();methods.reset();draft={};stage=e.target.value;tab='scope';detail=null;lastError='';refresh(false);
     }
   });
   dialog.addEventListener('cancel',remember);
   window.Study={stageId:()=>stage,openProject(id){
-    addon.reset();editions.reset();++sequence;clearTimeout(timer);dialog.close();dialog.innerHTML='';tab='';stage='';project=id;detail=null;data={files:[],batches:[]};draft={};s=null;
+    addon.reset();editions.reset();methods.reset();++sequence;clearTimeout(timer);dialog.close();dialog.innerHTML='';tab='';stage='';project=id;detail=null;data={files:[],batches:[]};draft={};s=null;
     document.body.classList.remove('st-managed');lastError='';side.innerHTML='';refresh(false);
   }};
 })();

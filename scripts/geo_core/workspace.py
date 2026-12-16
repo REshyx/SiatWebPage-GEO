@@ -9,7 +9,7 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit,quote
-from . import study as f, specialist as lab, edition as ed
+from . import study as f, specialist as lab, edition as ed, methods
 from .study import dump,digest,checked,now
 from .planning import plan_batches
 
@@ -20,6 +20,7 @@ running=set()
 ACTIVE=('queued','running','paused','unknown')
 OBS=('collect','follow','repeat')
 SCHEMA="""
+CREATE TABLE IF NOT EXISTS method_reads (stage TEXT, at TEXT, queryhash TEXT, hits TEXT);
 CREATE TABLE IF NOT EXISTS stages (id TEXT PRIMARY KEY, project TEXT, body TEXT);
 CREATE TABLE IF NOT EXISTS commands (project TEXT, key TEXT, hash TEXT, response TEXT, PRIMARY KEY(project,key));
 CREATE TABLE IF NOT EXISTS events (n INTEGER PRIMARY KEY, stage TEXT, at TEXT, data TEXT);
@@ -155,7 +156,7 @@ def authorize(s,b,jobs):
     checked(os.getenv('GEO_V3_EXEC','on')=='on','服务端暂停了新执行')
     # Server-side per-stage guard in addition to each explicit batch approval.
     ceiling=int(os.getenv('GEO_V3_STAGE_CALLS','240'))
-    used=sum(1 for j in s['cells'] if j.get('attempt') or j['state']=='queued')
+    used=sum(1 for j in s['cells'] if not j.get('local') and (j.get('attempt') or j['state']=='queued'))
     checked(used+len(jobs)<=ceiling,'超出阶段请求上限，剩余 '+str(max(0,ceiling-used))+' 次')
     grant=uid('grant')
     s['grants'].append(dict(id=grant,at=now(),reserved=len(jobs),cap=int(b['calls']),scope='委托研究',
@@ -227,8 +228,10 @@ def change(c,p,s,b):
         for j in s['cells']:
             if a=='cancel' and j['state']=='queued':
                 j['state']='cancelled'
+                methods.failed(s,j,'已取消')
             if a=='resolve' and j['state']=='unknown':
                 j.update(state='failed',error='人工确认结果不可用，费用待对账')
+                methods.failed(s,j,j['error'])
         return
     if a=='prioritize':
         checked(s['status']=='paused','请先暂停')
@@ -237,6 +240,9 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a.startswith('method'):
+        import sys
+        return methods.change(sys.modules[__name__],c,s,b)
     if a=='edSupplement':
         import sys
         return ed.supplement(sys.modules[__name__],s,b)
@@ -347,6 +353,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
+            checked(j['kind'] not in methods.JOBS,'请从方法页重新授权对照')
             if j['kind'] in ed.JOBS:
                 e=ed.entry(s,j['edition'])
                 checked(not e['report'] and not ed.changed(s,e),'报告已冻结或证据过期')
@@ -512,6 +519,7 @@ def settle(sid,s,j):
         c.execute('INSERT INTO attempts VALUES(?,?,?)',(j['attempt'],sid,dump(log)))
         if error:
             job.update(state='failed',error=error)
+            methods.failed(live,job,error)
         else:
             merge(c,live,job,result)
             job['state']='done'
@@ -523,6 +531,8 @@ def settle(sid,s,j):
 
 def execute(s,j,log):
     k=j['kind']
+    if k in methods.JOBS:
+        return methods.execute(G,s,j,log)
     if k in ed.JOBS:
         return ed.execute(G,s,j,log)
     if k in lab.TYPES:
@@ -547,6 +557,8 @@ def execute(s,j,log):
 
 def merge(c,s,j,r):
     kind=j['kind']
+    if kind in methods.JOBS:
+        return methods.merge(s,j,r)
     if kind in ed.JOBS:
         return ed.merge(s,j,r)
     if kind in lab.TYPES:
@@ -602,6 +614,7 @@ def view(p,sid,after=0):
         if not after and len(s['events'])==200:
             s['events']=[dict(n=i,at=t,text=x) for i,t,x in reversed(c.execute(
                 'SELECT n,at,data FROM events WHERE stage=? ORDER BY n DESC LIMIT 200',(s['id'],)).fetchall())]
+        methods.view(c,s)
         ed.view(s)
         ed.extras(s)
         lab.view(s)
@@ -622,7 +635,7 @@ def view(p,sid,after=0):
     return response
 
 
-def chat(p,stage_id=''):
+def chat(p,stage_id='',question=''):
     if not managed(p):
         return ''
     with db() as c:
@@ -641,7 +654,7 @@ def chat(p,stage_id=''):
                         matches=summary['matches'],reports=len(latest['reports']))
         reports=[dict(type=ed.MODES[e['spec']['mode']],focus=e['spec']['focus'],version=e['number'],frozen=bool(e['report']),
                       chapters=[r['title'] for r in e['chapters']],changed=ed.changed(s,e)) for e in s.get('editions',[])[-3:]]
-        return dump(dict(deliveries=reports,groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
+        return dump(dict(background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
             brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
             gaps=s['gaps'],reports=len(s['reports'])))
 

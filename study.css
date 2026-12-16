@@ -108,3 +108,17 @@
 .ed-data>span{flex-basis:48%}
 .study .ed-layout .st-card{padding:12px}
 }
+
+.study .mt-nav{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 17px}
+.study .mt-code{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper-2);font:13px/1.7 monospace;padding:14px;border-radius:8px;max-height:320px;overflow:auto}
+.study .mt-pass{color:var(--ok)}
+.study .mt-fail{color:var(--warn)}
+.study .mt-grid{display:grid;grid-template-columns:196px minmax(0,1fr);gap:20px}
+.study .mt-list{display:flex;flex-direction:column;gap:5px;max-height:520px;overflow:auto}
+.study .mt-list button{text-align:left}
+.study .mt-grid .st-answer{max-height:230px;overflow:auto}
+@media(max-width:690px){
+  .study .mt-grid{display:block}
+  .study .mt-list{flex-direction:row;margin:8px 0 14px}
+  .study .mt-nav button{font-size:12px;padding:6px 8px}
+}
