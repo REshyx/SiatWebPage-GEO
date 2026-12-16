@@ -1,0 +1,537 @@
+"""Project-local stages with a transactional queue. Single server process, durable workers."""
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit,quote
+from . import study as f
+from .study import dump,digest,checked,now
+from .planning import plan_batches
+
+G=None
+workers=ThreadPoolExecutor(max_workers=4,thread_name_prefix='study')
+lock=threading.RLock()
+running=set()
+ACTIVE=('queued','running','paused','unknown')
+OBS=('collect','follow','repeat')
+SCHEMA="""
+CREATE TABLE IF NOT EXISTS stages (id TEXT PRIMARY KEY, project TEXT, body TEXT);
+CREATE TABLE IF NOT EXISTS commands (project TEXT, key TEXT, hash TEXT, response TEXT, PRIMARY KEY(project,key));
+CREATE TABLE IF NOT EXISTS events (n INTEGER PRIMARY KEY, stage TEXT, at TEXT, data TEXT);
+CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, stage TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, stage TEXT, snapshot TEXT, html TEXT, pdf BLOB);
+CREATE INDEX IF NOT EXISTS stage_events ON events(stage,n);
+PRAGMA user_version=1;
+"""
+
+
+class Conflict(Exception):
+    pass
+
+
+def uid(prefix):
+    return prefix+'-'+uuid.uuid4().hex
+
+
+@contextlib.contextmanager
+def db(write=False):
+    conn=sqlite3.connect(str(G.PROJECTS.parent/'geo-v3.sqlite3'),timeout=15)
+    try:
+        with conn:
+            if write:
+                conn.execute('BEGIN IMMEDIATE')
+            yield conn
+    finally:
+        conn.close()
+
+
+def save(c,s,msg):
+    c.execute('INSERT INTO stages VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
+              (s['id'],s['project'],dump(s)))
+    c.execute('INSERT INTO events(stage,at,data) VALUES(?,?,?)',(s['id'],now(),msg))
+
+
+def get(c,sid,project=None):
+    row=c.execute('SELECT body,project FROM stages WHERE id=?',(sid,)).fetchone()
+    if not row or (project and project!=row[1]):
+        raise FileNotFoundError
+    return json.loads(row[0])
+
+
+def marker(p):
+    path=p/'.research-v3'
+    return path.read_text('ascii').strip() if path.is_file() and not path.is_symlink() else None
+
+
+def managed(p):
+    return bool(marker(p)) and G is not None
+
+
+def guard(p):
+    if managed(p):
+        raise ValueError('项目已启用首期研究，请在工作台研究计划中预演并授权。旧采集只读。')
+
+
+def event_list(c,sid,after):
+    return [dict(n=i,at=t,text=x) for i,t,x in c.execute(
+        'SELECT n,at,data FROM events WHERE stage=? AND n>? ORDER BY n LIMIT 200',(sid,after))]
+
+
+def recover(g):
+    global G
+    G=g
+    wake=[]
+    with db(True) as c:
+        c.executescript(SCHEMA)
+        for row, in c.execute('SELECT body FROM stages').fetchall():
+            s=json.loads(row)
+            unknown=False
+            for cell in s['cells']:
+                if cell['state']=='running':
+                    cell['state']='unknown'
+                    unknown=True
+            if unknown:
+                s.update(status='unknown',rev=s['rev']+1)
+                save(c,s,'服务中断，已发请求结果未知。已暂停，人工对账后才可继续。')
+            elif s['status']=='queued':
+                wake.append(s['id'])
+    for sid in wake:
+        kick(sid)
+
+
+def facts_source(p,name):
+    if not name:
+        return ''
+    checked(name in [a['name'] for a in G.list_sources(p)],'资料不存在')
+    raw=G.source_text(p,name)
+    if 'company_full_name' in raw and '填写内容' in raw:
+        allow=set('company_full_name company_short_name industry industry_detail region promo_subject_name promo_product_detail target_region_detail core_products qualifications customer_faq'.split())
+        rows=[line.split('|') for line in raw.splitlines()]
+        raw='\n'.join(r[1].strip()+' '+r[4].strip() for r in rows if len(r)>=6 and r[1].strip() in allow and r[4].strip())
+    raw=re.sub(r'(?im)^.*(?:电话|联系|微信号|竞品|客户编号|竞争对手|competitor|contact).*$','',raw)
+    return re.sub(r'\d{7,}|[\w.+-]+@[\w.-]+','[已隐去]',raw)[:9000]
+
+
+def new(p,project,b):
+    name=str(b.get('source') or '')
+    brand=checked(str(b.get('brand') or '').strip(),'输入研究对象')
+    checked(len(brand)<=50,'研究对象过长')
+    material=facts_source(p,name)
+    return dict(project=project,id=uid('stage'),engagement=uid('eng'),product='用户提问洞察 v1',rev=0,
+                at=now(),brand=brand,goal=str(b.get('goal') or '用户如何发现、判断和选择'+brand)[:500],
+                exclude=str(b.get('exclude') or '')[:300],source=name,material=material,sourceHash=digest(material),
+                brief='',lines=[],gaps=[],signals=[],raw=[],pool=[],manifests=[],answers={},reports=[],cells=[],
+                models=list(G.DEFAULT_PLATFORMS),status='ready',history=[],grants=[],count=24,mode='live',version='natural-v1')
+
+
+def make(kind,**kw):
+    return dict(id=uid('obs' if kind in OBS else 'job'),kind=kind,state='queued',**kw)
+
+
+def guard_wave(s):
+    if s['status'] in ACTIVE:
+        raise Conflict('仍有任务在途或暂停，请先处理当前任务')
+
+
+def authorize(s,b,jobs):
+    checked(jobs,'没有可执行任务')
+    checked(len(jobs)<=int(b.get('calls',0))<=180,'本次授权不足，需要 '+str(len(jobs))+' 次。请缩小范围或调整上限')
+    checked(os.getenv('GEO_V3_EXEC','on')=='on','服务端暂停了新执行')
+    grant=uid('grant')
+    s['grants'].append(dict(id=grant,at=now(),reserved=len(jobs),cap=int(b['calls']),scope='委托研究',
+                            kind=b['action'],actor='内部工作区',basis='请求次数',cost=None))
+    for j in jobs:
+        j.update(grant=grant,model=j.get('model') or ('' if j['kind']=='signal' else s['models'][0]))
+    s['cells']+=jobs
+    s.update(status='queued',taskId=grant)
+
+
+def preview(s,b):
+    pool=s['pool']
+    seed=int(b.get('seed',20261216))
+    rows=f.sample(pool,int(b.get('base',6)),int(b.get('diagnostic',2)),seed)
+    if 'selected' in b:
+        member={x['id']:x for x in pool}
+        keep={x['id']:x for x in rows}
+        keys=b['selected']
+        checked(isinstance(keys,list) and keys and set(keys)<=member.keys() and len(set(keys))==len(keys),'题单无效')
+        checked({x['id'] for x in rows if x['base']}<=set(keys),'不能单独删减基准题，请调整抽样参数')
+        rows=[keep[k] if k in keep else dict(member[k],base=False,diagnostic=True,prob=None,why='顾问指定') for k in keys]
+    targets=b.get('models',s['models'])
+    batches=plan_batches([r['id'] for r in rows],targets,known_queries=[r['id'] for r in pool],
+                         allowed_models=s['models'],max_runs=G.RESEARCH_MAX_RUNS,remaining_calls=180)
+    for row in rows:
+        row['hash']=digest(row['text'])
+    return dict(id=uid('plan'),at=now(),rows=rows,seed=seed,models=targets,batches=[list(v.query_ids) for v in batches],
+                calls=sum(v.calls for v in batches),mode='native',scope='仅原问 · 原生搜索可用',hash=digest([rows,targets,seed]),
+                revision=s['rev']+1,version=s['version'],poolHash=digest(pool),stage=s['id'])
+
+
+def replay(p,s,b):
+    checked(not s['cells'] and not s['raw'],'请新建委托再回放')
+    a=G.jsonl_rows(G.research_root(p)/G.RESEARCH_RUNS)
+    bid=checked(b.get('batch'),'请选择历史批次')
+    hits=[x for x in a if x.get('batchId')==bid and x.get('ok')]
+    checked(hits,'批次无可读原答')
+    byq={q['id']:q for q in G.research_queries(p)}
+    s.update(mode='replay',batch=bid)
+    for r in hits:
+        d=G.research_run_detail(p,r['id'],r['platform'])
+        k=uid('obs')
+        q=r['queryId']
+        meta=byq.get(q,{})
+        if not any(t['id']==q for t in s['pool']):
+            t=dict(id=q,text=r['query'],intent=meta.get('intent') or '未标',phase=meta.get('funnel') or '未标',
+                   origin=meta.get('origin','历史'),named=f.named(s,r['query']),members=[q],score=0,why='历史题')
+            s['pool'].append(t)
+            s['raw'].append(dict(id=q,text=r['query'],model=meta.get('channel') or '旧题单'))
+        s['answers'][k]=dict(id=k,qid=q,model=r['model'],kind='collect',question=r['query'],answer=d['answer'],
+            sha=digest(d['answer']),at=r['at'],legacy=[r['platform'],r['id']],refs=d.get('citationRows',[]),
+            trace=d.get('toolTrace',[]),mode=r.get('mode','未知'),searchMode=r.get('searchMode','未知'),
+            label='待复核' if f.named(s,d['answer']) else '未提及',reviewed=False,quote='',other=[])
+    s['status']='done'
+
+
+def change(c,p,s,b):
+    a=b['action']
+    if a in ('pause','cancel','resume','resolve'):
+        states={'pause':['queued','running'],'resume':['paused'],'cancel':['paused','queued','running'],'resolve':['unknown']}
+        checked(s['status'] in states[a],'任务状态已变化')
+        if a=='cancel' and any(j['state']=='running' for j in s['cells']):
+            raise Conflict('请先暂停并等待在途请求返回')
+        s['status']=dict(pause='paused',resume='queued',cancel='cancelled',resolve='paused')[a]
+        for j in s['cells']:
+            if a=='cancel' and j['state']=='queued':
+                j['state']='cancelled'
+            if a=='resolve' and j['state']=='unknown':
+                j.update(state='failed',error='人工确认结果不可用，费用待对账')
+        return
+    guard_wave(s)
+    if a=='replay':
+        return replay(p,s,b)
+    if a=='edit':
+        checked(not s['raw'] and not s['answers'],'问句已冻结，请另建委托')
+        for k in ('brief','goal','exclude'):
+            if k in b:
+                s[k]=str(b[k])[:800]
+        return
+    if a=='label':
+        r=s['answers'][b['id']]
+        checked(b['label'] in f.LABELS,'无效评审')
+        excerpt=str(b.get('quote','')).strip()
+        checked((b['label'] in ('未提及','待复核') and not excerpt) or (excerpt and excerpt in r['answer']),'摘录必须为原答连续原文')
+        r.setdefault('previous',[]).append({k:r.get(k) for k in ('label','quote','reason','reviewed','offset')})
+        r.update(label=b['label'],quote=excerpt,offset=r['answer'].find(excerpt) if excerpt else -1,
+                 reason='顾问复核',reviewed=b['label']!='待复核')
+        return
+    if a=='report':
+        checked(s['answers'] and os.getenv('GEO_V3_REPORT','on')=='on','还没有研究证据或报告未开放')
+        if b.get('offline'):
+            from . import publication
+            return publish(c,s,publication.compose(s,None))
+        checked(s['mode']=='live','历史回放只提供离线报告')
+        return authorize(s,b,[make('report')])
+    checked(s['mode']=='live','回放模式禁用付费执行')
+    jobs=[]
+    if a=='discover':
+        checked(not s['raw'],'范围已冻结')
+        jobs=[make('discover')]
+        if b.get('web') is True:
+            jobs.extend(make('signal',channel=ch) for ch in ('百度','360','必应'))
+    elif a=='questions':
+        checked(s['brief'].strip() and not s['raw'],'需先确认业务简述，或已有问句')
+        s['count']=int(b['count'])
+        checked(5<=s['count']<=40,'每家 5 至 40 条')
+        jobs=[make('generate',model=m) for m in s['models']]+[make('classify')]
+    elif a=='preview':
+        checked(not s['answers'],'首答已冻结')
+        s['manifests'].append(preview(s,b))
+        return
+    elif a=='start':
+        m=s['manifests'][-1]
+        checked(b['manifest']==m['id'] and not m.get('started'),'请选择当前未启动清单')
+        byid={r['id']:r for r in m['rows']}
+        checked(digest([m['rows'],m['models'],m['seed']])==m['hash'],'清单不一致')
+        for n,batch in enumerate(m['batches']):
+            for q in batch:
+                jobs.extend(make('collect',model=model,qid=q,text=byid[q]['text'],batch=n,manifest=m['id']) for model in m['models'])
+        checked(len(jobs)==m['calls'],'清单不完整')
+        m['started']=now()
+    elif a=='review':
+        ids=[k for k,v in s['answers'].items() if 'suggested' not in v and not v['reviewed']]
+        jobs=[make('review',ids=ids[i:i+3]) for i in range(0,len(ids),3)]
+    elif a in ('follow','repeat'):
+        r=s['answers'][b['id']]
+        checked(r['kind']=='collect' or a=='follow','仅可复测首答')
+        text=checked(r.get('next'),'没有可用自然追问') if a=='follow' else r['question']
+        checked(not any(x.get('parent')==r['id'] and x['kind']==a for x in s['answers'].values()),'已执行')
+        jobs=[make(a,model=r['model'],text=text,qid=r['qid'],parent=r['id'])]
+    elif a=='retry':
+        failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
+        for j in failed:
+            checked(j['kind']!='review' or all(not s['answers'][k]['reviewed'] for k in j['ids']),'相关原答已复核')
+            checked(j['kind']!='discover' or not s['raw'],'已冻结简述')
+            item=make(j['kind'],**{k:j[k] for k in ('qid','ids','model','channel','text','parent','batch','manifest') if k in j})
+            j['replaced']=item['id']
+            jobs.append(item)
+    else:
+        raise ValueError('未知操作')
+    authorize(s,b,jobs)
+
+
+def command(p,b):
+    with lock:
+        project=marker(p)
+        key=checked(b.get('key'),'缺少请求键')
+        if not project:
+            checked(b['action']=='create','需新建研究')
+            project=uid('project')
+            with (p/'.research-v3').open('x',encoding='ascii') as fp:
+                fp.write(project)
+        with db(True) as c:
+            old=c.execute('SELECT hash,response FROM commands WHERE project=? AND key=?',(project,key)).fetchone()
+            if old:
+                if old[0]!=digest(b):
+                    raise Conflict('请求键重复但内容不一致')
+                return json.loads(old[1])
+            if b['action']=='create':
+                s=new(p,project,b)
+            else:
+                s=get(c,b['stage'],project)
+                if b.get('rev')!=s['rev']:
+                    raise Conflict('计划已变更，请刷新后操作')
+                change(c,p,s,b)
+            s['rev']+=1
+            save(c,s,'操作 · '+b['action'])
+            result=dict(ok=True,stage=s['id'],rev=s['rev'],taskId=s.get('taskId'))
+            c.execute('INSERT INTO commands VALUES(?,?,?,?)',(project,key,digest(b),dump(result)))
+    if s['status']=='queued':
+        kick(s['id'])
+    return result
+
+
+def kick(sid):
+    with lock:
+        if sid not in running:
+            running.add(sid)
+            workers.submit(drain,sid)
+
+
+def drain(sid):
+    try:
+        while True:
+            with db(True) as c:
+                s=get(c,sid)
+                if s['status']!='queued':
+                    return
+                queue=[x for x in s['cells'] if x['state']=='queued']
+                if not queue:
+                    s.update(status='done',rev=s['rev']+1)
+                    save(c,s,'本轮完成')
+                    return
+                if os.getenv('GEO_V3_EXEC','on')!='on':
+                    s['status']='paused'
+                    save(c,s,'全局暂停')
+                    return
+                j=queue[0]
+                if j['kind']=='classify' and len(s['raw'])!=s['count']*len(s['models']):
+                    j.update(state='blocked',error='三家未收齐，补齐后重新归纳')
+                    save(c,s,j['error'])
+                    continue
+                j.update(state='running',at=now(),attempt=uid('try'))
+                s['status']='running'
+                save(c,s,'派发 · '+j['kind']+' '+f.short(j['model']))
+            log={}
+            error=''
+            result=None
+            try:
+                result=execute(s,j,log)
+            except Exception as exc:
+                error=type(exc).__name__
+                if type(exc) is ValueError and 'substring' not in str(exc):
+                    error+=' '+str(exc)[:90]
+                if str(exc).startswith('HTTP '):
+                    error+=' '+str(exc)[:8]
+                G.log.warning('research %s %s %s',j['kind'],j['attempt'],error)
+            with db(True) as c:
+                live=get(c,sid)
+                job=next(x for x in live['cells'] if x['id']==j['id'])
+                if job['state']!='running' or job['attempt']!=j['attempt']:
+                    return
+                job.update(ended=now(),usage=log.get('usage'),received=log.get('received'))
+                c.execute('INSERT INTO attempts VALUES(?,?,?)',(j['attempt'],sid,dump(log)))
+                if error:
+                    job.update(state='failed',error=error)
+                else:
+                    merge(c,live,job,result)
+                    job['state']='done'
+                live['rev']+=1
+                if live['status']=='running':
+                    live['status']='queued'
+                save(c,live,('失败 · '+error if error else '完成')+' · '+job['kind']+' '+f.short(job['model']))
+    except Exception:
+        G.log.exception('study worker failed %s',sid)
+        with db(True) as c:
+            live=get(c,sid)
+            for j in live['cells']:
+                if j['state']=='running':
+                    j['state']='unknown'
+            live['status']='unknown'
+            save(c,live,'保存异常，已挂起，请对账')
+    finally:
+        with lock:
+            running.discard(sid)
+            with db() as c:
+                if get(c,sid)['status']=='queued':
+                    kick(sid)
+
+
+def execute(s,j,log):
+    k=j['kind']
+    if k=='discover':
+        return f.discover(G,s,log)
+    if k=='signal':
+        return f.signal(j['channel'],s['brand'])
+    if k=='generate':
+        return f.generate(G,s,j['model'],log)
+    if k=='classify':
+        return f.classify(G,s,log)
+    if k in OBS:
+        return f.answer(G,s,j,log)
+    if k=='review':
+        return f.review(G,s,j['ids'],log)
+    if k=='report':
+        from . import publication
+        return publication.compose(s,(G,log))
+    raise ValueError('未知任务')
+
+
+def merge(c,s,j,r):
+    kind=j['kind']
+    if kind=='discover':
+        s.update(r)
+    elif kind=='signal':
+        s['signals'].append(r)
+    elif kind=='generate':
+        m=j['model']
+        idx=s['models'].index(m)
+        s['raw'].extend(dict(id='DQB'[idx]+str(i+1).zfill(2),model=m,text=t,origin='assumed') for i,t in enumerate(r))
+        s['raw'].sort(key=lambda q:s['models'].index(q['model']))
+    elif kind=='classify':
+        s['pool']=r
+    elif kind in OBS:
+        s['answers'][r['id']]=r
+    elif kind=='review':
+        for k,v in r.items():
+            s['answers'][k].update(v)
+    elif kind=='report':
+        publish(c,s,r)
+
+
+def publish(c,s,r):
+    snap,html,pdf=r
+    rid=uid('report')
+    c.execute('INSERT INTO reports VALUES(?,?,?,?,?)',(rid,s['id'],dump(snap),html,pdf))
+    s['reports'].append(dict(id=rid,at=now(),version=len(s['reports'])+1,pdf=bool(pdf),hash=digest(s['answers'])))
+
+
+def view(p,sid,after=0):
+    project=marker(p)
+    response=dict(ok=True,project=project,stages=[],models=G.DEFAULT_PLATFORMS,
+        files=[x['name'] for x in G.list_sources(p)],batches=[],canRun=os.getenv('GEO_V3_EXEC','on')=='on')
+    batches={}
+    for r in G.jsonl_rows(p/'调研'/'runs.jsonl'):
+        if r.get('ok') and r.get('batchId'):
+            k=r['batchId']
+            batches[k]=batches.get(k,0)+1
+    response['batches']=[dict(id=k,count=v) for k,v in batches.items()]
+    if not project:
+        return response
+    with db() as c:
+        for i,brand,at,mode in c.execute("SELECT id,json_extract(body,'$.brand'),json_extract(body,'$.at'),json_extract(body,'$.mode') FROM stages WHERE project=? ORDER BY rowid DESC",(project,)):
+            response['stages'].append(dict(id=i,brand=brand,at=at,mode=mode))
+        if not response['stages']:
+            return response
+        s=get(c,sid or response['stages'][0]['id'],project)
+        s.pop('material')
+        s['events']=event_list(c,s['id'],after)
+        for report in s['reports']:
+            report['stale']=report['hash']!=digest(s['answers'])
+        for r in s['signals']:
+            r.pop('raw',None)
+        for r in s['answers'].values():
+            r['refN']=len(r.pop('refs'))
+            r.pop('answer')
+            r.pop('trace')
+        response['stage']=s
+    return response
+
+
+def chat(p):
+    if not managed(p):
+        return ''
+    with db() as c:
+        row=c.execute('SELECT body FROM stages WHERE project=? ORDER BY rowid DESC LIMIT 1',(marker(p),)).fetchone()
+        if not row:
+            return ''
+        s=json.loads(row[0])
+        return dump(dict(stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
+            brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
+            gaps=s['gaps'],labels=[(x['question'],x['label'],x['quote']) for x in list(s['answers'].values())[:15]]))
+
+
+def http(h,parts,qs,body=None):
+    try:
+        checked(len(parts)>=4 and parts[1]=='projects','路径无效')
+        p=G.project_dir(parts[2])
+        if not p.is_dir():
+            raise FileNotFoundError
+        op=parts[3]
+        origin=h.headers.get('Origin')
+        if origin and urlsplit(origin).hostname not in ('geo.example.org','localhost','127.0.0.1','192.0.2.10'):
+            return h._json(403,dict(ok=False,error='仅限内部工作区'))
+        if body is not None:
+            checked(isinstance(body,dict) and op=='commands','无效命令')
+            return h._json(200,command(p,body))
+        sid=qs.get('stage',[''])[0]
+        after=int(qs.get('after',['0'])[0])
+        if op=='workspace':
+            return h._json(200,view(p,sid,after))
+        with db() as c:
+            s=get(c,sid,marker(p) or 'missing')
+            if op=='events':
+                return h._json(200,dict(ok=True,events=event_list(c,sid,after),status=s['status'],rev=s['rev']))
+            if op=='observations':
+                return h._json(200,dict(ok=True,item=s['answers'][parts[4]]))
+            if op=='reports':
+                row=c.execute('SELECT html,pdf FROM reports WHERE stage=? AND id=?',(sid,parts[4])).fetchone()
+                if not row:
+                    raise FileNotFoundError
+                pdf=parts[-1]=='pdf'
+                data=row[1] if pdf else row[0].encode('utf8')
+                if not data:
+                    raise FileNotFoundError
+                h.send_response(200)
+                h.send_header('Content-Type','application/pdf' if pdf else 'text/html; charset=utf-8')
+                h.send_header('Content-Length',str(len(data)))
+                h.send_header('Cache-Control','private, no-store')
+                if pdf:
+                    h.send_header('Content-Disposition',"attachment; filename*=UTF-8''"+quote(s['brand']+'-提问洞察.pdf'))
+                h.end_headers()
+                return h.wfile.write(data)
+        raise FileNotFoundError
+    except Conflict as e:
+        h._json(409,dict(ok=False,error=str(e)))
+    except FileNotFoundError:
+        h._json(404,dict(ok=False,error='未找到项目或对应证据'))
+    except (ValueError,TypeError,KeyError,IndexError) as e:
+        h._json(400,dict(ok=False,error=str(e)[:150] if isinstance(e,ValueError) else '请核对参数和委托范围'))
+    except Exception:
+        G.log.exception('v3 http')
+        h._json(500,dict(ok=False,error='未能保存研究，请刷新检查状态'))
+

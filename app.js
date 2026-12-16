@@ -1041,7 +1041,7 @@
         : ((row.tools || row.searches || row.fetches)
           ? "搜" + (row.searches || 0) + " 抓" + (row.fetches || 0)
           : "—");
-      html += '<tr class="dump-run" data-run="' + esc(row.id) + '">' +
+      html += '<tr class="dump-run" data-platform="' + esc(row.platform) + '" data-run="' + esc(row.id) + '">' +
         "<td>" + esc(String(row.query || "").slice(0, 34)) + "</td>" +
         '<td class="dim">' + (row.citations || 0) + "</td>" +
         '<td class="dim">' + (row.recCount || 0) + "</td>" +
@@ -1322,6 +1322,7 @@
   }
 
   function toggleRun(id, tr) {
+    var pid = state.project, platform = tr.dataset.platform, key = JSON.stringify([pid, platform, id]);
     var next = tr.nextElementSibling;
     if (!next || next.getAttribute("data-detail") !== id) return;
     if (!next.hidden) {
@@ -1358,15 +1359,16 @@
       hydrateMd(next);
       next.hidden = false;
     };
-    if (state.research.detail[id]) {
-      paint(state.research.detail[id]);
+    if (state.research.detail[key]) {
+      paint(state.research.detail[key]);
       return;
     }
     next.innerHTML = '<td colspan="' + cols + '"><p class="proj-empty">读取中…</p></td>';
     next.hidden = false;
-    api("projects/" + encodeURIComponent(state.project) + "/research/runs/" + encodeURIComponent(id))
+    api("projects/" + encodeURIComponent(state.project) + "/research/runs/" + encodeURIComponent(id) + "?platform=" + encodeURIComponent(platform))
       .then(function (data) {
-        state.research.detail[id] = data.run;
+        if (state.project !== pid || !next.isConnected || next.hidden) return;
+        state.research.detail[key] = data.run;
         paint(data.run);
       })
       .catch(function (err) {
