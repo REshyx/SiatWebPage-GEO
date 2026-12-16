@@ -236,6 +236,7 @@
   function renderReply(box) {
     var parsed = extractMedia(box.raw);
     renderMd(box.body, parsed.text);
+    Study.references(box.body,parsed.text);
     if (parsed.items.length) box.body.appendChild(mediaSuggest(parsed.items));
   }
 
@@ -3503,11 +3504,13 @@
     if (chat.title) row.title = chat.title;
     if (chat.updated) row.updated = chat.updated;
     if (typeof chat.count === "number") row.count = chat.count;
+    row.stageId=chat.stageId||"";
     row.parent = chat.parent || "";
     return row;
   }
 
   function applyChat(chat, keepScroll) {
+    if((chat.stageId||'')!==Study.stageId())return;
     state.chatId = chat.id;
     state.chatParent = chat.parent || "";
     state.messages = chat.messages || [];
@@ -3519,7 +3522,7 @@
   }
 
   function appendUser(text) {
-    var empty = $("thread").querySelector(":scope > .proj-empty, :scope > .empty-state");
+    var empty = $("thread").querySelector(":scope > .proj-empty, :scope > .empty-state, :scope > .g-start");
     if (empty) empty.remove();
     var turn = document.createElement("div");
     turn.className = "turn";
@@ -3688,24 +3691,10 @@
     var items = state.messages || [];
     if (state.chatParent) box.appendChild(branchBar());
     if (!items.length) {
-      if (state.chatId) {
-        box.appendChild(emptyState({
-          icon: "chat",
-          title: "这场对话还空着",
-          text: "说说这个项目要解决什么。工作台负责讨论和补立项；采集、立项、报告在左边各页。",
-          suggests: [
-            "这批提问还缺哪些问法？帮我补一批",
-            "补 2025 年之后的分省招投标数据",
-            "帮我把立项结论压成一页，给不看技术的人看"
-          ]
-        }));
-      } else {
-        box.appendChild(emptyState({
-          icon: "inbox",
-          title: "还没有打开对话",
-          text: "左边列着这个项目的所有对话，也可以点「新对话」从零开始。"
-        }));
-      }
+      var start=document.createElement('div');
+      start.className='g-start';
+      start.innerHTML=Study.home();
+      box.appendChild(start);
       follow = true;
       return;
     }
@@ -3773,6 +3762,14 @@
       var box = $("proj-list");
       box.innerHTML = "";
       var projects = data.projects || [];
+      var feature=$("g-feature");
+      feature.innerHTML="";
+      projects.filter(p=>p.research).forEach(p=>{
+        const a=document.createElement("a");
+        a.href="#/"+encodeURIComponent(p.id);
+        a.innerHTML="<small>继续研究　/　"+esc(p.name)+"</small><b>"+esc(p.research.brand)+"　→</b><span>"+esc(p.research.goal)+"</span><small>"+p.research.answers+" 条回答（含追问）　·　"+p.research.reports+" 个报告版本</small>";
+        feature.append(a);
+      });
       if (!projects.length) {
         box.appendChild(emptyState({
           icon: "inbox",
@@ -3838,8 +3835,10 @@
 
   function enterProject(id) {
     return api("projects/" + encodeURIComponent(id)).then(function (data) {
+      if(hashId()!==id)return;
       state.project = data.project.id;
-      if (window.Study) Study.openProject(state.project);
+      var studyLoaded=Study.openProject(state.project);
+      $("thread").innerHTML="";$("input").value="";$("chat-toolbar-title").textContent="研究助手";
       $("lobby").hidden = true;
       $("desk").hidden = false;
       var name = data.project.name || data.project.id;
@@ -3884,18 +3883,57 @@
       loadMedia(true);
       loadResearch(true);
       loadWorkbench();
-      return loadChats().then(function () {
-        if (state.chats.length) return openChat(state.chats[0].id);
+      return Promise.all([studyLoaded,loadChats()]).then(function () {
+        if(state.project!==id)return;
+        if(!Study.stageId()&&stageChats().length)return openChat(stageChats()[0].id);
         renderHistory();
         renderChatList();
       });
     });
   }
 
+  function stageChats(){return state.chats.filter(x=>(x.stageId||'')===Study.stageId());}
+  function goHome(){
+    if(state.busy)return;
+    state.chatId=state.chatParent="";state.messages=[];
+    $("chat-toolbar-title").textContent="研究助手";
+    renderChatList();renderHistory();
+  }
+  document.addEventListener("geo-context",function(){
+    if(!state.busy){$("input").value="";goHome();}
+  });
+  $("g-home").addEventListener("click",goHome);
   function renderChatList() {
     var box = $("chat-list");
     box.innerHTML = "";
-    var rows = state.chats || [];
+    var rows = stageChats();
+    const legacy=Study.stageId()?state.chats.filter(x=>!x.stageId):[];
+    if(legacy.length){
+      const archive=document.createElement("details");
+      archive.className="g-older";
+      const title=document.createElement("summary");
+      title.textContent="未绑定委托的旧会话 · "+legacy.length;
+      archive.append(title);
+      legacy.forEach(x=>{
+        const view=document.createElement("button");view.textContent=x.title;
+        view.onclick=async()=>{
+          const pid=state.project,sid=Study.stageId();
+          try{
+            const data=await api("projects/"+encodeURIComponent(pid)+"/chats/"+encodeURIComponent(x.id));
+            if(data.chat.stageId||pid!==state.project||sid!==Study.stageId())return;
+            const d=document.createElement("dialog");
+            d.className="study g-archive";
+            d.innerHTML='<header><strong>旧会话 · 仅读</strong><button>关闭</button></header><div class="team-scroll"></div>';
+            d.querySelector("button").onclick=()=>d.close();
+            d.onclose=()=>d.remove();
+            d.querySelector("div").textContent=data.chat.messages.map(v=>(v.role==="user"?"顾问":v.model||"研究助手")+"\n"+v.content).join("\n\n");
+            document.body.appendChild(d);d.showModal();
+          }catch(e){toast(e.message,true);}
+        };
+        archive.append(view);
+      });
+      box.append(archive);
+    }
     if (!rows.length) {
       var empty = document.createElement("p");
       empty.className = "proj-empty";
@@ -3940,7 +3978,9 @@
 
   function loadChats() {
     if (!state.project) return Promise.resolve();
-    return api("projects/" + encodeURIComponent(state.project) + "/chats").then(function (data) {
+    var chatProject=state.project;
+    return api("projects/" + encodeURIComponent(chatProject) + "/chats").then(function (data) {
+      if(state.project!==chatProject)return;
       state.chats = data.chats || [];
       renderChatList();
     });
@@ -3981,7 +4021,7 @@
     setChatDrawer(false);
     var pid = state.project;
     return api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(id)).then(function (data) {
-      if (state.project !== pid) return;
+      if (state.project !== pid || (data.chat.stageId||"")!==Study.stageId()) return;
       applyChat(data.chat);
     }).catch(function (err) { toast(err.message, true); });
   }
@@ -4004,9 +4044,9 @@
     api("projects/" + encodeURIComponent(state.project) + "/chats", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: "{}"
+      body: JSON.stringify({stageId:Study.stageId()})
     }).then(function (data) {
-      applyChat(data.chat);
+      if((data.chat.stageId||"")===Study.stageId())applyChat(data.chat);
       $("input").focus();
     }).catch(function (err) { toast(err.message, true); });
   }
@@ -4068,9 +4108,9 @@
       state.chatId = "";
       state.chatParent = "";
       state.messages = [];
-      if (state.chats.length) {
+      if (stageChats().length) {
         renderChatList();
-        return openChat(state.chats[0].id);
+        return openChat(stageChats()[0].id);
       }
       renderHistory();
       renderChatList();
@@ -4464,7 +4504,7 @@
       col.classList.toggle("on", on);
       col.hidden = !on;
     });
-    document.querySelectorAll("#desk .rail-nav button").forEach(function (btn) {
+    document.querySelectorAll("#desk .rail-nav button[data-panel]").forEach(function (btn) {
       btn.classList.toggle("on", btn.getAttribute("data-panel") === name);
     });
     if (name === "collect") {
@@ -5600,7 +5640,7 @@
     }).catch(function (err) { toast(err.message, true); });
   });
 
-  document.querySelectorAll("#desk .rail-nav button").forEach(function (btn) {
+  document.querySelectorAll("#desk .rail-nav button[data-panel]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       showPanel(btn.getAttribute("data-panel"));
     });
@@ -5666,7 +5706,7 @@
             }
           });
           if (!known && data.id) {
-            state.chats.unshift({ id: data.id, title: data.title, updated: "", created: "" });
+            state.chats.unshift({ stageId:Study.stageId(), id: data.id, title: data.title, updated: "", created: "" });
           }
           renderChatList();
         }

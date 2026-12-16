@@ -13,9 +13,9 @@
 <body>
   <main id="lobby">
     <header class="lobby-head">
-      <p class="eyebrow">GEO 在线工作区</p>
+      <p class="eyebrow">GEO 研究工作台</p>
       <h1>客户项目</h1>
-      <p class="lede">点进一个项目后，工作区只绑定这一户：对话、采集、资料、媒体和立项都在同一处。</p>
+      <p class="lede">从已有委托继续，或创建项目梳理新问题。</p>
     </header>
     <form id="create-form" class="create-row" autocomplete="off">
       <input id="proj-name" placeholder="新项目名称" maxlength="48" aria-label="新项目名称">
@@ -82,7 +82,7 @@
             新对话
           </button>
         </div>
-        <div class="chat-body">
+        <div class="chat-body rail-hidden">
           <aside class="chat-rail">
             <button type="button" id="btn-new-chat">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
@@ -130,7 +130,7 @@
               </div>
             </form>
           </div>
-          <aside class="study-side" id="study-side" aria-label="首期研究"></aside>
+          <aside class="study-side" id="study-side" aria-label="研究概览"></aside>
           <button type="button" class="chat-scrim" id="chat-scrim" aria-label="关闭对话列表" tabindex="-1"></button>
         </div>
       </section>
@@ -308,11 +308,14 @@
   <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
   <script src="/example_app/vendor/marked.min.js?v=15.0.7"></script>
   <dialog id="study" class="study" aria-label="提问洞察研究"></dialog>
-  <link rel="stylesheet" href="study.css?v=20261216p4c">
-  <script src="special.js?v=20261216p4c"></script>
-  <script src="editions.js?v=20261216p4c"></script>
-  <script src="methods.js?v=20261216p4c"></script>
-  <script src="study.js?v=20261216p4c"></script>
-  <script src="app.js?v=20261216p4c"></script>
+  <link rel="stylesheet" href="study.css?v=20261216p5d">
+  <script src="special.js?v=20261216p5d"></script>
+  <script src="editions.js?v=20261216p5d"></script>
+  <script src="methods.js?v=20261216p5d"></script>
+  <link rel="stylesheet" href="office.css?v=20261216p5d">
+  <script src="home.js?v=20261216p5d"></script>
+  <script src="office.js?v=20261216p5d"></script>
+  <script src="study.js?v=20261216p5d"></script>
+  <script src="app.js?v=20261216p5d"></script>
 </body>
 </html>

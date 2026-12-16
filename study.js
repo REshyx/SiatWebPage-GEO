@@ -64,6 +64,7 @@
         note('已发 '+s.cells.filter(x=>x.attempt&&!x.local).length+' 次请求 · '+s.reports.length+' 份首报 · '+s.editions.length+' 个研判版本'):
         '<p>从品牌或一份资料开始，了解人们会怎样提问，核对三家 AI 的实际回答。</p>'+btn('open','新建研究　→',true)+note('提交研究范围后再确认采集用量。'));
   }
+  let lastStage='';
   async function refresh(keep=true){
     const id=++sequence;
     clearTimeout(timer);
@@ -76,6 +77,8 @@
       if(keep)remember();
       data=result;s=data.stage||null;stage=s?.id||'';
       renderSide();
+      GeoHome.draw(s,project,data);
+      if(lastStage!==stage){lastStage=stage;document.dispatchEvent(new CustomEvent('geo-context'));}
       if(dialog.open)render();
       if(live())timer=setTimeout(refresh,3000);
     }catch(e){
@@ -250,6 +253,25 @@
     if(a==='tab')return switchTab(k);
     if(a==='back'){detail=null;current='';render(true);return;}
     if(a==='open'){
+      if(!s)k='create';
+      if(['notes','cases'].includes(k)){
+        dialog.showModal();switchTab('methods');await methods.action('mtPanel',k);await refresh();return;
+      }
+      if(k.startsWith('ref:')){
+        const [,owner,type,id,code]=k.split(':');
+        if(owner!==stage)return;
+        dialog.showModal();
+        if(type==='answer'){
+          switchTab('answer');await act('detail',id);
+        }else{
+          switchTab('special');await addon.action('lxSelect',id);await addon.action('lxRef',code);
+        }
+        return;
+      }
+      if(k==='pair'){
+        dialog.showModal();switchTab('special');await addon.action('lxSelect',s.labs.at(-1).plan.id);
+        await addon.action('lxPanel','pair');await refresh();return;
+      }
       if(k==='methods')methods.fromChat();
       if(k==='brief'){
         editions.fromChat();k='editions';
@@ -266,6 +288,7 @@
       }
       return;
     }
+    if(a==='create'&&$('btn-send').disabled)throw Error('请等待当前对话完成');
     if(a==='create')return send(a,{brand:val('brand'),goal:val('goal')||'识别用户提问与品牌发现机会',source:val('source'),exclude:val('exclude')},'scope');
     if(a==='discover')return send(a,{web:$('st-web').checked,calls:$('st-web').checked?4:1});
     if(a==='edit')return send(a,{brief:val('brief')},'pool');
@@ -299,12 +322,33 @@
   });
   dialog.addEventListener('change',e=>{
     if(e.target.id==='st-switch'){
+      if($('btn-send').disabled||pending){e.target.value=stage;return;}
       addon.reset();editions.reset();methods.reset();draft={};stage=e.target.value;tab='scope';detail=null;lastError='';refresh(false);
     }
   });
   dialog.addEventListener('cancel',remember);
-  window.Study={stageId:()=>stage,openProject(id){
-    addon.reset();editions.reset();methods.reset();++sequence;clearTimeout(timer);dialog.close();dialog.innerHTML='';tab='';stage='';project=id;detail=null;data={files:[],batches:[]};draft={};s=null;
-    document.body.classList.remove('st-managed');lastError='';side.innerHTML='';refresh(false);
+  function references(box,content){
+    if(!s||!box.closest('#thread'))return;
+    const refs=new Map();
+    for(const k of new Set(content.match(/\b(?:E\d{2,3}|[ABC]\d+[HL]|R\d{2,3})\b/g)||[])){
+      const base=Object.values(s.answers).find(a=>a.code===k);
+      const labs=s.labs.filter(l=>l.answers[k]);
+      if(base)refs.set(k,'answer:'+base.id);
+      else if(labs.length===1)refs.set(k,'lab:'+labs[0].plan.id+':'+k);
+    }
+    if(!refs.size)return;
+    const row=document.createElement('div');
+    row.className='g-refs';row.textContent='回查原答';
+    for(const [label,id] of refs){
+      const b=document.createElement('button');
+      b.textContent=label;b.type='button';b.dataset.studyOpen='ref:'+stage+':'+id;row.append(b);
+    }
+    box.append(row);
+  }
+  window.Study={references,stageId:()=>stage,async prefill(name,goal){
+    await act('open','create');$('st-brand').value=name;$('st-goal').value=goal;
+  },project:()=>project,home:()=>GeoHome.home(s,project),openProject(id){
+    addon.reset();editions.reset();methods.reset();++sequence;clearTimeout(timer);dialog.close();dialog.innerHTML='';tab='';lastStage=stage='';project=id;$('g-context').innerHTML='';detail=null;data={files:[],batches:[]};draft={};s=null;
+    document.body.classList.remove('st-managed');lastError='';side.innerHTML='';return refresh(false);
   }};
 })();

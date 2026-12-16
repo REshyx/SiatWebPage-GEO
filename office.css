@@ -1,0 +1,135 @@
+/* Research workspace */
+.geo-logo,.g-over,#g-context,.g-sub,.g-team,.g-team button,.g-btns,.g-mobile{display:flex;align-items:center;gap:9px}
+.geo-logo{font-size:16px;font-weight:700;padding:6px 7px 15px;color:#173858}
+.geo-logo b{background:#185899;color:white;font-size:19px;border-radius:8px;padding:4px 7px}
+.g-over,.g-sub,#g-context{justify-content:space-between}
+.rail .g-team{display:grid;margin-top:6px;padding-top:7px;border-top:1px solid var(--line);gap:2px}
+.g-team button,.g-mobile button,.g-over button,.g-summary button,#g-context button,.g-sub button,#g-home,#g-space{background:transparent;color:var(--accent);border:none;font:500 13px/1.5 var(--font);padding:6px 9px;box-shadow:none}
+.g-team button:hover,.g-summary button:hover,#g-context button:hover,.g-btns button:hover{background:#e5effc}
+.g-team button{color:#075f65;justify-content:flex-start}
+.g-mobile{display:none}
+.g-path{display:grid;gap:1px;order:1}
+.rail-nav button:not([data-panel=chat]),.rail-nav .rail-sep{order:2}
+.g-over{font-size:12px;color:var(--muted);padding-left:10px}
+.g-history{min-height:94px;flex:1 0 auto;border-top:1px solid var(--line);margin-top:6px}
+.g-history .chat-list{max-height:240px}
+.g-history .proj-empty{margin:0;border:none;background:none;padding:4px 10px;text-align:left;font-size:12px}
+.rail-updated,.chat-toolbar .clear-project,#g-context:empty{display:none}
+.chat-body .chat-main{min-width:0}
+#g-context{border-bottom:1px solid var(--line);padding:5px 24px;font-size:13px;background:#fbfdff;color:var(--muted)}
+#g-context b{color:var(--ink)}
+#g-context>div{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#g-context button{flex:none}
+.g-start{width:100%;max-width:830px;margin-inline:auto}
+.g-intro{font:14px/1.76 var(--font);color:#233f58;overflow-wrap:anywhere;padding:4px 6px 0}
+.g-label,.g-ask small{color:#037471;font-weight:600;font-size:12.5px}
+.g-intro h1{font-size:23px;color:#0e2e50;line-height:1.45;letter-spacing:-.3px;margin:9px 0}
+.g-intro p{margin:7px 0}
+.g-intro p span{background:#fff2df;color:#805411;font-size:12px;padding:3px 7px;border-radius:5px}
+.g-btns{flex-wrap:wrap;margin:10px 0}
+.g-btns button,.g-summary a{font:500 13px/1.6 var(--font);background:#eff5fc;border:1px solid transparent;color:var(--accent);text-decoration:none;padding:6px 11px;border-radius:7px;white-space:normal}
+.g-sub{border-top:1px solid var(--line);padding-top:13px;margin-top:21px;font-size:16px}
+.g-table{border:1px solid #dbe5ee;overflow:auto;border-radius:10px;margin-top:13px}
+.g-table table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}
+.g-table th,.g-table td{padding:7px 12px;font-weight:400}
+.g-table th{background:#f3f7fb;color:#4f647b;font-weight:600}
+.g-table td{border-top:1px solid #e9eff6}
+.g-table td:not(:last-child){white-space:nowrap}
+.g-ask{margin-top:18px}
+.g-ask button{border-color:#cfdfee;background:white;border-radius:20px}
+.g-warn{color:var(--warn)}
+#study-side{background:#f9fbfe;color:#213d59;padding:20px 18px;width:300px}
+#study-side .g-summary h2{font-size:17px;margin:0 0 18px}
+#study-side .g-summary h3{font-size:14px;margin:7px 0 10px;line-height:1.6}
+.g-progress{height:5px;background:#e2eaf3;border-radius:4px;margin:14px 0 5px}
+.g-progress span{display:block;background:var(--accent);height:100%;border-radius:4px}
+.g-counts{display:grid;grid-template-columns:repeat(3,1fr);margin:12px 0}
+#study-side .g-counts button{font-size:12px;color:var(--muted);padding:3px 4px;display:block}
+.g-counts b{display:block;font-size:20px;color:var(--ink)}
+.g-summary section{padding:12px 0;border-block-start:1px solid var(--line)}
+#study-side .g-summary a{display:block;margin:8px 0;background:#edf3fb;overflow-wrap:anywhere}
+.g-summary p{font-size:13px;color:#456079}
+#study-side summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:13px}
+body.g-expanded #study-side{display:none}
+.g-team{flex-wrap:wrap}
+#lobby .g-team button{border:1px solid #d2e3ed;background:white;padding:9px 13px}
+#lobby .g-team{margin:15px 0}
+#g-feature{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+#g-feature a{border:1px solid #cbdff3;display:grid;gap:8px;background:linear-gradient(115deg,#edf6ff,white);padding:20px;color:#254361;border-radius:14px;font-size:14px;text-decoration:none}
+#g-feature b{font-size:21px;color:var(--accent)}
+#g-feature small{color:#45678b}
+#g-feature a:hover{border-color:var(--accent)}
+@media(min-width:1000px){
+  .rail{overflow:auto;scrollbar-width:thin;flex-basis:224px;width:224px;padding:12px;background:#f6f9fd}
+  .rail-nav button{padding:6px 10px;min-height:33px}
+  .rail-nav .rail-sep{display:none}
+  .rail-nav button[data-panel=chat]{order:0}
+  .rail-nav button[data-panel=collect],.rail-nav button[data-panel=analysis]{font-size:12px;color:var(--muted)}
+  .rail-nav button[data-panel=collect] .rail-label:before,.rail-nav button[data-panel=analysis] .rail-label:before{content:'旧版'}
+  .chat-body .chat-rail,#btn-chat-menu{display:none}
+  #composer .ed-brief{align-self:flex-start;width:auto;padding:5px 10px}
+  .rail .rail-proj{padding:0 7px 12px;margin-bottom:7px}
+  .rail-name b{max-width:165px}
+  .rail-foot{padding:0}
+}
+@media(max-width:1220px){
+  body.g-expanded #study-side{display:block;position:absolute;inset:0 0 0 auto;z-index:10;box-shadow:-5px 6px 24px #2343}
+  .chat-body{position:relative}
+}
+@media(max-width:999px){
+  .rail .g-history,.rail .g-path,.rail .g-team,.geo-logo{display:none}
+  .g-mobile{display:flex;flex-wrap:wrap}
+  .chat-rail #chat-list{display:flex;flex-direction:column}
+}
+@media(max-width:650px){
+  #g-context{padding:4px 12px}
+  .chat-toolbar-title,#btn-chat-new svg{display:none}
+  #g-home,#g-space{font-size:12px;padding:3px}
+  .g-intro{padding:0;font-size:13.5px}
+  .g-intro h1{font-size:19px}
+  .g-table td,.g-table th{font-size:12px;padding:5px}
+  .g-btns{gap:5px}
+  .g-btns button{font-size:12px;padding:6px 8px}
+  .chat-toolbar{gap:7px}
+  .g-label{font-size:12px}
+}
+.team-scroll{padding:20px 26px 50px;overflow:auto;flex:1}
+.team-dialog #tm-alert:not(:empty){padding:8px 20px;color:var(--bad);background:var(--bad-soft)}
+.team-dialog nav .primary{color:var(--accent);background:transparent;border-color:var(--accent)}
+.team-dialog header strong{white-space:nowrap}
+.team-dialog input[type=checkbox]{accent-color:var(--accent)}
+@media(max-width:680px){.team-scroll{padding:12px}.team-dialog header{font-size:11px;gap:4px}.team-dialog header strong{font-size:14px}}
+.g-close{display:none}
+@media(max-width:1220px){.g-close{display:block;margin-left:auto}}
+@media(min-width:1000px){
+  .rail .rail-nav button{min-height:30px;padding-block:5px}
+  .rail .rail-proj{padding-bottom:4px}
+  .rail .g-history{min-height:80px}
+  #composer .composer-tools{position:relative}
+  #composer .ed-brief{position:absolute;right:104px;bottom:5px}
+  #composer .hint{display:none}
+  #composer .composer-bar{padding-right:0}
+  #composer #btn-send{margin-left:auto}
+}
+@media(max-width:1270px) and (min-width:1000px){
+  #composer .ed-brief{position:static}
+}
+@media(max-width:540px){
+  .chat-main #composer .ed-brief{font-size:12px}
+  .chat-main .composer-sum{max-width:142px}
+  #composer .effort-pick{font-size:0}
+  #composer #effort{font-size:12px;width:65px}
+  #composer #btn-send{min-width:44px}
+  .g-table td:not(:last-child){white-space:normal}
+}
+.g-archive .team-scroll{white-space:pre-wrap;line-height:1.8}
+.g-older{font-size:12px;cursor:pointer;padding:6px}
+.g-older button{white-space:normal;width:100%;text-align:left;font-size:12px}
+@media(max-width:540px){
+  #composer #composer-sum{min-width:0;flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  #composer .composer-bar{gap:6px}
+  .g-intro h1{text-wrap:balance}
+}
+.g-refs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:16px 0 8px;font-size:12px;color:var(--muted)}
+.g-refs button{color:var(--accent);border:1px solid #dbe7f7;border-radius:6px;background:#f2f7fd;padding:4px 8px;font-size:12px}
+.g-refs button:hover{background:#e4effd}
