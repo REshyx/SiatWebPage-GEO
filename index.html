@@ -8,14 +8,14 @@
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#1d4e89">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4e89'/%3E%3Ctext x='16' y='22.5' text-anchor='middle' font-family='Segoe UI,Arial,sans-serif' font-size='19' font-weight='700' fill='%23ffffff'%3EG%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=20261216ux2">
+  <link rel="stylesheet" href="style.css?v=20261216guide2">
 </head>
 
 <body>
   <main id="lobby">
     <header class="lobby-head">
       <div class="l-brand"><span class="mark">G</span> GEO 研究工作台</div>
-      <div class="l-team"></div>
+      <div class="lobby-links"><button type="button" data-guide="lobby">使用手册</button><div class="l-team"></div></div>
     </header>
     <div class="l-title"><div><h1>客户项目</h1><p>选择一个项目继续研究，或从新的业务问题开始。</p></div>
       <button id="start-project" type="button" class="solid">＋ 新建项目</button></div>
@@ -33,6 +33,7 @@
       <span id="proj-title"></span>
       <div class="stage-actions"><select aria-label="切换研究委托" id="st-switch" hidden></select>
         <button type="button" data-study-open="create" id="add-stage">＋ 新委托</button>
+        <button id="manual" type="button" data-guide="manual" aria-label="打开使用手册" title="使用手册"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10 5Q6 2 2 4v12q4-2 8 1 4-3 8-1V4q-4-2-8 1v12"/></svg><span>手册</span></button>
         <button type="button" id="g-space" aria-label="研究概览" title="研究概览"></button></div>
     </header>
     <div class="workspace-body">
@@ -52,6 +53,7 @@
               <div class="chat-toolbar section-toolbar">
                 <button type="button" id="g-home" title="返回研究首页">研究工作台</button>
                 <span class="chat-toolbar-title" id="chat-toolbar-title"></span>
+                <button type="button" class="guide-trigger" data-guide="chat">工作台指引</button>
                 <button type="button" class="study-launch" data-study-open="plan">研究计划</button>
               </div>
             <div id="thread" class="thread"></div>
@@ -59,15 +61,19 @@
               <textarea id="input" rows="2" placeholder="说说要讨论的事，或让我读资料、检索。" aria-label="输入消息"></textarea>
               <div class="composer-tools">
                 <div id="composer-more" class="composer-more" hidden>
-                  <div class="tool-line">
-                    <span class="label">模型</span>
-                    <div id="models" class="chips"></div>
-                    <button type="button" id="btn-model-all" class="mini">全选 / 只留一个</button>
+                  <div class="lead-config">
+                    <label>对话主模型<select id="lead-model"></select></label>
+                    <label>其他模型协作<select id="consult-mode">
+                      <option value="light">按需调用轻量模型</option>
+                      <option value="off">不调用其他模型</option>
+                      <option value="all">本次也可用旗舰模型</option>
+                    </select></label>
                   </div>
+                  <small id="lead-hint"></small>
                 </div>
                 <div class="composer-bar">
                   <button type="button" id="btn-composer-more" class="composer-sum" aria-expanded="false">
-                    <span id="composer-sum">对话模型</span>
+                    <span id="composer-sum">主模型</span>
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   </button>
                 <button type="button" class="ed-brief" data-study-open="brief" title="将输入框中的问题带入独立简报">研究简报</button>
@@ -129,15 +135,18 @@
   </aside>
   <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
   <script src="/example_app/vendor/marked.min.js?v=15.0.7"></script>
-  <link rel="stylesheet" href="study.css?v=20261216ux2">
-  <script src="special.js?v=20261216ux2"></script>
-  <script src="editions.js?v=20261216ux2"></script>
-  <script src="methods.js?v=20261216ux2"></script>
-  <link rel="stylesheet" href="office.css?v=20261216ux2">
-  <link rel="stylesheet" href="workspace.css?v=20261216ux2">
-  <script src="home.js?v=20261216ux2"></script>
-  <script src="office.js?v=20261216ux2"></script>
-  <script src="study.js?v=20261216ux2"></script>
-  <script src="app.js?v=20261216ux2"></script>
+  <link rel="stylesheet" href="study.css?v=20261216guide2">
+  <script src="special.js?v=20261216guide2"></script>
+  <script src="editions.js?v=20261216guide2"></script>
+  <script src="methods.js?v=20261216guide2"></script>
+  <link rel="stylesheet" href="office.css?v=20261216guide2">
+  <link rel="stylesheet" href="workspace.css?v=20261216guide2">
+  <link rel="stylesheet" href="guide.css?v=20261216guide2">
+  <script src="handbook.js?v=20261216guide2"></script>
+  <script src="guide.js?v=20261216guide2"></script>
+  <script src="home.js?v=20261216guide2"></script>
+  <script src="office.js?v=20261216guide2"></script>
+  <script src="study.js?v=20261216guide2"></script>
+  <script src="app.js?v=20261216guide2"></script>
 </body>
 </html>

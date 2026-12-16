@@ -4,7 +4,7 @@
     project: "",
     busy:false,
     models: [],
-    pickedModels: {},
+    catalog: [],
     chatId: "",
     chatParent: "",
     chats: [],
@@ -228,9 +228,54 @@
     Study.references(box.body,box.raw);
   }
   function shortModel(name) {
-    var text = String(name || "");
-    var cut = text.lastIndexOf("/");
-    return cut >= 0 ? text.slice(cut + 1) : text;
+    const row=state.catalog.find(r=>r.id===name);
+    if(!row)return String(name||"").split("/").pop();
+    return row.provider==="deepseek"?"DeepSeek":(row.provider==="qwen"?"千问":"豆包")+(row.tier==="light"?"轻量":"旗舰");
+  }
+
+  function showChapters(box,ids){
+    if(!box.pane||!ids?.length)return;
+    if(!box.manual){
+      box.manual=document.createElement("div");
+      box.manual.className="guide-refs";
+      box.pane.append(box.manual);
+    }
+    box.manual.replaceChildren("参考手册");
+    for(const n of ids){
+      if(!window.Handbook[n])continue;
+      const b=document.createElement("button");
+      b.type="button";b.textContent=window.Handbook[n].title;
+      b.onclick=()=>Guide.read(n);
+      box.manual.appendChild(b);
+    }
+  }
+
+  function reviewLog(box,entry) {
+    if(!box.pane||!entry?.model)return;
+    if(!box.notes){
+      box.notes=new Map();
+      box.record=document.createElement("details");
+      box.record.className="consult-log";
+      box.pane.insertBefore(box.record,box.body);
+    }
+    box.notes.set(entry.model,entry);
+    const el=box.record,summary=document.createElement("summary");
+    const items=Array.from(box.notes.values());
+    const ongoing=items.find(x=>x.status==="running");
+    const bad=items.filter(x=>x.status==="failed").length;
+    summary.textContent=ongoing?"正在请"+shortModel(ongoing.model)+"协作…":
+      "协作记录　"+items.map(x=>shortModel(x.model)).join("、")+(bad?"　"+bad+" 次未完成":"");
+    el.replaceChildren(summary);
+    for(const item of items){
+      const line=document.createElement("p"),label=document.createElement("b");
+      label.textContent=shortModel(item.model)+"　"+item.role+(item.tokens?"　"+item.tokens+" tokens":"");
+      label.title=item.model;
+      line.append(label,document.createTextNode(item.opinion||(item.status==="failed"?"协作未完成，未采用该模型意见。":"核对中…")));
+      el.append(line);
+    }
+    const note=document.createElement("small");
+    note.textContent="仅供本轮研判，未计入正式回答样本。";
+    el.append(note);
   }
 
   function actionBtn(label, tip, fn) {
@@ -256,7 +301,7 @@
     var row = state.chats.filter(function (item) { return item.id === chat.id; })[0];
     if (!row) {
       row = {
-        id: chat.id, title: chat.title || "新对话", created: chat.created || "",
+        stageId:chat.stageId||"", id: chat.id, title: chat.title || "新对话", created: chat.created || "",
         updated: chat.updated || "", count: 0, parent: chat.parent || ""
       };
       state.chats.unshift(row);
@@ -489,6 +534,8 @@
           pane.think.hidden = false;
           pane.thinkBody.textContent = row.think;
         }
+        showChapters(pane,row.chapters);
+        (row.consultations||[]).forEach(x=>reviewLog(pane,x));
         paintReply(pane, row.content || "");
       });
     }
@@ -734,66 +781,35 @@
     return { el: el, meta: meta, body: body };
   }
 
-  function chipBox(id, items, picked, labelKey, valueKey, onChange) {
-    var box = $(id);
-    if (!box) return;
-    box.innerHTML = "";
-    items.forEach(function (item) {
-      var value = item[valueKey];
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "chip" + (picked[value] ? " on" : "");
-      btn.textContent = item[labelKey];
-      btn.title = value;
-      btn.addEventListener("click", function () {
-        picked[value] = !picked[value];
-        btn.classList.toggle("on", !!picked[value]);
-        if (onChange) onChange();
-      });
-      box.appendChild(btn);
-    });
+  const lead=$("lead-model"),mode=$("consult-mode");
+  function updateComposerSum(){
+    const name=shortModel(lead.value)||"主模型";
+    const label=mode.value==="off"?"单独回答":mode.value==="all"?"含旗舰":"按需协作";
+    $("composer-sum").textContent=name+" · "+label;
+    $("btn-composer-more").title="对话主模型和协作范围";
+    $("lead-hint").textContent=mode.value==="off"?"仅由主模型回答。正式研究各环节仍按各自的清单执行。":
+      "仅由主模型回复。可将子任务和必要摘要交给其他模型，每轮最多 2 次，另计用量。"+(mode.value==="all"?"旗舰授权仅本轮有效。":"");
   }
-
-  function selected(map) {
-    return Object.keys(map).filter(function (k) { return map[k]; });
+  lead.onchange=()=>{
+    try{localStorage.setItem("geo.lead",lead.value);}catch{}
+    updateComposerSum();
+  };
+  mode.onchange=()=>{
+    if(mode.value!=="all")try{localStorage.setItem("geo.consult",mode.value);}catch{}
+    updateComposerSum();
+  };
+  function defaultMode(){
+    try{return localStorage.getItem("geo.consult")==="off"?"off":"light";}catch{return "light";}
   }
-
-
-  function savePicks(){
-    try{localStorage.setItem("geo.pickedModels",JSON.stringify(state.pickedModels));}catch{}
-  }
-  function loadPicks(key) {
-    try {
-      return JSON.parse(localStorage.getItem(key) || "null") || {};
-    } catch (err) {
-      return {};
-    }
-  }
-
-  function updateComposerSum() {
-    var models = selected(state.pickedModels);
-
-    $("composer-sum").textContent=models.length>1?models.length+" 个模型":models.length?shortModel(models[0]):"请选择模型";
-  }
-  function renderModelChips() {
-    chipBox("models", (state.models || []).map(function (m) {
-      return { id: m, label: shortModel(m) };
-    }), state.pickedModels, "label", "id", function () {
-      savePicks();
-      updateComposerSum();
-    });
-  }
-
   function boot() {
     api("models").then(function (data) {
-      state.models = data.models || [];
-      var saved = loadPicks("geo.pickedModels");
-      state.models.forEach(function (m) {
-        if (typeof saved[m] === "boolean") state.pickedModels[m] = saved[m];
-      });
-      var any = state.models.some(function (m) { return state.pickedModels[m]; });
-      if (!any && state.models[0]) state.pickedModels[state.models[0]] = true;
-      renderModelChips();
+      state.models=data.models||[];
+      state.catalog=data.catalog||[];
+      let saved="";
+      try{saved=localStorage.getItem("geo.lead");}catch{}
+      const chosen=state.models.includes(saved)?saved:data.default_model||state.models[0];
+      lead.replaceChildren(...state.models.map(m=>new Option(state.catalog.find(x=>x.id===m)?.label||m,m,false,chosen===m)));
+      mode.value=defaultMode();
       if (data.default_effort) $("effort").value = data.default_effort;
       updateComposerSum();
     }).catch(function (err) {
@@ -837,21 +853,6 @@
         var thread = $("thread");
         if (thread && nearBottom(thread, 260)) stickThread(true);
       });
-    });
-  }
-
-  var modelAll = $("btn-model-all");
-  if (modelAll) {
-    modelAll.addEventListener("click", function () {
-      var chosen = selected(state.pickedModels);
-      var total = (state.models || []).length;
-      var keepAll = chosen.length < total;
-      (state.models || []).forEach(function (m, i) {
-        state.pickedModels[m] = keepAll ? true : i === 0;
-      });
-      renderModelChips();
-      savePicks();
-      updateComposerSum();
     });
   }
 
@@ -1357,6 +1358,9 @@
         return;
       }
       var box = ensure(data.model);
+      if(event==="manual"){showChapters(box,data.chapters);return;}
+      if(event==="consult"){reviewLog(box,data.item);stickThread();return;}
+      if(event==="tool_turn"){paintReply(box,"");return;}
       if (event === "status") box.meta.textContent = data.text || "";
       if (event === "think" && box.thinkBody) {
         box.think.hidden = false;
@@ -1368,7 +1372,7 @@
         if (box.pane) box.pane.classList.add("streaming");
         paintReply(box, (box.raw || "") + (data.text || ""));
       }
-      if (event === "tool") box.meta.textContent = (data.name || "工具") + (data.path ? " · " + data.path : "");
+      if (event === "tool") box.meta.textContent = (data.name==="consult_model"?"协调其他研究模型":data.name==="read_manual"?"查阅使用手册":data.name || "工具") + (data.path ? " · " + data.path : "");
       if (event === "search") {
         var bits = ["检索 " + (data.query || "")];
         if (data.engine) bits.push(data.engine);
@@ -1381,7 +1385,7 @@
       if (event === "error") {
         box.body.classList.add("err");
         box.body.classList.remove("md");
-        box.raw = (box.raw || "") + (data.text || "出错");
+        box.raw = data.text || "出错";
         box.body.textContent = box.raw;
         if (live) live.mark(data.model, true);
       }
@@ -1408,6 +1412,7 @@
 
   function setBusy(flag) {
     state.busy = !!flag;
+    lead.disabled=mode.disabled=flag;
     var btn = $("btn-send");
     btn.disabled = !!flag;
     btn.classList.toggle("busy", !!flag);
@@ -1476,23 +1481,26 @@
     ev.preventDefault();
     if (state.busy || !state.project) return;
     var message = $("input").value.trim();
-    var models = selected(state.pickedModels);
+    const primary=lead.value;
     if (!message) return;
-    if (!models.length) { toast("至少选一个模型", true); return; }
+    if (!primary) { toast("请先选择对话主模型", true); return; }
     cancelRecover();
     var pid = state.project;
     var chatsBefore = (state.chats || []).map(function (row) { return row.id; });
     setBusy(true);
     appendUser(message);
     $("input").value = "";
-    var live = mountSwitch(models);
+    var live = mountSwitch([primary]);
     var body = {
       message: message,
-      models: models,
+      model:primary,
+      consult:mode.value,
       effort: $("effort").value || "high",
       stageId: window.Study ? Study.stageId() : "",
       chat: state.chatId || ""
     };
+    if(mode.value==="all"){mode.value=defaultMode();updateComposerSum();}
+    if(!composerMore.hidden)composerToggle.click();
     var failed = null;
     fetch("/geo/api/projects/" + encodeURIComponent(state.project) + "/chat", {
       method: "POST",

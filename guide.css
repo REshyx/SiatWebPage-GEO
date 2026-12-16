@@ -1,0 +1,72 @@
+.lead-config,.lobby-links,#guide-reader header,#guide-reader footer,#guide-reader nav{display:flex;align-items:center;gap:10px}
+.lobby-links{flex-wrap:wrap}
+.lead-config label{display:flex;align-items:center;gap:8px;min-width:0;flex:1;font-size:13px;color:var(--muted);white-space:nowrap}
+.lead-config select{min-width:0;width:auto;flex:1;font-size:13px;padding:6px}
+#lead-hint,.consult-log small{font-size:12px;color:var(--muted)}
+#composer-more{padding:4px 1px 10px}
+#composer-sum{white-space:nowrap}
+.consult-log{padding:7px 11px;margin:6px 0 12px;border:1px solid var(--line);background:var(--paper-2);border-radius:9px;color:var(--ink-2);font:13px/1.65 var(--font);overflow-wrap:anywhere}
+.consult-log summary{cursor:pointer;color:#126661}
+.consult-log p{margin:8px 0}
+.consult-log b{display:block;font-weight:550;font-size:12px}
+#manual,.guide-trigger,.study .guide-trigger{background:none;color:var(--accent);font:13px/1.5 var(--font);padding:6px 9px;border:1px solid transparent;white-space:nowrap}
+.guide-trigger::before{content:"?";font:bold 11px/15px Arial;text-align:center;border:1px solid currentColor;width:15px;height:15px;border-radius:50%}
+#manual:hover,.guide-trigger:hover,.study .guide-trigger:hover{background:var(--accent-soft)}
+.chat-toolbar .guide-trigger{margin-left:auto}
+.chat-toolbar .study-launch{margin-left:0}
+#guide-reader{padding:0;border:0;box-shadow:-10px 0 42px #0c263823;background:white;color:var(--ink-2);width:min(418px,100vw);height:100dvh;max-width:100vw;max-height:100dvh;inset:0 0 0 auto;margin:0}
+#guide-reader.guide-chapter{width:min(660px,100vw)}
+#guide-reader[open]{display:flex;flex-direction:column}
+#guide-reader::backdrop{background:#112d4b36}
+#guide-reader header{justify-content:space-between;padding:12px 22px;border-bottom:1px solid var(--line);color:var(--ink)}
+#guide-reader .guide-body{overflow:auto;padding:22px 24px 36px;overscroll-behavior:contain;line-height:1.8;font-size:14px}
+#guide-reader h2{font-size:21px;line-height:1.5;margin:2px 0 14px;color:var(--ink)}
+#guide-reader h3{font-size:15px;margin:22px 0 3px;color:var(--ink)}
+#guide-reader p{margin:3px 0 12px}
+#guide-reader small{display:block;color:var(--muted);font-size:12px}
+#guide-reader a{color:var(--accent)}
+#guide-reader footer{flex-wrap:wrap;margin-top:28px;padding-top:15px;border-top:1px solid var(--line);justify-content:space-between}
+#guide-reader button{font:500 13px/1.55 var(--font);color:var(--accent);white-space:normal;text-align:left}
+#guide-reader [data-gd=go]{color:white;background:var(--accent);border-color:var(--accent)}
+#guide-reader nav{margin-bottom:18px}
+#guide-reader .guide-results{display:grid;gap:1px;margin-top:12px}
+#guide-reader .guide-results button{justify-content:flex-start;align-items:baseline;gap:13px;padding:11px 6px;font-size:14px;border:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--ink)}
+#guide-reader .guide-results button:hover{background:var(--paper-2)}
+#guide-reader .guide-results span{font:12px var(--mono);color:var(--teal)}
+#guide-reader table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.65;table-layout:fixed;margin:14px 0}
+#guide-reader td,#guide-reader th{padding:9px;border:1px solid var(--line);vertical-align:top;text-align:left;overflow-wrap:anywhere}
+#guide-reader th{background:var(--paper-2)}
+#guide-reader tr>*:first-child{width:23%;font-weight:550}
+@media(max-width:1140px){.lead-config{flex-direction:column;align-items:stretch}}
+@media(max-width:800px){
+ #manual{padding:5px}
+ #manual span{display:none}
+ #st-switch{width:31vw}
+ .lobby-links,.l-team{gap:6px;flex-wrap:wrap}
+ .lobby-links button{font-size:12px;padding:7px 9px}
+ .study header .guide-trigger,.chat-toolbar .guide-trigger{font-size:12px;gap:4px;padding:4px}
+ .team-dialog .guide-trigger::before{display:none}
+ #guide-reader .guide-body{padding:16px}
+ #guide-reader td,#guide-reader th{padding:6px}
+ #study header strong{font-size:15px}
+ .chat-toolbar-title{flex:0 1 auto;min-width:0}
+ #g-home{white-space:nowrap;font-size:14px}
+ #btn-composer-more{max-width:38vw}
+ #composer-more{max-height:33dvh}
+}
+@media(max-width:415px){
+ #composer-sum{font-size:11px}
+ #btn-composer-more{max-width:37vw;gap:2px;padding:5px 4px}
+ #btn-send{min-width:32px;padding:7px}
+ .chat-toolbar .study-launch{padding:6px 8px}
+ .team-dialog header{gap:4px;padding:8px;flex-wrap:wrap}
+}
+@media(max-width:359px){
+ .chat-toolbar .guide-trigger::before,#study .guide-trigger::before{display:none}
+ .lead-config label{font-size:12px}
+ #st-switch{width:24vw}
+ #composer .ed-brief{padding:4px 3px}
+}
+
+.guide-refs{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:12px 0 0;font-size:12px;color:var(--muted)}
+.guide-refs button{color:var(--accent);background:var(--paper-2);padding:5px 8px;white-space:normal;font:12px/1.6 var(--font)}

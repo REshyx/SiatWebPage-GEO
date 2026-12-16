@@ -104,7 +104,7 @@
    clearTimeout(timer);
    const visible=data?Object.keys(tabs).filter(k=>k==='library'||(k==='leads'?data.leads:k==='budget'?admin():data.topics)):[];
    if(data&&!visible.includes(page))page=visible[0];
-   dialog.innerHTML='<header><strong>团队研究空间</strong>'+(data?esc(data.user.name)+btn('logout','退出'):'')+btn('dismiss','关闭')+'</header>'+
+   dialog.innerHTML='<header><strong>团队研究空间</strong><button type="button" class="guide-trigger" data-guide="'+(data?page:'login')+'">指引</button>'+(data?esc(data.user.name)+btn('logout','退出'):'')+btn('dismiss','关闭')+'</header>'+
      (data?'<nav>'+visible.map(k=>btn('tab',tabs[k],k,page===k)).join('')+btn('refresh','刷新')+'</nav>':'')+
      '<div role="alert" id="tm-alert">'+esc(error)+'</div><div class="team-scroll">'+(data?({team,add,library,leads,budget})[page]():login())+'</div>';
    if(data&&page==='team'&&data.topics?.some(t=>t.state==='queued'&&!t.reason)&&dialog.open){

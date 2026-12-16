@@ -257,7 +257,7 @@
     const title=({scope:'业务与资料',pool:'用户与提问',answer:'采集与证据',special:'分析与研究',plan:'研究计划',content:'内容生产',log:'用量与记录'})[group]||names[group];
     const tabs=s&&({scope:['scope','create'],answer:['sample','answer'],editions:['editions','report']})[group];
     GeoHome.active(group);
-    let h='<header><strong>'+title+'</strong>'+btn('close','返回对话')+'</header>';
+    let h='<header><strong>'+title+'</strong><button type="button" class="guide-trigger" data-guide="'+tab+'">本页指引</button>'+btn('close','返回对话')+'</header>';
     if(tabs)h+='<nav>'+tabs.map(k=>'<button data-act="tab" data-key="'+k+'" class="'+(tab===k?'active':'')+'">'+({scope:'当前业务',create:'新建委托',editions:'综合报告',report:'提问洞察首报'})[k]||names[k]+'</button>').join('')+'</nav>';
     if(s&&(live()||['unknown','paused'].includes(s.status)||['log','plan'].includes(tab)))h+=
       '<div class="st-progress"><span>'+esc(status[s.status])+' · '+s.cells.filter(j=>j.attempt&&!j.local).length+' 次已发'+(left?' · '+left+' 项待完成':'')+'</span>'+
@@ -281,6 +281,11 @@
       const section=dialog.querySelector('.mt-nav .primary')?.dataset.key;
       if(['cases','notes'].includes(section))GeoHome.active(section);
     }
+    const sub=dialog.querySelector('[data-act=lxPanel].primary,[data-act=edPanel].primary,[data-act=mtPanel].primary')?.dataset.key;
+    const key=tab==='answer'&&detail?'evidence':sub?tab+'.'+sub:tab;
+    const trigger=dialog.querySelector('header [data-guide]');
+    trigger.dataset.guide=key;
+    trigger.title=Guide.title(key);
     $('st-scroll').scrollTop=old;
     if(reset)dialog.querySelector('nav .active')?.scrollIntoView({inline:'nearest',block:'nearest'});
     if(live()||['unknown','paused'].includes(s?.status))dialog.querySelectorAll('#st-scroll button').forEach(b=>{if(!filesPanel.contains(b)&&!['filter','tab','detail','back','prioritize','create','lxPanel','lxRef','lxBack','lxSelect','edPanel','edOpen','edUnit','edBack','edRef','edDiff','edExtra'].includes(b.dataset.act))b.disabled=true;});
@@ -421,7 +426,7 @@
     }
     box.append(row);
   }
-  window.Study={open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
+  window.Study={progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
     await act('open','create');$('st-brand').value=name;$('st-goal').value=goal;
   },project:()=>project,home:()=>GeoHome.home(s,project),openProject(id){
     addon.reset();editions.reset();methods.reset();++sequence;clearTimeout(timer);leave();parkFiles();dialog.innerHTML='';files=[];selected.clear();selectionOwner=intent=tab=lastStage=stage='';project=id;detail=null;data={stages:[]};$('st-switch').hidden=true;draft={};s=null;
