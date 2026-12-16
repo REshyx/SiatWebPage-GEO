@@ -109,9 +109,13 @@ def signal(channel,brand):
 
 def classify(g,s,log):
     a=s['raw']
-    prompt='''从下列模拟问句自然归纳主要需求意图，标签简短，用同样的词指同一需求。逐条返回 [题号,主意图,代表题号,可能阶段,诊断价值0到3,理由十字内]。同一对象、任务、具体约束、地域、时间、品类和点名条件均等价才合并，代表取最早编号。不确定时代表取自身。阶段由句意判断，不判断人群比例。诊断价值是回答能否帮助鉴别研究问题，不能根据预期答案打分。输出 {"rows":[...]}。每个编号恰好一条，不重写问句。研究目标与排除项、品牌、题单\n'''
-    data=[s['goal'],s['exclude'],s['brand'],[[r['id'],r['text']] for r in a]]
-    rows=ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump(data),10000,.1,log)['rows']
+    prompt="""任务是将题单按语义归纳。严格用输入题单的所有原始字符串键逐一输出，不得改编号或用数字代替。目标和范围是背景，不是题目。
+自然归纳主要需求，用简短统一的主意图标签。每题值为 [主意图,代表题号,可能阶段,诊断价值整数0到3,理由十字内]。
+仅同一对象、任务、具体约束、地域、时间、品类和点名条件都等价时合并。代表取最早原编号，非重复或不确定时填自身编号。诊断价值衡量问题对研究目标的鉴别力，不能预设答案。超范围用0分。
+直接返回一个对象如 {"D01":["门店查找","D01","发现",2,"核验覆盖"]}。禁止外层键和额外行。
+背景 """+dump(dict(goal=s['goal'],exclude=s['exclude'],brand=s['brand']))+"\\n题单 "+json.dumps({r['id']:r['text'] for r in a},ensure_ascii=False)
+    data=ask(g,g.DEFAULT_PLATFORMS[0],prompt,11000,.1,log)
+    rows=[[k]+v for k,v in data.items() if isinstance(v,list)]
     return groups(s,rows)
 
 
@@ -196,7 +200,8 @@ def answer(g,s,cell,log):
     if cell['kind']=='follow':
         parent=s['answers'][cell['parent']]
         query='同一用户的上一问\n'+parent['question']+'\n上一轮实际答复\n'+parent['answer']+'\n请只回答这次追问\n'+query
-    r=g.research_native(cell['model'],query,'native',{'nativeThinking':False,'allowUncited':True})
+    log['config']=dict(nativeThinking=False,allowUncited=True,lightQuery=True)
+    r=g.research_native(cell['model'],query,'native',log['config'])
     log['usage']=r.get('usage')
     text=checked(r['answer'],'未返回回答')
     refs=g.research_citations(text,r)
@@ -206,10 +211,17 @@ def answer(g,s,cell,log):
                 reviewed=False,label='待复核',quote='',other=[])
 
 
+def entities(brand, text, other):
+    if isinstance(other,str):
+        other=re.split(r'[、，,;；\n]',other)
+    return list(dict.fromkeys(x.strip() for x in (other or []) if isinstance(x,str)
+                and 1<len(x.strip())<=80 and x.strip() in text and brand.casefold() not in x.casefold()))[:8]
+
+
 def review(g,s,ids,log):
     a=s['answers']
     inputs=[[i,a[k]['question'],a[k]['answer'][:6000]] for i,k in enumerate(ids)]
-    prompt='''辨别答复是否真正涉及目标对象。每个答案一行，返回 {"rows":[[序号,标签,原答连续原文摘录,理由,其他同类品牌名数组,作为这位用户的下一步,自然追问]]}。标签仅限 未提及、提及、候选、明确推荐、劝退、主体待核。只复述提问或介绍品牌为提及，列为可选商家为候选，只有明确正向建议选择目标才算明确推荐。否定或无法确认不构成推荐。地理、品类、主体可能混淆时优先主体待核。摘录限原答内连续原文一百字内，包含目标名和判断措辞，未提及留空。其他同类品牌必须在原文出现。模拟用户根据实际答复决定 继续问、另查、结束，只有仍有明确缺口且有必要时才继续问一句。目标及企业自述仅用于辨别主体。'''
+    prompt='''辨别答复是否真正涉及目标对象。每个答案一行，返回 {"rows":[[序号,标签,原答连续原文摘录,理由,其他同类品牌名数组,作为这位用户的下一步,自然追问]]}。标签仅限 未提及、提及、候选、明确推荐、劝退、主体待核。能够到店、如何下单或如何操作均为提及，质疑宣传并不等于劝退。明确劝阻选择才是劝退。只复述提问或介绍品牌为提及，列为可选商家为候选，只有明确正向建议选择目标才算明确推荐。否定或无法确认不构成推荐。地理、品类、主体可能混淆时优先主体待核。摘录限原答内连续原文一百字内，包含目标名和判断措辞，未提及留空。其他同类品牌必须在原文出现。模拟用户根据实际答复决定 继续问、另查、结束，只有仍有明确缺口且有必要时才继续问一句。目标及企业自述仅用于辨别主体。'''
     obj=ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump([s['brand'],s['brief'],inputs]),4000,.1,log)
     rows={int(x[0]):x for x in obj['rows']}
     checked(set(rows)==set(range(len(ids))),'评审漏答，请重试')
@@ -219,8 +231,12 @@ def review(g,s,ids,log):
         text=a[k]['answer']
         valid=(label=='未提及' and not named(s,text) and len(text)<=6000) or (
             label in LABELS[1:6] and quote and quote in text and (named(s,quote) or label=='主体待核'))
+        if label=='明确推荐' and not re.search('推荐|优先选|首选|建议选|更值得选',quote or ''):
+            valid=False
+        if label=='劝退' and not re.search('不建议|不推荐|避免选择|不要选|别选|慎选',quote or ''):
+            valid=False
         out[k]=dict(label=label if valid else '待复核',suggested=label,reviewed=bool(valid),quote=quote if quote in text else '',
-                    offset=text.find(quote) if quote else -1,reason=str(reason)[:160],other=[x for x in other if isinstance(x,str) and x in text and not named(s,x)][:6],
+                    offset=text.find(quote) if quote else -1,reason=str(reason)[:160],other=entities(s['brand'],text,other),
                     action=action if action in ['继续问','另查','结束'] else '另查',next=str(nextq or '')[:180] if action=='继续问' else '')
     return out
 

@@ -3760,6 +3760,7 @@
   }
 
   function showLobby() {
+    if (window.Study) Study.openProject("");
     state.project = "";
     $("lobby").hidden = false;
     $("desk").hidden = true;
@@ -3838,6 +3839,7 @@
   function enterProject(id) {
     return api("projects/" + encodeURIComponent(id)).then(function (data) {
       state.project = data.project.id;
+      if (window.Study) Study.openProject(state.project);
       $("lobby").hidden = true;
       $("desk").hidden = false;
       var name = data.project.name || data.project.id;
@@ -5840,6 +5842,7 @@
       models: models,
       skills: selected(state.pickedSkills),
       effort: $("effort").value || "high",
+      stageId: window.Study ? Study.stageId() : "",
       chat: state.chatId || ""
     };
     var failed = null;

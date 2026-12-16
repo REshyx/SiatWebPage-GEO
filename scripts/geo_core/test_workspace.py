@@ -1,0 +1,157 @@
+"""No network or real projects. Run with python3 -B -m unittest geo_core.test_workspace."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import patch
+from . import workspace as w, study as f, publication as pub
+
+
+class TestStage(TestCase):
+    def setUp(self):
+        self.tmp=TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(setattr,w,'G',w.G)
+        self.g=SimpleNamespace(PROJECTS=Path(self.tmp.name)/'projects',RESEARCH_MAX_RUNS=40,
+                              DEFAULT_PLATFORMS=['qwen/q','ark/a','deepseek/d'],jsonl_rows=lambda _:[],list_sources=lambda _:[])
+        self.p=self.g.PROJECTS/'测试'
+        self.p.mkdir(parents=True)
+        self.stub=patch.object(w,'kick')
+        self.stub.start()
+        self.addCleanup(self.stub.stop)
+        w.recover(self.g)
+        self.b=dict(action='create',key='initial',brand='示例品牌')
+        self.res=w.command(self.p,self.b)
+        self.sid=self.res['stage']
+
+    def load(self):
+        with w.db() as c:
+            return w.get(c,self.sid)
+
+    def cmd(self,action,**kw):
+        return w.command(self.p,dict(key=w.uid('request'),stage=self.sid,rev=self.load()['rev'],action=action,**kw))
+
+    def pool(self):
+        return [dict(id=str(i),origin='模拟',intent='主题'+str(i%5),named=i%2==0,score=i%4,
+                     text='原文'+str(i),members=[str(i)]) for i in range(24)]
+
+    def plan(self):
+        s=self.load()
+        s['pool']=self.pool()
+        with w.db(True) as c:
+            w.save(c,s,'test')
+        self.cmd('preview',seed=19,base=15,diagnostic=0,excluded=['22','23'])
+        return self.load()['manifests'][-1]
+
+    def test_idempotence_and_scope(self):
+        self.assertEqual(w.command(self.p,self.b),self.res)
+        with self.assertRaises(w.Conflict):
+            w.command(self.p,dict(self.b,brand='其他'))
+        p2=self.g.PROJECTS/'另一项目'
+        p2.mkdir()
+        w.command(p2,self.b)
+        with self.assertRaises(FileNotFoundError):
+            w.view(p2,self.sid)
+        with self.assertRaises(w.Conflict):
+            w.command(self.p,dict(stage=self.sid,rev=0,key='x',action='discover',calls=1))
+
+    def test_partition_budget(self):
+        m=self.plan()
+        self.assertEqual([len(q)*3 for q in m['batches']],[39,6])
+        for n in [39,40,41,44]:
+            with self.assertRaises(ValueError):
+                self.cmd('start',manifest=m['id'],calls=n)
+            self.assertFalse(self.load()['cells'])
+        self.cmd('start',manifest=m['id'],calls=45)
+        self.assertEqual(len(self.load()['cells']),45)
+        self.cmd('pause')
+        w.recover(self.g)
+        self.assertEqual(self.load()['status'],'paused')
+        self.cmd('prioritize',qid=m['rows'][1]['id'])
+        self.assertEqual(self.load()['cells'][0]['qid'],m['rows'][1]['id'])
+        self.cmd('cancel')
+        self.assertTrue(all(x['state']=='cancelled' for x in self.load()['cells']))
+
+    def test_race(self):
+        m=self.plan()
+        def competing(i):
+            try:
+                w.command(self.p,dict(stage=self.sid,rev=2,action='start',manifest=m['id'],calls=45,key=str(i)))
+                return True
+            except w.Conflict:
+                return False
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(competing,range(2))),1)
+        self.assertEqual(len(self.load()['grants']),1)
+
+    def test_recovery(self):
+        self.cmd('discover',calls=1)
+        w.recover(self.g)
+        self.assertEqual(self.load()['status'],'queued')
+        s=self.load()
+        j=s['cells'][0]
+        j.update(state='running',attempt='abc')
+        s['status']='running'
+        with w.db(True) as c:
+            w.save(c,s,'sent')
+        w.recover(self.g)
+        self.assertEqual(self.load()['status'],'unknown')
+        with self.assertRaises(ValueError):
+            self.cmd('resume')
+        self.cmd('resolve')
+        self.cmd('resume')
+        self.assertEqual(self.load()['cells'][0]['state'],'failed')
+
+    def test_commit_once(self):
+        self.cmd('discover',calls=1)
+        with patch.object(w,'execute',return_value=dict(brief='已确认')) as task:
+            w.drain(self.sid)
+            w.recover(self.g)
+            w.drain(self.sid)
+            self.assertEqual(task.call_count,1)
+        self.assertEqual(self.load()['brief'],'已确认')
+
+    def test_exclusion_and_full_coverage(self):
+        m=self.plan()
+        self.assertFalse({'22','23'}&{x['id'] for x in m['rows']})
+        self.assertEqual(m['rows'],w.preview(self.load(),dict(seed=19,base=15,diagnostic=0,excluded=['22','23']))['rows'])
+        with self.assertRaises(ValueError):
+            w.preview(self.load(),dict(selected=[]))
+        with self.assertRaises(ValueError):
+            f.groups(dict(raw=[dict(id='Q01')]),[[1,'主题','Q01','了解',3,'原因']])
+
+    def test_no_private_context(self):
+        m=self.plan()
+        self.g.research_native=lambda model,q,mode,config:dict(answer=q,trace=[],native='mock')
+        self.g.research_citations=lambda x,r:[]
+        s=self.load()
+        s.update(brief='机密',material='机密')
+        j=w.make('collect',model='qwen/q',qid='x',text=m['rows'][0]['text'])
+        r=f.answer(self.g,s,j,{})
+        self.assertEqual(r['answer'],j['text'])
+        self.assertEqual(r['searchMode'],'unconfirmed')
+
+    def test_fact_scope_and_offline_report(self):
+        m=self.plan()
+        s=self.load()
+        q=m['rows'][0]
+        r=dict(id='k',qid=q['id'],kind='collect',question=q['text'],model='qwen/q',answer='示例品牌的答复',
+               reviewed=True,label='提及',quote='示例品牌',sha=f.digest('示例品牌的答复'),mode='native',searchMode='native')
+        s['answers']={'k':r,'next':dict(r,id='next',kind='follow',parent='k')}
+        stats,ev=pub.facts(s)
+        self.assertEqual(len(ev),2)
+        self.assertEqual(stats[0]['n'],1)
+        with patch.object(pub.papers,'pdf',return_value=None),patch.object(pub,'ask') as spy:
+            snap,html,pdf=pub.compose(s,None)
+            self.assertFalse(spy.called)
+            self.assertIn('示例品牌',html)
+            self.assertIsNone(pdf)
+        r['quote']='错误证据'
+        with self.assertRaises(ValueError):
+            pub.facts(s)
+
+
+    def test_entities_string_and_list(self):
+        for value in ('甲店、乙店、丙店、甲店、品牌、错名', ['甲店','乙店','丙店','甲店','品牌','错名']):
+            self.assertEqual(f.entities('品牌','品牌和甲店、乙店、丙店',value),['甲店','乙店','丙店'])

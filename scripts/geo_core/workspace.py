@@ -69,7 +69,18 @@ def marker(p):
 
 
 def managed(p):
-    return bool(marker(p)) and G is not None
+    if G is None or not marker(p):
+        return False
+    with db() as c:
+        return bool(c.execute("SELECT 1 FROM stages WHERE project=? AND json_extract(body,'$.mode')='live' LIMIT 1",(marker(p),)).fetchone())
+
+
+def protect(p):
+    if managed(p):
+        with db() as c:
+            states=c.execute("SELECT json_extract(body,'$.status') FROM stages WHERE project=?",(marker(p),))
+            if any(row[0] in ACTIVE for row in states):
+                raise ValueError('研究任务进行中，请先处理研究任务')
 
 
 def guard(p):
@@ -142,6 +153,10 @@ def authorize(s,b,jobs):
     checked(jobs,'没有可执行任务')
     checked(len(jobs)<=int(b.get('calls',0))<=180,'本次授权不足，需要 '+str(len(jobs))+' 次。请缩小范围或调整上限')
     checked(os.getenv('GEO_V3_EXEC','on')=='on','服务端暂停了新执行')
+    # Server-side per-stage guard in addition to each explicit batch approval.
+    ceiling=int(os.getenv('GEO_V3_STAGE_CALLS','240'))
+    used=sum(1 for j in s['cells'] if j.get('attempt') or j['state']=='queued')
+    checked(used+len(jobs)<=ceiling,'超出阶段请求上限，剩余 '+str(max(0,ceiling-used))+' 次')
     grant=uid('grant')
     s['grants'].append(dict(id=grant,at=now(),reserved=len(jobs),cap=int(b['calls']),scope='委托研究',
                             kind=b['action'],actor='内部工作区',basis='请求次数',cost=None))
@@ -152,7 +167,9 @@ def authorize(s,b,jobs):
 
 
 def preview(s,b):
-    pool=s['pool']
+    exclude=b.get('excluded',[])
+    checked(isinstance(exclude,list) and set(exclude)<={r['id'] for r in s['pool']},'未知排除题号')
+    pool=[r for r in s['pool'] if r['id'] not in exclude]
     seed=int(b.get('seed',20261216))
     rows=f.sample(pool,int(b.get('base',6)),int(b.get('diagnostic',2)),seed)
     if 'selected' in b:
@@ -169,7 +186,7 @@ def preview(s,b):
         row['hash']=digest(row['text'])
     return dict(id=uid('plan'),at=now(),rows=rows,seed=seed,models=targets,batches=[list(v.query_ids) for v in batches],
                 calls=sum(v.calls for v in batches),mode='native',scope='仅原问 · 原生搜索可用',hash=digest([rows,targets,seed]),
-                revision=s['rev']+1,version=s['version'],poolHash=digest(pool),stage=s['id'])
+                revision=s['rev']+1,excluded=exclude,criteria=str(b.get('criteria',''))[:400],version=s['version'],poolHash=digest(pool),stage=s['id'])
 
 
 def replay(p,s,b):
@@ -202,6 +219,8 @@ def change(c,p,s,b):
     if a in ('pause','cancel','resume','resolve'):
         states={'pause':['queued','running'],'resume':['paused'],'cancel':['paused','queued','running'],'resolve':['unknown']}
         checked(s['status'] in states[a],'任务状态已变化')
+        if a=='resume':
+            checked(not any(j['state']=='running' for j in s['cells']),'等待在途请求结束后继续')
         if a=='cancel' and any(j['state']=='running' for j in s['cells']):
             raise Conflict('请先暂停并等待在途请求返回')
         s['status']=dict(pause='paused',resume='queued',cancel='cancelled',resolve='paused')[a]
@@ -211,31 +230,59 @@ def change(c,p,s,b):
             if a=='resolve' and j['state']=='unknown':
                 j.update(state='failed',error='人工确认结果不可用，费用待对账')
         return
+    if a=='prioritize':
+        checked(s['status']=='paused','请先暂停')
+        queue=[x for x in s['cells'] if x['state']=='queued' and x.get('qid')==b['qid'] and x['kind']=='collect']
+        checked(queue,'没有可调整的待采题目')
+        s['cells']=queue+[x for x in s['cells'] if x not in queue]
+        return
     guard_wave(s)
     if a=='replay':
         return replay(p,s,b)
     if a=='edit':
+        checked(str(b.get('brief',s['brief'])).strip(),'简述不能为空')
         checked(not s['raw'] and not s['answers'],'问句已冻结，请另建委托')
         for k in ('brief','goal','exclude'):
             if k in b:
                 s[k]=str(b[k])[:800]
+        return
+    if a=='reindex':
+        # Rebuild derived entities from archived judge responses, preserving manual labels.
+        for j in s['cells']:
+            if j['kind']!='review' or j['state']!='done':
+                continue
+            raw=json.loads(c.execute('SELECT detail FROM attempts WHERE id=? AND stage=?',(j['attempt'],s['id'])).fetchone()[0])['raw']
+            for row in json.loads(raw[raw.index('{'):raw.rindex('}')+1])['rows']:
+                item=s['answers'][j['ids'][int(row[0])]]
+                item['other']=f.entities(s['brand'],item['answer'],row[4])
+                if item['reason']=='顾问复核':
+                    item['reason']='工作台复核'
         return
     if a=='label':
         r=s['answers'][b['id']]
         checked(b['label'] in f.LABELS,'无效评审')
         excerpt=str(b.get('quote','')).strip()
         checked((b['label'] in ('未提及','待复核') and not excerpt) or (excerpt and excerpt in r['answer']),'摘录必须为原答连续原文')
+        checked(b['label'] not in ('候选','明确推荐','提及','劝退') or f.named(s,excerpt),'摘录需含目标品牌')
+        checked(b['label']!='未提及' or not f.named(s,r['answer']),'出现目标字面，需核定提及或主体待核')
         r.setdefault('previous',[]).append({k:r.get(k) for k in ('label','quote','reason','reviewed','offset')})
         r.update(label=b['label'],quote=excerpt,offset=r['answer'].find(excerpt) if excerpt else -1,
-                 reason='顾问复核',reviewed=b['label']!='待复核')
+                 reason='工作台复核',reviewed=b['label']!='待复核')
         return
     if a=='report':
+        checked(not b.get('externalCheck'),'首期报告不自动外查')
         checked(s['answers'] and os.getenv('GEO_V3_REPORT','on')=='on','还没有研究证据或报告未开放')
+        if b.get('reuse'):
+            from . import publication
+            last=next((j for j in reversed(s['cells']) if j['kind']=='report' and j['state']=='done'),None)
+            checked(last and last.get('inputHash')==digest(s['answers']),'没有匹配当前证据的研判')
+            raw=json.loads(c.execute('SELECT detail FROM attempts WHERE id=? AND stage=?',(last['attempt'],s['id'])).fetchone()[0])['raw']
+            return publish(c,s,publication.compose(s,None,json.loads(raw[raw.index('{'):raw.rindex('}')+1])))
         if b.get('offline'):
             from . import publication
             return publish(c,s,publication.compose(s,None))
         checked(s['mode']=='live','历史回放只提供离线报告')
-        return authorize(s,b,[make('report')])
+        return authorize(s,b,[make('report',inputHash=digest(s['answers']))])
     checked(s['mode']=='live','回放模式禁用付费执行')
     jobs=[]
     if a=='discover':
@@ -247,14 +294,28 @@ def change(c,p,s,b):
         checked(s['brief'].strip() and not s['raw'],'需先确认业务简述，或已有问句')
         s['count']=int(b['count'])
         checked(5<=s['count']<=40,'每家 5 至 40 条')
+        checked(not any(j['kind']=='generate' and j['state']=='failed' for j in s['cells']),'请在失败列表单独重试')
         jobs=[make('generate',model=m) for m in s['models']]+[make('classify')]
+    elif a=='candidate':
+        checked(s['pool'] and not s['answers'],'需已完成归纳且尚未启动采集')
+        text=checked(str(b.get('text','')).strip(),'请填写问题')
+        intent=checked(str(b.get('intent','')).strip(),'请选择意图')
+        checked(len(text)<=200 and len(intent)<=22 and not any(text==r['text'] for r in s['pool']),'问题重复或过长')
+        origin='顾问'
+        if b.get('channel'):
+            checked(any(text in r['items'] and r['channel']==b['channel'] for r in s['signals']),'公开证据不存在')
+            origin='联想'
+        k='P'+str(1+len(s['pool']))
+        s['pool'].append(dict(id=k,text=text,origin=origin,named=f.named(s,text),channel=b.get('channel'),
+                              intent=intent,phase='待核',score=1,why='顾问核定相关',members=[k]))
+        return
     elif a=='preview':
-        checked(not s['answers'],'首答已冻结')
+        checked(not s['answers'] and not any(m.get('started') for m in s['manifests']),'首答已冻结')
         s['manifests'].append(preview(s,b))
         return
     elif a=='start':
         m=s['manifests'][-1]
-        checked(b['manifest']==m['id'] and not m.get('started'),'请选择当前未启动清单')
+        checked(m['poolHash']==digest([q for q in s['pool'] if q['id'] not in m.get('excluded',[])]) and b['manifest']==m['id'] and not m.get('started'),'请选择当前未启动清单')
         byid={r['id']:r for r in m['rows']}
         checked(digest([m['rows'],m['models'],m['seed']])==m['hash'],'清单不一致')
         for n,batch in enumerate(m['batches']):
@@ -264,6 +325,9 @@ def change(c,p,s,b):
         m['started']=now()
     elif a=='review':
         ids=[k for k,v in s['answers'].items() if 'suggested' not in v and not v['reviewed']]
+        for j in s['cells']:
+            if j['kind']=='review' and j['state']=='failed' and not j.get('replaced'):
+                j['replaced']='regroup'
         jobs=[make('review',ids=ids[i:i+3]) for i in range(0,len(ids),3)]
     elif a in ('follow','repeat'):
         r=s['answers'][b['id']]
@@ -276,6 +340,11 @@ def change(c,p,s,b):
         for j in failed:
             checked(j['kind']!='review' or all(not s['answers'][k]['reviewed'] for k in j['ids']),'相关原答已复核')
             checked(j['kind']!='discover' or not s['raw'],'已冻结简述')
+            checked(j['kind']!='generate' or not any(r['model']==j['model'] for r in s['raw']),'该模型已经收齐')
+            checked(j['kind']!='collect' or (j.get('manifest')==s['manifests'][-1]['id'] and not any(
+                r['kind']=='collect' and r['qid']==j['qid'] and r['model']==j['model'] for r in s['answers'].values()
+            )),'题单过期或已采集')
+            checked(j['kind'] not in ('follow','repeat') or not any(r['kind']==j['kind'] and r.get('parent')==j.get('parent') for r in s['answers'].values()),'已执行该补充观察')
             item=make(j['kind'],**{k:j[k] for k in ('qid','ids','model','channel','text','parent','batch','manifest') if k in j})
             j['replaced']=item['id']
             jobs.append(item)
@@ -289,6 +358,10 @@ def command(p,b):
         project=marker(p)
         key=checked(b.get('key'),'缺少请求键')
         if not project:
+            checked(b['action']=='create','请先建立委托')
+            checked(str(b.get('brand') or '').strip() and len(str(b['brand']))<=50,'请填写有效研究对象')
+            if b.get('source'):
+                facts_source(p,b['source'])
             checked(b['action']=='create','需新建研究')
             project=uid('project')
             with (p/'.research-v3').open('x',encoding='ascii') as fp:
@@ -307,6 +380,8 @@ def command(p,b):
                     raise Conflict('计划已变更，请刷新后操作')
                 change(c,p,s,b)
             s['rev']+=1
+            if b['action'] in ('edit','discover','preview','candidate','prioritize','create'):
+                s['history'].append({k:s.get(k) for k in ('rev','brief','goal','exclude','version')})
             save(c,s,'操作 · '+b['action'])
             result=dict(ok=True,stage=s['id'],rev=s['rev'],taskId=s.get('taskId'))
             c.execute('INSERT INTO commands VALUES(?,?,?,?)',(project,key,digest(b),dump(result)))
@@ -343,37 +418,22 @@ def drain(sid):
                     j.update(state='blocked',error='三家未收齐，补齐后重新归纳')
                     save(c,s,j['error'])
                     continue
-                j.update(state='running',at=now(),attempt=uid('try'))
+                batch=[j]
+                if j['kind']=='review':
+                    batch=[x for x in queue if x['kind']=='review'][:3]
+                if j['kind']=='collect':
+                    # Window bounds simultaneous question groups and never crosses a manifest batch.
+                    candidates=[x for x in queue if x['kind']=='collect' and x['batch']==j['batch']]
+                    window=max(1,min(3,int(os.getenv('GEO_V3_GROUPS','3'))))
+                    ids=list(dict.fromkeys(x['qid'] for x in candidates))[:window]
+                    batch=[x for x in candidates if x['qid'] in ids]
+                for cell in batch:
+                    cell.update(state='running',at=now(),attempt=uid('try'))
+                    save(c,s,'派发 · '+cell['kind']+' '+f.short(cell['model']))
                 s['status']='running'
-                save(c,s,'派发 · '+j['kind']+' '+f.short(j['model']))
-            log={}
-            error=''
-            result=None
-            try:
-                result=execute(s,j,log)
-            except Exception as exc:
-                error=type(exc).__name__
-                if type(exc) is ValueError and 'substring' not in str(exc):
-                    error+=' '+str(exc)[:90]
-                if str(exc).startswith('HTTP '):
-                    error+=' '+str(exc)[:8]
-                G.log.warning('research %s %s %s',j['kind'],j['attempt'],error)
-            with db(True) as c:
-                live=get(c,sid)
-                job=next(x for x in live['cells'] if x['id']==j['id'])
-                if job['state']!='running' or job['attempt']!=j['attempt']:
-                    return
-                job.update(ended=now(),usage=log.get('usage'),received=log.get('received'))
-                c.execute('INSERT INTO attempts VALUES(?,?,?)',(j['attempt'],sid,dump(log)))
-                if error:
-                    job.update(state='failed',error=error)
-                else:
-                    merge(c,live,job,result)
-                    job['state']='done'
-                live['rev']+=1
-                if live['status']=='running':
-                    live['status']='queued'
-                save(c,live,('失败 · '+error if error else '完成')+' · '+job['kind']+' '+f.short(job['model']))
+                save(c,s,'本组请求 '+str(len(batch)))
+            with ThreadPoolExecutor(max_workers=min(9,len(batch))) as group:
+                list(group.map(lambda cell:settle(sid,s,cell),batch))
     except Exception:
         G.log.exception('study worker failed %s',sid)
         with db(True) as c:
@@ -389,6 +449,37 @@ def drain(sid):
             with db() as c:
                 if get(c,sid)['status']=='queued':
                     kick(sid)
+
+
+def settle(sid,s,j):
+    log={}
+    error=''
+    result=None
+    try:
+        result=execute(s,j,log)
+    except Exception as exc:
+        error=type(exc).__name__
+        if type(exc) is ValueError and 'substring' not in str(exc):
+            error+=' '+str(exc)[:90]
+        if str(exc).startswith('HTTP '):
+            error+=' '+str(exc)[:8]
+        G.log.warning('research %s %s %s',j['kind'],j['attempt'],error)
+    with db(True) as c:
+        live=get(c,sid)
+        job=next(x for x in live['cells'] if x['id']==j['id'])
+        if job['state']!='running' or job['attempt']!=j['attempt']:
+            return
+        job.update(ended=now(),usage=log.get('usage'),received=log.get('received'))
+        c.execute('INSERT INTO attempts VALUES(?,?,?)',(j['attempt'],sid,dump(log)))
+        if error:
+            job.update(state='failed',error=error)
+        else:
+            merge(c,live,job,result)
+            job['state']='done'
+        live['rev']+=1
+        if live['status']=='running' and not any(x['state']=='running' for x in live['cells']):
+            live['status']='queued'
+        save(c,live,('失败 · '+error if error else '完成')+' · '+job['kind']+' '+f.short(job['model']))
 
 
 def execute(s,j,log):
@@ -459,9 +550,15 @@ def view(p,sid,after=0):
             return response
         s=get(c,sid or response['stages'][0]['id'],project)
         s.pop('material')
+        s['canReuse']=any(j['kind']=='report' and j.get('inputHash')==digest(s['answers']) and j['state']=='done' for j in s['cells'])
         s['events']=event_list(c,s['id'],after)
+        fingerprint=digest(s['answers'])
+        from .publication import codes
+        for k,code in codes(s).items():
+            s['answers'][k]['code']=code
+        s['callLimit']=int(os.getenv('GEO_V3_STAGE_CALLS','240'))
         for report in s['reports']:
-            report['stale']=report['hash']!=digest(s['answers'])
+            report['stale']=report['hash']!=fingerprint
         for r in s['signals']:
             r.pop('raw',None)
         for r in s['answers'].values():
@@ -472,17 +569,19 @@ def view(p,sid,after=0):
     return response
 
 
-def chat(p):
+def chat(p,stage_id=''):
     if not managed(p):
         return ''
     with db() as c:
         row=c.execute('SELECT body FROM stages WHERE project=? ORDER BY rowid DESC LIMIT 1',(marker(p),)).fetchone()
         if not row:
             return ''
-        s=json.loads(row[0])
-        return dump(dict(stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
+        s=get(c,stage_id,marker(p)) if stage_id else json.loads(row[0])
+        from .publication import facts
+        stats,ev=facts(s)
+        return dump(dict(groups=stats,evidence=ev,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
             brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
-            gaps=s['gaps'],labels=[(x['question'],x['label'],x['quote']) for x in list(s['answers'].values())[:15]]))
+            gaps=s['gaps'],reports=len(s['reports'])))
 
 
 def http(h,parts,qs,body=None):
@@ -496,6 +595,7 @@ def http(h,parts,qs,body=None):
         if origin and urlsplit(origin).hostname not in ('geo.example.org','localhost','127.0.0.1','192.0.2.10'):
             return h._json(403,dict(ok=False,error='仅限内部工作区'))
         if body is not None:
+            checked(h.headers.get_content_type()=='application/json','必须使用 JSON')
             checked(isinstance(body,dict) and op=='commands','无效命令')
             return h._json(200,command(p,body))
         sid=qs.get('stage',[''])[0]
@@ -508,6 +608,12 @@ def http(h,parts,qs,body=None):
                 return h._json(200,dict(ok=True,events=event_list(c,sid,after),status=s['status'],rev=s['rev']))
             if op=='observations':
                 return h._json(200,dict(ok=True,item=s['answers'][parts[4]]))
+            if op=='reports' and parts[-1]=='evidence':
+                row=c.execute('SELECT snapshot FROM reports WHERE stage=? AND id=?',(sid,parts[4])).fetchone()
+                if not row:
+                    raise FileNotFoundError
+                snapshot=json.loads(row[0])
+                return h._json(200,dict(ok=True,evidence=snapshot['evidence'],stats=snapshot['stats']))
             if op=='reports':
                 row=c.execute('SELECT html,pdf FROM reports WHERE stage=? AND id=?',(sid,parts[4])).fetchone()
                 if not row:
