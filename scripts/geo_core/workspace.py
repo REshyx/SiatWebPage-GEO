@@ -86,7 +86,7 @@ def protect(p):
 
 def guard(p):
     if managed(p):
-        raise ValueError('项目已启用首期研究，请在工作台研究计划中预演并授权。旧采集只读。')
+        raise ValueError('请在采集与证据中预演并授权。')
 
 
 def event_list(c,sid,after):
@@ -119,7 +119,6 @@ def recover(g):
 def facts_source(p,name):
     if not name:
         return ''
-    checked(name in [a['name'] for a in G.list_sources(p)],'资料不存在')
     raw=G.source_text(p,name)
     if 'company_full_name' in raw and '填写内容' in raw:
         allow=set('company_full_name company_short_name industry industry_detail region promo_subject_name promo_product_detail target_region_detail core_products qualifications customer_faq'.split())
@@ -129,14 +128,28 @@ def facts_source(p,name):
     return re.sub(r'\d{7,}|[\w.+-]+@[\w.-]+','[已隐去]',raw)[:9000]
 
 
+def documents(p,b):
+    selected=b.get('files',[b['source']] if b.get('source') else [])
+    checked(isinstance(selected,list) and len(selected)<=8 and all(isinstance(x,str) and x for x in selected)
+            and len(selected)==len(set(selected)),'每次可选 1 至 8 份不同资料，也可留空')
+    files={row['name']:row for row in G.list_sources(p)} if selected else {}
+    copies=[]
+    for name in selected:
+        checked(name in files and files[name].get('status')!='pending','资料不可用或仍在解析')
+        raw=checked(facts_source(p,name).strip(),'资料没有可用文字，请先检查解析结果或补充文本')
+        # Share the context allowance equally. All downstream readers use this immutable excerpt.
+        excerpt=raw[:min(9000,18000//len(selected))]
+        copies.append(dict(name=name,text=excerpt,sha=digest(excerpt)))
+    material='\n\n'.join('材料 '+str(i+1)+'\n'+r['text'] for i,r in enumerate(copies))
+    return dict(source=selected[0] if selected else '',sourceCopies=copies,material=material,sourceHash=digest(material))
+
+
 def new(p,project,b):
-    name=str(b.get('source') or '')
     brand=checked(str(b.get('brand') or '').strip(),'输入研究对象')
     checked(len(brand)<=50,'研究对象过长')
-    material=facts_source(p,name)
     return dict(project=project,id=uid('stage'),engagement=uid('eng'),product='用户提问洞察 v1',rev=0,
                 at=now(),brand=brand,goal=str(b.get('goal') or '用户如何发现、判断和选择'+brand)[:500],
-                exclude=str(b.get('exclude') or '')[:300],source=name,material=material,sourceHash=digest(material),
+                exclude=str(b.get('exclude') or '')[:300],**documents(p,b),
                 brief='',lines=[],gaps=[],signals=[],raw=[],pool=[],manifests=[],answers={},reports=[],cells=[],
                 models=list(G.DEFAULT_PLATFORMS),status='ready',history=[],grants=[],count=24,mode='live',version='natural-v1')
 
@@ -190,31 +203,6 @@ def preview(s,b):
                 revision=s['rev']+1,excluded=exclude,criteria=str(b.get('criteria',''))[:400],version=s['version'],poolHash=digest(pool),stage=s['id'])
 
 
-def replay(p,s,b):
-    checked(not s['cells'] and not s['raw'],'请新建委托再回放')
-    a=G.jsonl_rows(G.research_root(p)/G.RESEARCH_RUNS)
-    bid=checked(b.get('batch'),'请选择历史批次')
-    hits=[x for x in a if x.get('batchId')==bid and x.get('ok')]
-    checked(hits,'批次无可读原答')
-    byq={q['id']:q for q in G.research_queries(p)}
-    s.update(mode='replay',batch=bid)
-    for r in hits:
-        d=G.research_run_detail(p,r['id'],r['platform'])
-        k=uid('obs')
-        q=r['queryId']
-        meta=byq.get(q,{})
-        if not any(t['id']==q for t in s['pool']):
-            t=dict(id=q,text=r['query'],intent=meta.get('intent') or '未标',phase=meta.get('funnel') or '未标',
-                   origin=meta.get('origin','历史'),named=f.named(s,r['query']),members=[q],score=0,why='历史题')
-            s['pool'].append(t)
-            s['raw'].append(dict(id=q,text=r['query'],model=meta.get('channel') or '旧题单'))
-        s['answers'][k]=dict(id=k,qid=q,model=r['model'],kind='collect',question=r['query'],answer=d['answer'],
-            sha=digest(d['answer']),at=r['at'],legacy=[r['platform'],r['id']],refs=d.get('citationRows',[]),
-            trace=d.get('toolTrace',[]),mode=r.get('mode','未知'),searchMode=r.get('searchMode','未知'),
-            label='待复核' if f.named(s,d['answer']) else '未提及',reviewed=False,quote='',other=[])
-    s['status']='done'
-
-
 def change(c,p,s,b):
     a=b['action']
     if a in ('pause','cancel','resume','resolve'):
@@ -252,8 +240,10 @@ def change(c,p,s,b):
     if a.startswith('lab'):
         import sys
         return lab.change(sys.modules[__name__],c,s,b)
-    if a=='replay':
-        return replay(p,s,b)
+    if a=='documents':
+        checked(not s['raw'] and not s['answers'] and not s['manifests'] and not s['cells'],'委托已开始执行，请保留快照并另建委托')
+        s.update(documents(p,b))
+        return
     if a=='edit':
         checked(str(b.get('brief',s['brief'])).strip(),'简述不能为空')
         checked(not s['raw'] and not s['answers'],'问句已冻结，请另建委托')
@@ -397,8 +387,7 @@ def command(p,b):
         if not project:
             checked(b['action']=='create','请先建立委托')
             checked(str(b.get('brand') or '').strip() and len(str(b['brand']))<=50,'请填写有效研究对象')
-            if b.get('source'):
-                facts_source(p,b['source'])
+            documents(p,b)
             checked(b['action']=='create','需新建研究')
             project=uid('project')
             with (p/'.research-v3').open('x',encoding='ascii') as fp:
@@ -417,8 +406,8 @@ def command(p,b):
                     raise Conflict('计划已变更，请刷新后操作')
                 change(c,p,s,b)
             s['rev']+=1
-            if b['action'] in ('edit','discover','preview','candidate','prioritize','create'):
-                s['history'].append({k:s.get(k) for k in ('rev','brief','goal','exclude','version')})
+            if b['action'] in ('edit','documents','discover','preview','candidate','prioritize','create'):
+                s['history'].append({k:s.get(k) for k in ('rev','brief','goal','exclude','version','sourceHash')})
             save(c,s,'操作 · '+b['action'])
             result=dict(ok=True,stage=s['id'],rev=s['rev'],taskId=s.get('taskId'))
             c.execute('INSERT INTO commands VALUES(?,?,?,?)',(project,key,digest(b),dump(result)))
@@ -593,21 +582,18 @@ def publish(c,s,r):
 def view(p,sid,after=0):
     project=marker(p)
     response=dict(ok=True,project=project,stages=[],models=G.DEFAULT_PLATFORMS,
-        files=[x['name'] for x in G.list_sources(p)],batches=[],canRun=os.getenv('GEO_V3_EXEC','on')=='on')
-    batches={}
-    for r in G.jsonl_rows(p/'调研'/'runs.jsonl'):
-        if r.get('ok') and r.get('batchId'):
-            k=r['batchId']
-            batches[k]=batches.get(k,0)+1
-    response['batches']=[dict(id=k,count=v) for k,v in batches.items()]
+        files=[x['name'] for x in G.list_sources(p)],canRun=os.getenv('GEO_V3_EXEC','on')=='on')
     if not project:
         return response
     with db() as c:
-        for i,brand,at,mode in c.execute("SELECT id,json_extract(body,'$.brand'),json_extract(body,'$.at'),json_extract(body,'$.mode') FROM stages WHERE project=? ORDER BY rowid DESC",(project,)):
-            response['stages'].append(dict(id=i,brand=brand,at=at,mode=mode))
+        for i,brand,at,goal in c.execute("SELECT id,json_extract(body,'$.brand'),json_extract(body,'$.at'),json_extract(body,'$.goal') FROM stages WHERE project=? ORDER BY rowid DESC",(project,)):
+            response['stages'].append(dict(id=i,brand=brand,at=at,goal=goal))
         if not response['stages']:
             return response
         s=get(c,sid or response['stages'][0]['id'],project)
+        s['attachments']=[dict(name=x['name'],chars=len(x['text']),hash=x['sha']) for x in s.pop('sourceCopies',[])]
+        if not s['attachments'] and s.get('source'):
+            s['attachments']=[dict(name=s['source'],chars=len(s['material']),hash=s['sourceHash'])]
         s.pop('material')
         s['canReuse']=any(j['kind']=='report' and j.get('inputHash')==digest(s['answers']) and j['state']=='done' for j in s['cells'])
         s['events']=event_list(c,s['id'],after)

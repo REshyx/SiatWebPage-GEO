@@ -44,6 +44,33 @@ class TestStage(TestCase):
         self.cmd('preview',seed=19,base=15,diagnostic=0,excluded=['22','23'])
         return self.load()['manifests'][-1]
 
+    def test_documents_are_scoped_and_frozen(self):
+        raw={'甲':'甲业务\n电话 12345678','乙':'乙服务','丙':'未授权'}
+        self.g.list_sources=lambda p:[dict(name=n) for n in raw]
+        self.g.source_text=lambda p,n:raw[n]
+        self.cmd('documents',files=['甲','乙'])
+        snap=self.load()
+        self.assertEqual([v['text'] for v in snap['sourceCopies']],['甲业务','乙服务'])
+        self.assertNotIn('未授权',snap['material'])
+        raw['甲']='后改文本'
+        public=w.view(self.p,self.sid)['stage']
+        self.assertNotIn('sourceCopies',public)
+        self.assertNotIn('material',public)
+        self.assertEqual([v['name'] for v in public['attachments']],['甲','乙'])
+        self.plan()
+        with self.assertRaises(ValueError):
+            self.cmd('documents',files=[])
+        self.assertEqual(self.load()['material'],snap['material'])
+
+    def test_invalid_documents_do_not_change_assignment(self):
+        self.g.list_sources=lambda p:[dict(name='排队',status='pending'),dict(name='空白')]
+        self.g.source_text=lambda p,n:''
+        before=self.load()
+        for names in [['其他'],['排队'],['空白'],['空白','空白'],list('一二三四五六七八九')]:
+            with self.assertRaises(ValueError):
+                self.cmd('documents',files=names)
+        self.assertEqual(before,self.load())
+
     def test_idempotence_and_scope(self):
         self.assertEqual(w.command(self.p,self.b),self.res)
         with self.assertRaises(w.Conflict):
