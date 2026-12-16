@@ -9,7 +9,7 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit,quote
-from . import study as f
+from . import study as f, specialist as lab
 from .study import dump,digest,checked,now
 from .planning import plan_batches
 
@@ -161,7 +161,7 @@ def authorize(s,b,jobs):
     s['grants'].append(dict(id=grant,at=now(),reserved=len(jobs),cap=int(b['calls']),scope='委托研究',
                             kind=b['action'],actor='内部工作区',basis='请求次数',cost=None))
     for j in jobs:
-        j.update(grant=grant,model=j.get('model') or ('' if j['kind']=='signal' else s['models'][0]))
+        j.update(grant=grant,model=j.get('model') or ('' if j['kind'] in ('signal','labPage') else s['models'][0]))
     s['cells']+=jobs
     s.update(status='queued',taskId=grant)
 
@@ -237,6 +237,9 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a.startswith('lab'):
+        import sys
+        return lab.change(sys.modules[__name__],c,s,b)
     if a=='replay':
         return replay(p,s,b)
     if a=='edit':
@@ -338,6 +341,20 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
+            if j['kind'] in lab.TYPES:
+                lname=j['lab']
+                study=lab.locate(s,lname)
+                checked(j['kind']!='labAsk' or j['unit'] not in study['obs'],'观测已完成')
+                if j['kind']=='labVote':
+                    missing=[k for k in j['units'] if k in lab.indexed(s,study) and j['model'] not in study['votes'].get(k,{})]
+                    if not missing:
+                        continue
+                item=make(j['kind'],**{k:j[k] for k in ('lab','phase','block','model','unit','qid','units','text','path','turn') if k in j})
+                if j['kind']=='labVote':
+                    item['units']=missing
+                j['replaced']=item['id']
+                jobs.append(item)
+                continue
             checked(j['kind']!='review' or all(not s['answers'][k]['reviewed'] for k in j['ids']),'相关原答已复核')
             checked(j['kind']!='discover' or not s['raw'],'已冻结简述')
             checked(j['kind']!='generate' or not any(r['model']==j['model'] for r in s['raw']),'该模型已经收齐')
@@ -419,6 +436,11 @@ def drain(sid):
                     save(c,s,j['error'])
                     continue
                 batch=[j]
+                if j['kind'] in lab.TYPES:
+                    batch=lab.batch(s,j,queue)
+                    if not batch:
+                        save(c,s,'条件未触发或缺少输入 · '+j['phase'])
+                        continue
                 if j['kind']=='review':
                     batch=[x for x in queue if x['kind']=='review'][:3]
                 if j['kind']=='collect':
@@ -484,6 +506,8 @@ def settle(sid,s,j):
 
 def execute(s,j,log):
     k=j['kind']
+    if k in lab.TYPES:
+        return lab.execute(G,s,j,log)
     if k=='discover':
         return f.discover(G,s,log)
     if k=='signal':
@@ -504,6 +528,8 @@ def execute(s,j,log):
 
 def merge(c,s,j,r):
     kind=j['kind']
+    if kind in lab.TYPES:
+        return lab.merge(s,j,r)
     if kind=='discover':
         s.update(r)
     elif kind=='signal':
@@ -552,6 +578,10 @@ def view(p,sid,after=0):
         s.pop('material')
         s['canReuse']=any(j['kind']=='report' and j.get('inputHash')==digest(s['answers']) and j['state']=='done' for j in s['cells'])
         s['events']=event_list(c,s['id'],after)
+        if not after and len(s['events'])==200:
+            s['events']=[dict(n=i,at=t,text=x) for i,t,x in reversed(c.execute(
+                'SELECT n,at,data FROM events WHERE stage=? ORDER BY n DESC LIMIT 200',(s['id'],)).fetchall())]
+        lab.view(s)
         fingerprint=digest(s['answers'])
         from .publication import codes
         for k,code in codes(s).items():
@@ -579,7 +609,14 @@ def chat(p,stage_id=''):
         s=get(c,stage_id,marker(p)) if stage_id else json.loads(row[0])
         from .publication import facts
         stats,ev=facts(s)
-        return dump(dict(groups=stats,evidence=ev,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
+        special=None
+        if s.get('labs'):
+            latest=s['labs'][-1]
+            summary=lab.summary(s,latest)
+            special=dict(protocol=latest['plan']['protocol'],hypothesis=latest['plan']['hypothesis'],status=s['status'],
+                        pairs=summary['pairs'],gates=latest['gates'],verdict=summary['verdict'],checks=latest['checks'],
+                        matches=summary['matches'],reports=len(latest['reports']))
+        return dump(dict(groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
             brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
             gaps=s['gaps'],reports=len(s['reports'])))
 
@@ -606,6 +643,8 @@ def http(h,parts,qs,body=None):
             s=get(c,sid,marker(p) or 'missing')
             if op=='events':
                 return h._json(200,dict(ok=True,events=event_list(c,sid,after),status=s['status'],rev=s['rev']))
+            if op=='special' and len(parts)==6:
+                return h._json(200,dict(ok=True,**lab.inspect(s,parts[4],parts[5])))
             if op=='observations':
                 return h._json(200,dict(ok=True,item=s['answers'][parts[4]]))
             if op=='reports' and parts[-1]=='evidence':
@@ -615,6 +654,10 @@ def http(h,parts,qs,body=None):
                 snapshot=json.loads(row[0])
                 return h._json(200,dict(ok=True,evidence=snapshot['evidence'],stats=snapshot['stats']))
             if op=='reports':
+                special=next((r for l in s.get('labs',[]) for r in l['reports'] if r['id']==parts[4]),None)
+                suffix='提问洞察'
+                if special:
+                    suffix=lab.PRODUCTS[special['products'][0]] if len(special['products'])==1 else '专项诊断'
                 row=c.execute('SELECT html,pdf FROM reports WHERE stage=? AND id=?',(sid,parts[4])).fetchone()
                 if not row:
                     raise FileNotFoundError
@@ -627,7 +670,7 @@ def http(h,parts,qs,body=None):
                 h.send_header('Content-Length',str(len(data)))
                 h.send_header('Cache-Control','private, no-store')
                 if pdf:
-                    h.send_header('Content-Disposition',"attachment; filename*=UTF-8''"+quote(s['brand']+'-提问洞察.pdf'))
+                    h.send_header('Content-Disposition',"attachment; filename*=UTF-8''"+quote(s['brand']+'-'+suffix+'.pdf',safe=''))
                 h.end_headers()
                 return h.wfile.write(data)
         raise FileNotFoundError
@@ -640,4 +683,3 @@ def http(h,parts,qs,body=None):
     except Exception:
         G.log.exception('v3 http')
         h._json(500,dict(ok=False,error='未能保存研究，请刷新检查状态'))
-

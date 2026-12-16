@@ -32,7 +32,7 @@ def web(pages,brand):
     return ''.join(h)+'</html>'
 
 
-def pdf(pages,brand,date):
+def pdf(pages,brand,date,heading='用户提问洞察'):
     cairo=C.CDLL('libcairo.so.2')
     pan=C.CDLL('libpangocairo-1.0.so.0')
     obj=C.CDLL('libgobject-2.0.so.0')
@@ -89,7 +89,7 @@ def pdf(pages,brand,date):
         def begin(page):
             box(0,0,595,6,SEA)
             text('GEO   /   RESEARCH',44,29,200,9,SEA,True)
-            text('用户提问洞察    /    '+brand[:16],280,28,283,10,DIM)
+            text(heading+'    /    '+brand[:16],280,28,283,10,DIM)
             box(44,55,507,1,'DCE6EA')
             box(44,786,507,1,'DCE6EA')
             text(date+'     ·     研究样本观察',44,801,312,9,DIM)

@@ -5487,6 +5487,7 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
             "nativeCitations": _native_citations(msg.get("annotations")),
             "numbers": {}, "searched": [], "fetched": [], "reads": [],
             "usage": data.get("usage", {}),
+            "truncated": (data.get("choices") or [{}])[0].get("finish_reason")=="length",
             "native": "deepseek_server_tool",
         }
     if kind == "dashscope_responses":
@@ -5532,6 +5533,7 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
             "nativeCitations": cites,
             "numbers": {}, "searched": [], "fetched": [], "reads": [],
             "usage": data.get("usage", {}),
+            "truncated": data.get("status")=="incomplete",
             "native": "dashscope_responses_web_search",
         }
     if kind == "ark_plugin":
@@ -5581,6 +5583,7 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
             "nativeCitations": cites,
             "numbers": {}, "searched": [], "fetched": [], "reads": [],
             "usage": data.get("usage", {}),
+            "truncated": data.get("status")=="incomplete",
             "native": "ark_web_search_options",
         }
     raise RuntimeError("这个模型没有内建联网")

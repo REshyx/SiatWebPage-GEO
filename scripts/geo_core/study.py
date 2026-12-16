@@ -203,11 +203,12 @@ def answer(g,s,cell,log):
     log['config']=dict(nativeThinking=False,allowUncited=True,lightQuery=True)
     r=g.research_native(cell['model'],query,'native',log['config'])
     log['usage']=r.get('usage')
+    log['truncated']=bool(r.get('truncated'))
     text=checked(r['answer'],'未返回回答')
     refs=g.research_citations(text,r)
     return dict(id=cell['id'],question=cell['text'],qid=cell['qid'],kind=cell['kind'],model=cell['model'],
                 at=now(),mode='native',searchMode='native' if any(c.get('ok') for c in r['trace']) else 'unconfirmed',
-                provider=r['native'],trace=r['trace'],parent=cell.get('parent'),answer=text,sha=digest(text),refs=refs,
+                provider=r['native'],truncated=log['truncated'],trace=r['trace'],parent=cell.get('parent'),answer=text,sha=digest(text),refs=refs,
                 reviewed=False,label='待复核',quote='',other=[])
 
 
@@ -239,4 +240,3 @@ def review(g,s,ids,log):
                     offset=text.find(quote) if quote else -1,reason=str(reason)[:160],other=entities(s['brand'],text,other),
                     action=action if action in ['继续问','另查','结束'] else '另查',next=str(nextq or '')[:180] if action=='继续问' else '')
     return out
-

@@ -17,7 +17,7 @@
   const path=(op)=>'/geo/api/'+addr()+op+'?stage='+encodeURIComponent(stage||'');
   const mode=v=>({native:'原问',cite:'索引提问'})[v]||v;
   const search=v=>({native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
-  const names={create:'委托',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'报告',log:'记录'};
+  const names={create:'委托',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',log:'记录'};
   const tasks={discover:'业务发现',signal:'公开联想',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
   const failText=x=>x==='TimeoutError'?'接口超时，已发费用待核':x;
   const status={ready:'待规划',queued:'排队中',running:'执行中',paused:'已暂停',cancelled:'已取消',done:'本轮结束',failed:'失败',unknown:'待对账',blocked:'待补齐'};
@@ -37,16 +37,21 @@
     if(!res.ok||!j.ok)throw new Error(j.error||'请求未成功');
     return j;
   };
+  const addon=window.SpecialStudy({esc,btn,tag,opt,note,card,field,area,val,num,short,search,send,path,request,render,live,links,stage:()=>s,
+    clear(){ for(const k of Object.keys(draft))if(k.startsWith('special'))delete draft[k]; }});
+  Object.assign(tasks,addon.types);
+  status.skipped='条件未触发';
   function remember(){
     if(!dialog.querySelector('#st-scroll'))return;
     for(const el of dialog.querySelectorAll('#st-scroll [id]'))if(el.matches('input,textarea,select'))draft[tab+el.id]=el.type==='checkbox'?el.checked:el.value;
   }
   function renderSide(){
-    const report=s?.reports.at(-1);
+    const report=s?.reports.at(-1), recent=s?.labs?.at(-1)?.reports.at(-1);
     document.body.classList.toggle('st-managed',data.stages.some(x=>x.mode==='live'));
     side.innerHTML='<div class="st-eyebrow">GEO　 /　阶段研究</div><h2>用户提问洞察</h2>'+
       (s?'<div class="st-row">'+tag(status[s.status])+esc(s.brand)+'</div><p>'+esc(s.goal)+'</p>'+card('',stats())+
         (failures().length?'<div class="st-note">'+failures().length+' 项待处理</div>':'')+btn('open','查看'+names[next()]+'　→',true)+
+        (s.raw.length?'<div class="st-line">'+btn('open',s.labs?.length?'查看专项研究':'追加专项研究',false,'special')+(recent?links(recent):'')+'</div>':'')+
         (report?'<div class="st-line"><b>首报 · 第 '+report.version+' 版</b>'+links(report)+(report.stale?note('证据已有更新'):'')+'</div>':'')+
         note('已发 '+s.cells.filter(x=>x.attempt).length+' 次请求 · '+s.reports.length+' 个版本'):
         '<p>从品牌或一份资料开始，了解人们会怎样提问，核对三家 AI 的实际回答。</p>'+btn('open','新建研究　→',true)+note('提交研究范围后再确认采集用量。'));
@@ -86,6 +91,7 @@
       if(pid!==project)return;
       stage=r.stage;lastError='';detail=null;current='';
       if(target)tab=target;
+      if(action.startsWith('lab'))draft={};
       if(['create','edit','preview','candidate','label','questions','start'].includes(action))draft={};
       await refresh(false);
     }catch(e){
@@ -211,7 +217,7 @@
       btn('refresh','刷新')+'</div>';
     h+='<div id="st-alert" role="alert"></div><div id="st-scroll">';
     if(fail.length)h+=card(fail.length+' 项待处理',note([...new Set(fail.map(j=>failText(j.error)))].join(' · '))+btn('retry','仅重试失败项 · '+fail.length+' 次'));
-    h+=({create,scope,pool,sample,answer,report,log})[tab]();
+    h+=({create,scope,pool,sample,answer,report,special:addon.body,log})[tab]();
     dialog.innerHTML=h+'</div>';
     $('st-alert').textContent=lastError;
     for(const el of dialog.querySelectorAll('#st-scroll [id]')){
@@ -220,13 +226,14 @@
       if(el.type==='checkbox')el.checked=v;else el.value=v;
     }
     $('st-scroll').scrollTop=old;
-    if(live()||['unknown','paused'].includes(s?.status))dialog.querySelectorAll('#st-scroll button').forEach(b=>{if(!['tab','detail','back','prioritize','create'].includes(b.dataset.act))b.disabled=true;});
+    if(live()||['unknown','paused'].includes(s?.status))dialog.querySelectorAll('#st-scroll button').forEach(b=>{if(!['tab','detail','back','prioritize','create','lxPanel','lxRef','lxBack','lxSelect'].includes(b.dataset.act))b.disabled=true;});
   }
 
   function switchTab(key){
     if(dialog.open&&tab)remember();tab=key;detail=null;current='';lastError='';render(true);
   }
   async function act(a,k){
+    if(a.startsWith('lx'))return addon.action(a,k);
     if(a==='close'){remember();dialog.close();return;}
     if(a==='refresh')return refresh();
     if(a==='tab')return switchTab(k);
@@ -276,12 +283,12 @@
   });
   dialog.addEventListener('change',e=>{
     if(e.target.id==='st-switch'){
-      draft={};stage=e.target.value;tab='scope';detail=null;lastError='';refresh(false);
+      addon.reset();draft={};stage=e.target.value;tab='scope';detail=null;lastError='';refresh(false);
     }
   });
   dialog.addEventListener('cancel',remember);
   window.Study={stageId:()=>stage,openProject(id){
-    ++sequence;clearTimeout(timer);dialog.close();dialog.innerHTML='';tab='';stage='';project=id;detail=null;data={files:[],batches:[]};draft={};s=null;
+    addon.reset();++sequence;clearTimeout(timer);dialog.close();dialog.innerHTML='';tab='';stage='';project=id;detail=null;data={files:[],batches:[]};draft={};s=null;
     document.body.classList.remove('st-managed');lastError='';side.innerHTML='';refresh(false);
   }};
 })();

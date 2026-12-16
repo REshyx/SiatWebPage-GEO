@@ -64,3 +64,15 @@
 .st-managed .study-banner{display:block;padding:9px 20px;background:var(--accent-soft);color:var(--ink-2);font-size:13px}
 .study .st-line a{white-space:normal;overflow-wrap:anywhere;display:inline-block;max-width:100%}
 .study-side .st-row>.st-tag:first-child{flex:0 0 auto}
+
+.lx-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.lx-stats>div{border:1px solid var(--line);border-radius:10px;padding:13px;background:var(--paper-2)}
+.lx-stats b{display:block;font-size:22px;color:var(--accent);font-variant-numeric:tabular-nums}
+.study button[data-act=lxRef]{padding:3px 8px;font-variant-numeric:tabular-nums}
+.study .lx-lines .st-line{padding:12px 0}
+.study .lx-lines .st-line p{margin:4px 0}
+.study .st-row>span{min-width:0}
+.study [data-key=special]{color:var(--ok)}
+@media(max-width:760px){.lx-stats{grid-template-columns:1fr 1fr}.study nav{gap:10px}.study nav button{font-size:12px;padding-inline:1px}.study .st-row{gap:6px}}
+.study label:has(>input[type="checkbox"]){display:flex;align-items:center;gap:9px;cursor:pointer;padding-block:4px}
+.study label>input[type="checkbox"]{display:inline-block;flex:0 0 auto;width:16px;height:16px;accent-color:var(--brand,#185798);margin:0}
