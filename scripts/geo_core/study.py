@@ -60,6 +60,8 @@ def ask(g, model, prompt, limit, temperature, log):
 def discover(g,s,log):
     prompt = '''梳理研究对象的业务，供模拟消费者或合作方提问。资料可能缺漏，仅有品牌名也可继续，未知写待核。提取业务场景、城市、服务对象、真实顾虑和限制，区分企业自述和推测。简述不得包含竞品名、频次、具体地址、个人信息、联系方式和内部经营数据。不要擅自推断有官网或已覆盖某地。输出 {"brief":"面向生成模型的简述，约二百字","lines":[{"name":"业务","basis":"资料依据或待核","uncertain":"需核查"}],"gaps":["研究空白"]}。输入\n'''
     info = {k:s[k] for k in ('brand','goal','exclude','material')}
+    if s.get('mission',{}).get('state')=='running':
+        info['本轮关注']=s['mission']['focus']
     obj = ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump(info),2200,.2,log)
     checked(isinstance(obj.get('brief'),str) and obj['brief'].strip(),'简述缺失')
     return dict(brief=obj['brief'][:800], lines=[{k:str(r.get(k,''))[:180] for k in ('name','basis','uncertain')}
@@ -76,7 +78,13 @@ def generate(g,s,model,log):
 问题可以自然落在发现、了解、比较、下单、使用和售后。需要时才加地名、品牌、竞品、时间或限制。用户也可能希望核实服务条件，了解评价、凭据或操作入口。模仿不同的人向AI提问的习惯。
 使用自然、有长有短的中文口语，允许省略。避免同义改写凑数、研究口吻、引导正面结论或将未核实的价格、资格和点位当作前提。
 最终只提交 {n} 条字符串，保持生成顺序，不附标签、解释、编号或答案。返回 {{"queries":["问句"]}}'''
-    a=ask(g,model,prompt,3400,.94,log).get('queries',[])
+    if any(j.get('kind')=='generate' and j.get('model')==model and j['state']=='failed' for j in s.get('cells',[])):
+        keys=['Q'+str(i+1).zfill(2) for i in range(n)]
+        prompt=prompt.split('最终只提交')[0]+'只返回单个 JSON 对象，按给定键逐一填一道问句，不能漏键。'+dump(dict.fromkeys(keys,'自然问题'))
+        obj=ask(g,model,prompt,4200,.85,log)
+        a=[obj[k] for k in keys if k in obj]
+    else:
+        a=ask(g,model,prompt,3400,.94,log).get('queries',[])
     checked(isinstance(a,list),'问句格式错误')
     log['received']=len(a)
     checked(len(a)==n and all(isinstance(x,str) and 1<=len(x.strip())<=300 for x in a),f'要求 {n} 条，实收 {len(a)} 条，请单独重试该模型')

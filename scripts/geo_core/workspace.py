@@ -1,5 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
+import sys
+from . import mission
 import json
 import os
 from pathlib import Path
@@ -404,7 +406,10 @@ def command(p,b):
                 s=get(c,b['stage'],project)
                 if b.get('rev')!=s['rev']:
                     raise Conflict('计划已变更，请刷新后操作')
-                change(c,p,s,b)
+                if b['action'].startswith('mission'):
+                    s=mission.control(sys.modules[__name__],c,p,s,b)
+                else:
+                    mission.manual(sys.modules[__name__],c,p,s,b)
             s['rev']+=1
             if b['action'] in ('edit','documents','discover','preview','candidate','prioritize','create'):
                 s['history'].append({k:s.get(k) for k in ('rev','brief','goal','exclude','version','sourceHash')})
@@ -433,13 +438,25 @@ def drain(sid):
                 queue=[x for x in s['cells'] if x['state']=='queued']
                 if not queue:
                     s.update(status='done',rev=s['rev']+1)
-                    save(c,s,'本轮完成')
+                    if s.get('mission',{}).get('state')=='running':
+                        mission.finish_wave(sys.modules[__name__],c,s)
+                        m=s['mission']
+                        save(c,s,'工作台 · '+m['step']+' · '+m['state'])
+                        if s['status']=='queued':
+                            continue
+                    else:
+                        save(c,s,'本轮完成')
                     return
                 if os.getenv('GEO_V3_EXEC','on')!='on':
                     s['status']='paused'
                     save(c,s,'全局暂停')
                     return
                 j=queue[0]
+                if j.get('mission') and (s['mission']['state']!='running' or not mission.valid(s)):
+                    s.update(status='paused',rev=s['rev']+1)
+                    s['mission'].update(state='paused',reason='授权已到期或范围有变，请转人工核对。')
+                    save(c,s,'自动派发暂停')
+                    return
                 if j['kind']=='classify' and len(s['raw'])!=s['count']*len(s['models']):
                     j.update(state='blocked',error='三家未收齐，补齐后重新归纳')
                     save(c,s,j['error'])
@@ -600,6 +617,7 @@ def view(p,sid,after=0):
         if not after and len(s['events'])==200:
             s['events']=[dict(n=i,at=t,text=x) for i,t,x in reversed(c.execute(
                 'SELECT n,at,data FROM events WHERE stage=? ORDER BY n DESC LIMIT 200',(s['id'],)).fetchall())]
+        mission.present(s)
         methods.view(c,s)
         ed.view(s)
         ed.extras(s)
@@ -641,7 +659,7 @@ def chat(p,stage_id='',question=''):
         reports=[dict(type=ed.MODES[e['spec']['mode']],focus=e['spec']['focus'],version=e['number'],frozen=bool(e['report']),
                       chapters=[r['title'] for r in e['chapters']],changed=ed.changed(s,e)) for e in s.get('editions',[])[-3:]]
         return dump(dict(background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
-            brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
+            mission=mission.states(s) if s.get('mission') else None,brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
             gaps=s['gaps'],reports=len(s['reports'])))
 
 
@@ -658,6 +676,8 @@ def http(h,parts,qs,body=None):
         if body is not None:
             checked(h.headers.get_content_type()=='application/json','必须使用 JSON')
             checked(isinstance(body,dict) and op=='commands','无效命令')
+            if str(body.get('action','')).startswith('mission') and h.headers.get('X-Geo-Action')!='consultant':
+                return h._json(403,dict(ok=False,error='请从顾问工作台确认'))
             return h._json(200,command(p,body))
         sid=qs.get('stage',[''])[0]
         after=int(qs.get('after',['0'])[0])

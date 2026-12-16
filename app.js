@@ -501,6 +501,7 @@
       start.className='g-start';
       start.innerHTML=Study.home();
       box.appendChild(start);
+      Study.mission.draw();
       follow = true;
       return;
     }
@@ -539,6 +540,7 @@
         paintReply(pane, row.content || "");
       });
     }
+    Study.mission.draw();
     if (keep) {
       // 等 Markdown 画完再回到原来的位置，不然会被短页面夹到顶部。
       requestAnimationFrame(function () { box.scrollTop = restoreTop; });
@@ -575,7 +577,7 @@
       await Promise.all([Study.openProject(id),loadChats(),loadSources()]);
       if(state.project!==id)return;
       renderHistory();renderChatList();
-      if(!Study.stageId())Study.open('create');
+      if(Study.stageId())$('thread').scrollTop=0;
     });
   }
   function setChatDrawer(on){GeoHome.drawer(on);}
@@ -1358,6 +1360,7 @@
         return;
       }
       var box = ensure(data.model);
+      if(event==="mission"){live.planStage=data.stage;return;}
       if(event==="manual"){showChapters(box,data.chapters);return;}
       if(event==="consult"){reviewLog(box,data.item);stickThread();return;}
       if(event==="tool_turn"){paintReply(box,"");return;}
@@ -1372,7 +1375,7 @@
         if (box.pane) box.pane.classList.add("streaming");
         paintReply(box, (box.raw || "") + (data.text || ""));
       }
-      if (event === "tool") box.meta.textContent = (data.name==="consult_model"?"协调其他研究模型":data.name==="read_manual"?"查阅使用手册":data.name || "工具") + (data.path ? " · " + data.path : "");
+      if (event === "tool") box.meta.textContent = (data.name==="plan_insight"?"拟定提问洞察计划":data.name==="research_status"?"核对委托与成果":data.name==="consult_model"?"协调其他研究模型":data.name==="read_manual"?"查阅使用手册":data.name || "工具") + (data.path ? " · " + data.path : "");
       if (event === "search") {
         var bits = ["检索 " + (data.query || "")];
         if (data.engine) bits.push(data.engine);
@@ -1528,9 +1531,12 @@
       c.body.textContent = (err.message || "连接中断") + "。服务端可能还在生成，正在尝试取回结果…";
       recoverRound(pid, chatsBefore, c);
     }).then(function () {
+      if(live.planStage&&pid===state.project)return Study.refresh(false);
+    }).finally(function(){
       setBusy(false);
-      if (failed) return;
-      return syncChat();
+    }).then(function(){
+      if(failed||pid!==state.project)return;
+      return syncChat().then(()=>{if(live.planStage)requestAnimationFrame(Study.mission.locate);});
     });
   });
 

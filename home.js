@@ -41,7 +41,7 @@
       if(b.dataset.section===k)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
     });
   }
-  $('input').placeholder='围绕当前发现追问，或说明希望核对的证据…';
+
   document.addEventListener('click',e=>{
     if(e.target.closest('[data-chat-home]'))Study.leave();
     if(e.target.closest('[data-team]'))hideOverlay();
@@ -56,6 +56,10 @@
     }).join(''):'<p>还没有项目。新建项目后，可以从一个品牌或一份资料开始。</p>';
   }
   function panel(s){
+    if(s.mission&&!s.labs?.length&&s.mission.state!=='released'){
+      return '<div class="mc-shortcuts">'+open('scope','业务范围')+open('pool','提问题库')+open('answer','回答证据')+
+        (s.mission.state==='frozen'?ask('这份报告里哪些结论需要进一步验证？'):ask('帮我核对当前研究进度和用量'))+'</div>';
+    }
     const n=Object.values(s.answers).filter(x=>x.kind==='collect').length;
     const l=s.labs?.at(-1),pairs=l?.pairs||[],e=s.editions?.filter(x=>x.report).at(-1);
     const title=e?.summary?.[0],unresolved=pairs.filter(p=>p.direction==='不可比').length;
@@ -71,10 +75,10 @@
       (e?.changed?.length?'<p class="g-warn">报告部分证据有更新，请回到报告核对。</p>':'')+
       '<div class="g-btns">'+open(n?'answer':'scope',n?'核对原问与首答':'开始业务发现')+open('sample','选题与采集')+open('editions','报告与交付')+'</div>'+
       compare+'<div class="g-ask"><small>继续问研究助手</small><div class="g-btns">'+
-      (unresolved?ask('为什么有 '+unresolved+' 对不可比？'):'')+ask(n?'哪些判断仍缺证据？':'这次应该先研究哪些需求？')+ask('下一轮最值得核对什么？')+'</div></div></div>';
+      (s.mission?'<button data-mission="locate">查看首报任务</button>':ask('帮我做一份'+s.brand+'的用户提问洞察报告。'))+(unresolved?ask('为什么有 '+unresolved+' 对不可比？'):'')+ask(n?'哪些判断仍缺证据？':'这次应该先研究哪些需求？')+ask('下一轮最值得核对什么？')+'</div></div></div>';
   }
   function home(s,project){
-    if(!s)return '<div class="g-intro"><div class="g-label">GEO　/　研究助手</div><h1>从一个研究问题开始</h1><p>'+esc(project)+' · 先讨论业务，或用一个品牌名建立委托。可在业务与资料中上传文件。</p><div class="g-btns">'+open('create','建立研究委托')+ask('帮我从现有资料里梳理业务和研究空白')+'</div></div>';
+    if(!s)return '<div class="g-intro"><div class="g-label">GEO　/　研究助手</div><h1>从一个研究问题开始</h1><p>'+esc(project)+' · 可以说“帮我做一份某品牌的用户提问洞察报告”，也可以先建立委托，选用客户资料。</p><div class="g-btns">'+open('create','建立研究委托')+ask('帮我从现有资料里梳理业务和研究空白')+'</div></div>';
     return panel(s);
   }
   function draw(s,project,data){

@@ -1,6 +1,6 @@
 """Versioned reports. Draft input, frozen output and separate verification grants."""
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 import io
 import os
 import re
@@ -374,7 +374,7 @@ def render(s,e):
     result=audit(e)
     p=e['pack']
     mode=e['spec']['mode']
-    date=now()[:10]
+    date=datetime.fromisoformat(e['report']['at'] if e.get('report') else now()).astimezone(timezone(timedelta(hours=8))).date().isoformat()
     title=MODES[mode]
     pages=[]
     def page(label,heading):
@@ -395,6 +395,13 @@ def render(s,e):
         for r in e['chapters'][:3]:
             add(r['title'],'quote')
             add(r['finding'])
+    if mode=='first':
+        chart=p['charts'].get('find')
+        if chart and 0<len(chart['rows'])<=6:
+            add('未点名提问中出现品牌全名的首答','head')
+            for label,n,d in chart['rows']:
+                pages[-1].append(('bar',label+'　　 '+str(n)+' / '+str(d),n/d))
+            add('每行分母为该组实际首答数。诊断与基准可能包含同一道题，不能相加。','note')
     counts=Counter(x['batch'] for x in p['evidence'].values())
     add('证据范围','head')
     add('　 /　'.join(k+' '+str(n)+' 答' for k,n in counts.items()) or '本次仅分析候选问句')
@@ -440,6 +447,18 @@ def render(s,e):
         add('本次研究的判断范围','head')
         for topic in e['spec']['topics']:
             add(TOPICS[topic]+'　'+next(c['limit'] for c in p['charts'].values() if c['topic']==topic),'note')
+        if mode=='first':
+            plan=next((x for x in s['manifests'] if x['hash']==p['baseline']),None)
+            if plan:
+                rows=plan['rows']
+                add('如何选题','head')
+                add('基准题 '+str(sum(bool(x.get('base')) for x in rows))+' 道，诊断题 '+str(sum(bool(x.get('diagnostic')) for x in rows))+
+                    ' 道，重合 '+str(sum(bool(x.get('base') and x.get('diagnostic')) for x in rows))+' 道。去重后共 '+str(len(rows))+' 道原问。')
+                add('基准题按来源和点名情况分层，层内按意图规模的平方根分配。诊断题用来检查疑点。同一道题可以用于两组比较，只采集一次。','note')
+                if s.get('signals') and any(c['topic']=='query' for c in p['charts'].values()):
+                    add('公开联想的使用范围','head')
+                    add('　 /　'.join(x['channel']+' '+('未取得有效结果' if x.get('error') else str(len(x['items']))+' 条') for x in s['signals']),'quote')
+                    add('搜索联想只作公开线索。各渠道单独计数，可能有重复，不代表实际搜索量，也不计入模拟问句频次。','note')
         add('采集与复核','head')
         add(' / '.join(p['models']),'note')
         for i,x in enumerate(p['batches'],1):

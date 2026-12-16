@@ -1,0 +1,130 @@
+// One live card per assignment, rendered from the same snapshot as the research pages.
+window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}) {
+  const $=k=>document.getElementById(k);
+  const labels={plan:'待确认',running:'执行中',paused:'已暂停',blocked:'需处理',unknown:'待对账',sample:'待看题单',risk:'待核对',draft:'待审阅',released:'已交还人工',frozen:'已冻结'};
+  const btn=(a,t,primary=false)=>'<button type="button" data-mission="'+a+'" class="'+(primary?'solid':'')+'">'+esc(t)+'</button>';
+  const go=(k,t)=>'<button type="button" data-study-open="'+k+'">'+esc(t)+'</button>';
+  const check=(id,title,on)=>'<label><input type="checkbox" id="mc-'+id+'" '+(on?'checked':'')+'> '+esc(title)+'</label>';
+  const actions=h=>'<div class="mc-row mc-actions">'+h+'</div>';
+  const number=(id,title,n,min,max)=>'<label>'+title+' <input id="mc-'+id+'" type="number" min="'+min+'" max="'+max+'" required value="'+n+'"></label>';
+  const count=s=>Object.values(s.answers).filter(a=>a.kind==='collect').length;
+  const link=(url,text)=>'<a target="_blank" rel="noopener" href="'+esc(url)+'">'+text+' ↗</a>';
+  const download=r=>r?link(path('reports/'+r.id+(r.pdf?'/pdf':'/html')),r.pdf?'打开报告 PDF':'打开报告'):'';
+  function config(s,m){
+    const fresh=m.route==='new';
+    return '<p>'+esc(s.goal)+'</p>'+(s.exclude?'<small>排除范围　'+esc(s.exclude)+'</small>':'')+
+      '<label class="mc-focus">本轮重点<input id="mc-focus" maxlength="240" value="'+esc(m.focus)+'" placeholder="沿用委托目标"></label>'+
+      (fresh?'<div class="mc-row">'+number('base','基准题',m.base,1,12)+number('diagnostic','诊断题',m.diagnostic,0,6)+
+      '<span>每题同问三家</span></div>'+check('web','向百度、360、必应查询品牌联想',m.web)+
+      check('hold','采集前停下，让我看题单',m.hold):'<p>仅使用本委托已有证据，保留原版。不另行采集。</p>')+
+      '<div class="mc-cost" id="mc-cost"></div>'+
+      '<small>'+(fresh?'DeepSeek 梳理委托'+(s.attachments.length?'及已选 '+s.attachments.length+' 份资料的摘要':'范围')+'，三家根据业务简述各出 24 题。采集仅发原问，允许平台原生搜索。':'')+
+      'DeepSeek 主笔，千问审读。有效期 24 小时，对话与临时协作另计。</small>'+
+      '<details><summary>研究范围与模型明细</summary><p>'+esc(m.models.join(' · '))+'</p>'+
+      (fresh?'<p>资料　'+esc(s.attachments.map(a=>a.name).join('、')||'未使用项目文件')+'</p>':'')+
+      '<div class="mc-row"><span>提问需求</span>'+check('find','未点名发现',m.topics.includes('find'))+check('identity','主体角色',m.topics.includes('identity'))+'</div>'+
+      '<small>相同问题只采一次。公开联想单列存放，不自动当作真实用户提问。待核内容保留原标签。</small></details>'+
+      actions(btn('approve','授权并开始',true)+btn('release','暂不执行')+(fresh?'':btn('fork','新一轮研究')));
+  }
+  function read(m){
+    const value=id=>Number($('mc-'+id)?.value||0);
+    const on=id=>!!$('mc-'+id)?.checked;
+    const base=m.route==='new'?value('base'):m.base,diagnostic=m.route==='new'?value('diagnostic'):m.diagnostic;
+    const cap=m.route==='existing'?2:7+3*Number(on('web'))+(base+diagnostic)*4;
+    return {base,diagnostic,web:on('web'),hold:on('hold'),focus:$('mc-focus').value,models:m.models,
+       topics:['query',...['find','identity'].filter(on)],cap,confirmed:true};
+  }
+  function estimate(m){
+    const r=read(m),n=r.base+r.diagnostic;
+    $('mc-cost').textContent=m.route==='new'?'准备 '+(r.web?8:5)+' 次　首答 ≤ '+n*3+' 次　评审 ≤ '+n+' 次　出稿 2 次':'已有证据 · 写作与审读共 2 次';
+    const b=$('mission-card').querySelector('[data-mission=approve]');
+    b.textContent='授权并开始 · 最多 '+r.cap+' 次';
+    b.disabled=!!$('mission-card').querySelector(':invalid');
+  }
+  function body(s,m){
+    const e=s.editions.find(e=>e.id===m.edition);
+    if(m.state==='plan'){
+      if(m.route==='reuse')return '<p>已找到与当前证据匹配的首报。'+(m.report?esc(new Date(m.report.at).toLocaleDateString('zh-CN'))+(m.report.version?' · V'+esc(m.report.version):'')+' · ':'')+count(s)+' 份首答，新增正式研究请求为零。</p>'+
+         actions(download(m.report)+go('editions','版本与证据')+btn('fork','按今天的情况重做'));
+      if(m.route==='fork')return '<p>本委托已有研究记录。新建独立委托将沿用品牌、目标和排除范围，原始文件与历史数据留在原委托。</p>'+actions(btn('fork','另建委托并预览',true)+btn('release','取消'));
+      return config(s,m);
+    }
+    const intro='<p>'+esc(m.focus||s.goal)+'</p>';
+    const stats='<div class="mc-row mc-stats"><b>已发 '+m.used+' / '+m.cap+' 次</b><span>'+m.inFlight+' 在途 · '+m.reserved+' 排队</span><span>'+s.raw.length+' 条原问 · '+count(s)+' 份首答</span></div>';
+    const sequence='<div class="mc-flow">'+m.steps.map((v,i)=>'<span class="'+(v.action===m.step?'here':i<m.steps.findIndex(x=>x.action===m.step)?'past':'')+'">'+esc(v.label)+'</span>').join('')+'</div>';
+    let output='';
+    const release=btn('release','停止并转人工');
+    if(m.state==='sample'){
+      const plan=s.manifests.at(-1);
+      output='<div class="mc-sample">'+plan.rows.map(r=>'<label><input type="checkbox" name="mc-remove" value="'+esc(r.id)+'"> <b>'+[r.base?'基准':'',r.diagnostic?'诊断':''].filter(Boolean).join('/')+'</b> '+esc(r.text)+'</label>').join('')+'</div>'+
+        actions(btn('proceed','确认采集 · '+plan.calls+' 次',true)+btn('resample','排除勾选题并重新抽样')+release);
+    }else if(m.state==='risk'){
+      output='<div class="mc-row">'+Object.values(s.answers).filter(a=>a.label==='待复核'||a.label==='主体待核').map(a=>go('ref:'+s.id+':answer:'+a.id,a.code+' · '+short(a.model))).join('')+'</div>'+actions(go('answer','查看首答')+btn('proceed','保留待核，继续出稿',true)+release);
+    }else if(m.state==='running'){
+      output=actions(btn('pause','暂停派发')+go(s.pool.length?'sample':'scope','查看研究详情'));
+    }else if(m.state==='paused'){
+      output=m.inFlight?'<p>等待在途请求返回，已停止派发。</p>':actions(btn('resume','继续执行',true)+release);
+    }else if(m.state==='blocked'){
+      const retry=m.retry;
+      output='<p>'+esc([...new Set(s.cells.filter(j=>j.mission===m.id&&j.error&&!j.replaced).map(j=>short(j.model)+' '+j.error))].join(' · '))+'</p>'+
+        actions((retry?btn('retry','补齐缺项 · 总上限 '+retry.cap+' 次',true)+(retry.canTrim?btn('trim','少 1 道基准题再补齐 · 上限 '+(retry.cap-4)+' 次'):''):'')+release);
+    }else if(m.state==='unknown'){
+      output='<p>请求结果未知，请在用量记录核对账单。系统不会自动重发。</p>';
+    }else if(e){
+      const issues=e.review?.issues?.length;
+      const finding=e.chapters.find(c=>c.key==='find')||e.chapters[0];
+      output='<h4>'+esc(finding?.title)+'</h4><p>'+esc(finding?.finding)+'</p>'+
+        (finding?.key==='find'?'<div class="mc-metrics">'+e.charts.find.rows.map(([label,n,d])=>'<div><small>'+esc(label)+'</small><b>'+n+' / '+d+'</b></div>').join('')+'</div><small>各组单列，重合题不相加。'+esc(finding.gap)+'</small><br>':'')+
+        '<small>'+e.chapters.length+' 章 · '+(issues===undefined?'独立审读待完成':e.review.hash!==e.stats.hash?'上版审读意见 '+issues+' 条':issues+' 条审读意见')+(e.changed.length?' · 证据有变化，请复核':'')+'</small>'+
+        actions(download(e.report)+btn('edition',e.report?'查看交付版':'审阅草稿与冻结',true)+(e.report?link(path('reports/'+e.report.id+'/zip'),'交付包'):link(path('editions/'+e.id+'/preview'),'预览全文'))+btn('fork','另做一轮'));
+    }
+    return intro+stats+sequence+(m.limit?'<p class="mc-note">'+esc(m.limit)+'</p>':'')+(m.reason?'<p class="mc-note">'+esc(m.reason)+'</p>':'')+output+
+       '<details><summary>用量与执行明细</summary><p>'+esc(m.models.join(' · '))+'</p>'+
+       '<p>'+esc(m.route==='existing'?'只使用已有证据':m.base+' 道基准题 · '+m.diagnostic+' 道诊断题 · '+(m.web?'开启':'关闭')+'公开联想')+'</p>'+
+       (m.amendments||[]).map(x=>'<p>补齐任务 · 上限由 '+x.was+' 调整为 '+x.cap+' 次'+(x.trim?'，基准题减少一道':'')+'</p>').join('')+
+       s.signals.map(x=>esc(x.channel)+' '+(x.error?'未取得有效结果':x.items.length+' 条联想')+'　').join('')+
+       actions(go('pool','题库')+go('answer','原始证据')+go('log','查看记录'))+'</details>';
+  }
+
+  function draw(force=false){
+    const s=stage(),m=s?.mission,thread=$('thread');
+    let box=$('mission-card');
+    if(!m){box?.remove();return;}
+    if(!box){box=document.createElement('section');box.id='mission-card';thread.append(box);}
+    if(thread.querySelector('.g-start .mc-shortcuts')&&thread.firstElementChild!==box)thread.prepend(box);
+    const key=[s.id,s.rev,m.id,m.state,m.used,m.reserved,error()].join('|');
+    if(!force&&box.dataset.key===key)return;
+    const opened=box.querySelector('details')?.open&&box.dataset.id===m.id;
+    box.dataset.key=key;box.dataset.id=m.id;
+    box.innerHTML='<div class="mc-row mc-title"><strong>'+esc(s.brand)+' · 用户提问洞察</strong><span>'+esc(m.route==='reuse'&&m.state==='plan'?'已有成果':labels[m.state])+'</span></div>'+
+      body(s,m)+'<div role="alert">'+esc(error())+'</div>';
+    if(opened&&box.querySelector('details'))box.querySelector('details').open=true;
+    if($('mc-cost')){estimate(m);box.oninput=()=>estimate(m);}else box.oninput=null;
+  }
+  function locate(){
+    leave();draw();
+    $('mission-card')?.scrollIntoView({block:'start'});
+  }
+  document.addEventListener('click',async e=>{
+    const b=e.target.closest('[data-mission]');
+    if(!b)return;
+    const a=b.dataset.mission,s=stage(),m=s?.mission;
+    if(!m)return;
+    if(a==='locate')return locate();
+    if(b.closest('#mission-card')?.dataset.id!==m.id)return;
+    const run=(action,data={})=>send(action,{mission:m.id,...data});
+    if(a==='approve')await run('missionApprove',read(m));
+    if(a==='pause'||a==='resume')await run(a);
+    if(a==='release'&&(!m.approved||confirm('停止后续自动派发并保留已完成的结果？')))await run('missionRelease');
+    if(a==='fork')await run('missionFork');
+    if(a==='resample')await run('missionResample',{removed:Array.from(document.querySelectorAll('[name=mc-remove]:checked'),x=>x.value)});
+    if(a==='proceed')await run('missionContinue',{manifest:m.manifest,confirmed:true});
+    if(a==='retry'||a==='trim'){
+      const trim=a==='trim',cap=m.retry.cap-(trim?4:0);
+      if(confirm('补齐失败或被阻塞的任务，保留已经完成的结果。更新后整单最多 '+cap+' 次，确定继续？'))await run('missionRetry',{trim,cap,confirmed:true});
+    }
+    if(a==='edition')return openEdition(m.edition);
+    if(stage()?.id===s.id||a==='fork')locate();
+  });
+  return {draw,locate};
+};
