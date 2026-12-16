@@ -13,7 +13,7 @@ STYLES={'kicker':(10,SEA,1,12),'title':(23,INK,1,15),'intro':(13,SEA,1,15),
         'head':(14,INK,1,7),'body':(11,INK,0,9),'note':(9,DIM,0,7),'quote':(10,SEA,0,8),'bar':(10,INK,0,6)}
 
 
-def web(pages,brand):
+def web(pages,brand,heading='用户提问洞察'):
     h=['''<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>用户提问洞察</title><style>
     *{box-sizing:border-box}body{background:#edf1f3;margin:0;color:#152f42;font:15px/1.6 system-ui,sans-serif}
     article{max-width:800px;margin:24px auto;background:white;padding:6% 6% 4%;box-shadow:0 5px 24px #24405a10}
@@ -22,8 +22,9 @@ def web(pages,brand):
     p{margin:0;overflow-wrap:anywhere;break-inside:avoid}.bar{border-left:3px solid #047c72;padding:4px 10px}
     @page{size:A4;margin:14mm}@media print{article{padding:0;margin:0;break-after:page;box-shadow:none}article:last-child{break-after:auto}body{background:#fff}p{line-height:1.38}}
     </style>''']
+    h[0]=h[0].replace('用户提问洞察',escape(heading))
     for i,page in enumerate(pages):
-        h.append('<article><header>GEO &nbsp; / &nbsp; 用户提问洞察 &nbsp; · &nbsp; '+escape(brand)+'</header>')
+        h.append('<article><header>GEO &nbsp; / &nbsp; '+escape(heading)+' &nbsp; · &nbsp; '+escape(brand)+'</header>')
         for k,t,*v in page:
             size,col,b,gap=STYLES[k]
             bg='background:linear-gradient(to right,#e6f3f0 '+str(int(v[0]*100))+'%,transparent 0);' if v else ''

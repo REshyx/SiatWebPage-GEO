@@ -9,7 +9,7 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit,quote
-from . import study as f, specialist as lab
+from . import study as f, specialist as lab, edition as ed
 from .study import dump,digest,checked,now
 from .planning import plan_batches
 
@@ -237,6 +237,12 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a=='edSupplement':
+        import sys
+        return ed.supplement(sys.modules[__name__],s,b)
+    if a.startswith('ed') and a!='edit':
+        import sys
+        return ed.change(sys.modules[__name__],c,s,b)
     if a.startswith('lab'):
         import sys
         return lab.change(sys.modules[__name__],c,s,b)
@@ -341,6 +347,13 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
+            if j['kind'] in ed.JOBS:
+                e=ed.entry(s,j['edition'])
+                checked(not e['report'] and not ed.changed(s,e),'报告已冻结或证据过期')
+                item=make(j['kind'],edition=e['id'],model=j['model'])
+                j['replaced']=item['id']
+                jobs.append(item)
+                continue
             if j['kind'] in lab.TYPES:
                 lname=j['lab']
                 study=lab.locate(s,lname)
@@ -435,6 +448,10 @@ def drain(sid):
                     j.update(state='blocked',error='三家未收齐，补齐后重新归纳')
                     save(c,s,j['error'])
                     continue
+                if j.get('afterWrite') and not any(v['id']==j['afterWrite'] and v['state']=='done' for v in s['cells']):
+                    j.update(state='skipped',skip='等待主笔完成后重新审读')
+                    save(c,s,'研判未完成，未发起审读')
+                    continue
                 batch=[j]
                 if j['kind'] in lab.TYPES:
                     batch=lab.batch(s,j,queue)
@@ -506,6 +523,8 @@ def settle(sid,s,j):
 
 def execute(s,j,log):
     k=j['kind']
+    if k in ed.JOBS:
+        return ed.execute(G,s,j,log)
     if k in lab.TYPES:
         return lab.execute(G,s,j,log)
     if k=='discover':
@@ -528,6 +547,8 @@ def execute(s,j,log):
 
 def merge(c,s,j,r):
     kind=j['kind']
+    if kind in ed.JOBS:
+        return ed.merge(s,j,r)
     if kind in lab.TYPES:
         return lab.merge(s,j,r)
     if kind=='discover':
@@ -581,6 +602,8 @@ def view(p,sid,after=0):
         if not after and len(s['events'])==200:
             s['events']=[dict(n=i,at=t,text=x) for i,t,x in reversed(c.execute(
                 'SELECT n,at,data FROM events WHERE stage=? ORDER BY n DESC LIMIT 200',(s['id'],)).fetchall())]
+        ed.view(s)
+        ed.extras(s)
         lab.view(s)
         fingerprint=digest(s['answers'])
         from .publication import codes
@@ -616,7 +639,9 @@ def chat(p,stage_id=''):
             special=dict(protocol=latest['plan']['protocol'],hypothesis=latest['plan']['hypothesis'],status=s['status'],
                         pairs=summary['pairs'],gates=latest['gates'],verdict=summary['verdict'],checks=latest['checks'],
                         matches=summary['matches'],reports=len(latest['reports']))
-        return dump(dict(groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
+        reports=[dict(type=ed.MODES[e['spec']['mode']],focus=e['spec']['focus'],version=e['number'],frozen=bool(e['report']),
+                      chapters=[r['title'] for r in e['chapters']],changed=ed.changed(s,e)) for e in s.get('editions',[])[-3:]]
+        return dump(dict(deliveries=reports,groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
             brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
             gaps=s['gaps'],reports=len(s['reports'])))
 
@@ -645,6 +670,20 @@ def http(h,parts,qs,body=None):
                 return h._json(200,dict(ok=True,events=event_list(c,sid,after),status=s['status'],rev=s['rev']))
             if op=='special' and len(parts)==6:
                 return h._json(200,dict(ok=True,**lab.inspect(s,parts[4],parts[5])))
+            if op=='editions' and len(parts)>=6:
+                e=ed.entry(s,parts[4])
+                if parts[5]=='evidence' and len(parts)==7:
+                    return h._json(200,dict(ok=True,item=ed.evidence(s,e,parts[6])))
+                if parts[5]=='diff' and len(parts)==7:
+                    return h._json(200,dict(ok=True,changes=ed.diff(ed.entry(s,parts[6]),e)))
+                if parts[5]=='preview':
+                    data=ed.render(s,e)[1].encode()
+                    h.send_response(200)
+                    h.send_header('Content-Type','text/html; charset=utf-8')
+                    h.send_header('Cache-Control','private, no-store')
+                    h.send_header('Content-Length',str(len(data)))
+                    h.end_headers()
+                    return h.wfile.write(data)
             if op=='observations':
                 return h._json(200,dict(ok=True,item=s['answers'][parts[4]]))
             if op=='reports' and parts[-1]=='evidence':
@@ -655,7 +694,17 @@ def http(h,parts,qs,body=None):
                 return h._json(200,dict(ok=True,evidence=snapshot['evidence'],stats=snapshot['stats']))
             if op=='reports':
                 special=next((r for l in s.get('labs',[]) for r in l['reports'] if r['id']==parts[4]),None)
-                suffix='提问洞察'
+                book=next((x for x in s.get('editions',[]) if (x.get('report') or {}).get('id')==parts[4]),None)
+                suffix=ed.MODES[book['spec']['mode']]+'-v'+str(book['number']) if book else '提问洞察'
+                if parts[-1]=='zip':
+                    data=ed.archive(c,s,parts[4])
+                    h.send_response(200)
+                    h.send_header('Content-Type','application/zip')
+                    h.send_header('Content-Length',str(len(data)))
+                    h.send_header('Cache-Control','private, no-store')
+                    h.send_header('Content-Disposition',"attachment; filename*=UTF-8''"+quote(s['brand']+'-'+suffix+'.zip',safe=''))
+                    h.end_headers()
+                    return h.wfile.write(data)
                 if special:
                     suffix=lab.PRODUCTS[special['products'][0]] if len(special['products'])==1 else '专项诊断'
                 row=c.execute('SELECT html,pdf FROM reports WHERE stage=? AND id=?',(sid,parts[4])).fetchone()

@@ -130,7 +130,7 @@ def pairs(l,phases='ABC'):
 
 
 def batch(s,j,queue):
-    l=next(z for z in s['labs'] if z['plan']['id']==j['lab'])
+    l=locate(s,j['lab'])
     checked(l['seal']==digest(l['plan']),'专项计划签名不一致')
     phase=j['phase']
     if phase in ('B','C') and phase not in l['gates']:
@@ -269,7 +269,7 @@ def verify(g,s,l,j,log):
 
 
 def locate(s,key):
-    for lab in s.get('labs',[]):
+    for lab in s.get('labs',[])+s.get('supplements',[]):
         if lab['plan']['id']==key:
             return lab
     raise FileNotFoundError
@@ -333,6 +333,7 @@ def change(w,c,s,b):
         return
     l=locate(s,b['lab'])
     p=l['plan']
+    checked(not l.get('parentLab'),'核验批次只读')
     checked(l['seal']==digest(p),'专项计划不一致')
     if act=='labStart':
         checked(not l.get('started') and b.get('seal')==l['seal'] and p['baseHash']==digest(s['answers']),'首期证据或计划已变化，请重新预演')

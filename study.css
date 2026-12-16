@@ -76,3 +76,35 @@
 @media(max-width:760px){.lx-stats{grid-template-columns:1fr 1fr}.study nav{gap:10px}.study nav button{font-size:12px;padding-inline:1px}.study .st-row{gap:6px}}
 .study label:has(>input[type="checkbox"]){display:flex;align-items:center;gap:9px;cursor:pointer;padding-block:4px}
 .study label>input[type="checkbox"]{display:inline-block;flex:0 0 auto;width:16px;height:16px;accent-color:var(--brand,#185798);margin:0}
+
+.ed-brief{display:none}
+.st-managed .ed-brief{display:inline-flex;background:var(--accent-soft);color:var(--accent);border:0;border-radius:6px;padding:6px 9px;align-items:center;font:600 12px/1.5 var(--font);cursor:pointer;white-space:nowrap}
+.ed-layout{display:grid;grid-template-columns:minmax(180px,28%) minmax(0,1fr);gap:15px;align-items:start;margin:18px 0}
+.ed-layout>div,.ed-map,.ed-links,.ed-chart{min-width:0}
+.study .ed-map{display:flex;flex-direction:column;gap:5px}
+.study .ed-map button{white-space:normal;text-align:left;border:0;padding:10px 14px;line-height:1.6}
+.ed-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:4px 14px}
+.ed-stats,.ed-links{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.ed-stats span{display:flex;align-items:baseline;gap:7px;color:var(--muted);font-size:12px}
+.ed-stats b{color:var(--ink);font-size:18px;font-variant-numeric:tabular-nums}
+.ed-chart{padding:14px;border-radius:10px;background:var(--paper-2);margin:14px 0}
+.ed-data{display:flex;align-items:center;gap:12px;margin:8px 0;font-size:13px;justify-content:space-between}
+.ed-data>span{flex:0 1 40%}
+.ed-data>div{flex:1;border-radius:5px;background:var(--line);height:7px}
+.ed-data i{height:100%;display:block;background:#087c74;border-radius:inherit}
+.ed-data b{font-variant-numeric:tabular-nums}
+.ed-refs button{margin-top:8px}
+.study .ed-alert{border-left:3px solid #bf841f;padding:8px 15px;background:#fcf3d8;color:#704e16}
+.study details{margin:12px 0}
+.study summary{cursor:pointer;color:var(--accent);font-weight:600}
+.study #st-scroll>.st-row{margin-bottom:12px}
+.study-side a{color:var(--accent);font-weight:600}
+@media(max-width:760px){
+.ed-layout{display:block}
+.study .ed-map{flex-direction:row;overflow:auto;margin-bottom:10px}
+.study .ed-map button{min-width:156px;padding:9px;font-size:12px}
+.ed-stats{gap:5px 12px}
+.ed-data{gap:5px}
+.ed-data>span{flex-basis:48%}
+.study .ed-layout .st-card{padding:12px}
+}
