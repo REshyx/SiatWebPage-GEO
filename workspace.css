@@ -1,4 +1,4 @@
-﻿:root{--ink:#102c49;--ink-2:#284460;--muted:#60768c;--line:#dce6f0;--line-2:#cedeef;--paper-2:#f6f9fc;--accent:#19528f;--accent-soft:#e7f0fc;--teal:#057d77}
+:root{--ink:#102c49;--ink-2:#284460;--muted:#60768c;--line:#dce6f0;--line-2:#cedeef;--paper-2:#f6f9fc;--accent:#19528f;--accent-soft:#e7f0fc;--teal:#057d77}
 body{background:var(--paper-2)}
 button{transition:background-color .12s,color .12s}
 button.solid,#btn-send{background:var(--accent);color:white;border-color:var(--accent)}
@@ -105,14 +105,12 @@ button.solid:hover,#btn-send:hover{background:#103f73}
 .content-lead{padding:10px 0 14px}
 .content-lead h2{margin-top:12px}
 .formats{grid-template-columns:repeat(3,1fr);align-items:stretch}
-@media(min-width:961px),(min-width:641px) and (orientation:landscape){.collapsed .rail{display:none}}
+@media(min-width:961px){.collapsed .rail{display:none}}
 @media(min-width:1221px){.g-expanded #study-side{display:none}}
 @media(max-width:1220px){
 .g-expanded #study-side{display:block;position:absolute;inset:0 0 0 auto;width:min(92vw,350px);box-shadow:-12px 0 40px #12355416;z-index:4}
 }
-/* 窄屏导航：竖屏 ≤960px 走底部 tab；横屏手机（宽度 641–960）按桌面左侧栏处理，
-   否则 844×390 这类横屏永远卡在手机布局。≤640px 无论方向都算窄屏。 */
-@media(max-width:640px),(max-width:960px) and (orientation:portrait){
+@media(max-width:960px){
 .rail{display:none}
 .drawer .rail{display:flex;position:fixed;inset:0 auto 0 0;width:min(304px,82vw);z-index:12}
 .drawer #nav-mask{display:block;position:fixed;inset:0;width:100%;height:100%;z-index:10;background:#132a4760;border:0;border-radius:0}

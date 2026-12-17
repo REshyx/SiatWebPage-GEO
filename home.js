@@ -17,7 +17,7 @@
   document.querySelector('.rail-tools').innerHTML=Object.keys(menu).slice(7).map(navButton).join('');
   document.querySelector('.l-team').innerHTML=document.querySelector('.g-team').innerHTML=teamLinks;
   document.querySelector('.back-lobby').onclick=()=>$('btn-back').click();
-  const mobile=matchMedia('(max-width:640px), (max-width:960px) and (orientation:portrait)');
+  const mobile=matchMedia('(max-width:960px)');
   $('quick-nav').innerHTML=['chat','scope','pool','answer','editions'].map(navButton).join('');
   $('nav-toggle').innerHTML=icon('M3 5h14M3 10h14M3 15h14');
   $('g-space').innerHTML=icon('M2 3h16v14H2zM12 3v14');
