@@ -146,14 +146,9 @@
     if(s.gaps.length)h+=card('待核问题',s.gaps.map(x=>'<p>'+esc(x)+'</p>').join(''));
     return business(h);
   }
+  const studio=window.ContentStudio({esc,btn,card,opt,note,tag,stage:()=>s,path,request,leave,links});
   function content(){
-    const e=s?.editions.filter(x=>x.report).at(-1);
-    const rows=e?.chapters.filter(x=>x.gap)||[];
-    const line=x=>'<div class="st-line"><b>'+esc(x.title)+'</b><p>'+esc(x.gap)+'</p></div>';
-    return '<div class="content-lead">'+tag('功能预留')+'<h2>把研究发现转成内容选题</h2><p>从用户没得到解答的问题出发，先核对可公开的事实与来源，再为不同平台准备内容。当前仅展示研究线索。</p></div>'+
-      card('可跟进的研究薄弱点',rows.length?(e.changed.length?note('报告依据已有变化，请先回到报告核对。'):'')+rows.slice(0,3).map(line).join('')+(rows.length>3?'<details><summary>查看其余 '+(rows.length-3)+' 条线索</summary>'+rows.slice(3).map(line).join('')+'</details>':'')+btn('tab','回看报告与证据',false,'editions')+links(e.report):
-      (s?.gaps.length?s.gaps.map(x=>'<p>'+esc(x)+'</p>').join('')+btn('tab','回看业务发现',false,'scope'):note('还没有可引用的研究发现。完成业务发现或报告后，相关疑问会显示在这里。')+btn('tab','查看业务与资料',false,s?'scope':'create')))+
-      '<h3>后续可制作的内容</h3><div class="formats">'+card('平台文案','问答、门店介绍、社交平台帖子')+card('图文素材','服务说明图、对比图、图文笔记')+card('视频内容','短视频脚本、分镜和视频素材')+'</div>'+note('暂未开放内容生成、媒体制作或平台投放。');
+    return s?'<div id="cs-slot"></div>':card('先选择本次创作的业务与资料',note('建立委托即可起草文案、分镜、图片与视频。无需先跑研究或生成报告。')+btn('tab','建立委托',true,'create'));
   }
   function plan(){
     const n=s.cells.filter(j=>j.attempt&&!j.local).length;
@@ -274,6 +269,7 @@
     h+=({create,scope,plan,content,pool,sample,answer,report,special:addon.body,editions:editions.body,methods:methods.body,log})[tab]();
     parkFiles();
     dialog.innerHTML=h+'</div>';
+    if(tab==='content')studio.mount();
     $('st-alert').textContent=lastError;
     for(const el of dialog.querySelectorAll('#st-scroll [id]')){
       const v=draft[tab+el.id];
@@ -294,7 +290,7 @@
     trigger.title=Guide.title(key);
     $('st-scroll').scrollTop=old;
     if(reset)dialog.querySelector('nav .active')?.scrollIntoView({inline:'nearest',block:'nearest'});
-    if(live()||['unknown','paused'].includes(s?.status))dialog.querySelectorAll('#st-scroll button').forEach(b=>{if(!filesPanel.contains(b)&&!['filter','tab','detail','back','prioritize','create','lxPanel','lxRef','lxBack','lxSelect','edPanel','edOpen','edUnit','edBack','edRef','edDiff','edExtra'].includes(b.dataset.act))b.disabled=true;});
+    if(tab!=='content'&&(live()||['unknown','paused'].includes(s?.status)))dialog.querySelectorAll('#st-scroll button').forEach(b=>{if(!filesPanel.contains(b)&&!['filter','tab','detail','back','prioritize','create','lxPanel','lxRef','lxBack','lxSelect','edPanel','edOpen','edUnit','edBack','edRef','edDiff','edExtra'].includes(b.dataset.act))b.disabled=true;});
   }
 
   function parkFiles(){
@@ -326,6 +322,10 @@
     if(a==='tab')return switchTab(k);
     if(a==='back'){detail=null;current='';render(true);return;}
     if(a==='open'){
+      if(k.startsWith('creation:')){
+        if(!s||!studio.open(k.slice(9)))return;
+        k='content';
+      }
       if(!s&&k!=='content')k='create';
       if(['notes','cases'].includes(k)){
         reveal();switchTab('methods');await methods.action('mtPanel',k);await refresh();return;
@@ -353,6 +353,7 @@
       reveal();switchTab(k||next());await refresh();return;
     }
     if(a==='detail'){
+      if(tab==='content')switchTab('answer');
       const id=project,st=stage;
       const result=await request(path('observations/'+encodeURIComponent(k)));
       if(id===project&&st===stage){
@@ -432,10 +433,10 @@
     }
     box.append(row);
   }
-  window.Study={mission,refresh,progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
+  window.Study={mission,refresh,takeCreative:studio.take,progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
     await act('open','create');$('st-brand').value=name;$('st-goal').value=goal;
   },project:()=>project,home:()=>GeoHome.home(s,project),openProject(id){
-    addon.reset();editions.reset();methods.reset();++sequence;clearTimeout(timer);leave();parkFiles();dialog.innerHTML='';files=[];selected.clear();selectionOwner=intent=tab=lastStage=stage='';project=id;detail=null;data={stages:[]};$('st-switch').hidden=true;draft={};s=null;
+    studio.reset();addon.reset();editions.reset();methods.reset();++sequence;clearTimeout(timer);leave();parkFiles();dialog.innerHTML='';files=[];selected.clear();selectionOwner=intent=tab=lastStage=stage='';project=id;detail=null;data={stages:[]};$('st-switch').hidden=true;draft={};s=null;
     document.body.classList.remove('st-managed');lastError='';side.innerHTML='';return refresh(false);
   }};
 })();

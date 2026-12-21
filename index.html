@@ -8,7 +8,7 @@
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#1d4e89">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4e89'/%3E%3Ctext x='16' y='22.5' text-anchor='middle' font-family='Segoe UI,Arial,sans-serif' font-size='19' font-weight='700' fill='%23ffffff'%3EG%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=20261217m5">
+  <link rel="stylesheet" href="style.css?v=20261221c3">
 </head>
 
 <body>
@@ -58,7 +58,7 @@
               </div>
             <div id="thread" class="thread"></div>
             <form id="composer" class="composer" autocomplete="off">
-              <textarea id="input" rows="2" placeholder="交代研究目标，或直接让我做一份用户提问洞察报告。" aria-label="输入消息"></textarea>
+              <textarea id="input" rows="2" placeholder="交代研究目标，或说“根据资料写一篇问答、拟一张配图”。" aria-label="输入消息"></textarea>
               <div class="composer-tools">
                 <div id="composer-more" class="composer-more" hidden>
                   <div class="lead-config">
@@ -76,6 +76,7 @@
                     <span id="composer-sum">主模型</span>
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   </button>
+                <button type="button" class="cs-launch" data-study-open="content">内容生产</button>
                 <button type="button" class="ed-brief" data-study-open="brief" title="将输入框中的问题带入独立简报">研究简报</button>
                   <label for="effort" class="effort-pick">推理
                     <select id="effort">
@@ -112,9 +113,9 @@
                     stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
             <p class="src-drop-main">把文件拖到这里，或 <span class="src-pick">选择文件</span></p>
-            <p class="src-drop-sub">PDF · Word · Excel · PPT · CSV · TXT/MD · 网页 · 图片，单个最大 20MB，可多选</p>
+            <p class="src-drop-sub">PDF · Word · Excel · PPT · CSV · TXT/MD · 网页 · 图片 · 视频，单个最大 20MB，可多选</p>
             <input id="src-file" type="file" multiple
-                   accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.csv,.tsv,.txt,.md,.markdown,.json,.html,.htm,.rtf,.xml,.yaml,.yml,.srt,.vtt,.log,.odt,.ods,.odp,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff"
+                   accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.csv,.tsv,.txt,.md,.markdown,.json,.html,.htm,.rtf,.xml,.yaml,.yml,.srt,.vtt,.log,.odt,.ods,.odp,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.mp4,.mov,.webm"
                    aria-label="从文件读取">
           </div>
           <div id="src-queue" class="src-queue" hidden></div>
@@ -135,21 +136,23 @@
   </aside>
   <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
   <script src="/example_app/vendor/marked.min.js?v=15.0.7"></script>
-  <link rel="stylesheet" href="study.css?v=20261217m5">
-  <script src="special.js?v=20261217m5"></script>
-  <script src="editions.js?v=20261217m5"></script>
-  <script src="methods.js?v=20261217m5"></script>
-  <link rel="stylesheet" href="office.css?v=20261217m5">
-  <link rel="stylesheet" href="workspace.css?v=20261217m5">
-  <link rel="stylesheet" href="guide.css?v=20261217m5">
-  <script src="handbook.js?v=20261217m5"></script>
-  <script src="guide.js?v=20261217m5"></script>
-  <script src="home.js?v=20261217m5"></script>
-  <script src="office.js?v=20261217m5"></script>
-  <link rel="stylesheet" href="mission.css?v=20261217m5">
-  <script src="mission.js?v=20261217m5"></script>
-  <script src="study.js?v=20261217m5"></script>
-  <script src="app.js?v=20261217m5"></script>
+  <link rel="stylesheet" href="study.css?v=20261221c3">
+  <script src="special.js?v=20261221c3"></script>
+  <script src="editions.js?v=20261221c3"></script>
+  <script src="methods.js?v=20261221c3"></script>
+  <link rel="stylesheet" href="office.css?v=20261221c3">
+  <link rel="stylesheet" href="workspace.css?v=20261221c3">
+  <link rel="stylesheet" href="guide.css?v=20261221c3">
+  <script src="handbook.js?v=20261221c3"></script>
+  <script src="guide.js?v=20261221c3"></script>
+  <script src="home.js?v=20261221c3"></script>
+  <script src="office.js?v=20261221c3"></script>
+  <link rel="stylesheet" href="mission.css?v=20261221c3">
+  <script src="mission.js?v=20261221c3"></script>
+  <link rel="stylesheet" href="content.css?v=20261221c3">
+  <script src="content.js?v=20261221c3"></script>
+  <script src="study.js?v=20261221c3"></script>
+  <script src="app.js?v=20261221c3"></script>
 </body>
 </html>
 

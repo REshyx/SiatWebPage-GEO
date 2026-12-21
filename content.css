@@ -1,0 +1,53 @@
+.cs{min-width:0}
+.cs-bar,.cs-kinds,.cs-mentions,.cs-thumb{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.cs-bar{margin:0 0 16px}
+.cs-bar button:last-child{margin-left:auto}
+.cs-kinds{padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.cs-kinds button{flex:1;padding-inline:6px}
+.cs-layout{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(260px,1fr);gap:18px}
+.cs-layout>*{min-width:0}
+.cs fieldset{min-width:0;margin:0;padding:0;border:0}
+.cs-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cs-pair.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cs fieldset label{margin:6px 0}
+.cs-sources{max-height:360px;overflow:auto;padding-right:6px}
+.cs-sources details{margin:3px 0}
+.cs-sources summary{font-size:12px}
+.cs-sources label{margin:2px 0;cursor:pointer}
+.cs-sources .st-answer{font-size:13px;padding:8px;margin:8px 0}
+.cs .cs-thumb{font-size:12px}
+.cs-thumb img{width:76px;height:62px;border-radius:6px;object-fit:contain;background:var(--paper-2)}
+.cs-thumb span{flex:1}
+.cs-message:not(:empty){color:var(--accent);background:var(--accent-soft);padding:10px 14px;margin:0 0 10px;border-radius:8px}
+.cs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(305px,100%),1fr));gap:16px;align-items:start}
+.cs-grid .st-card{margin:0}
+.cs-grid .cs-excerpt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.cs-grid .cs-preview{display:block;padding:0;overflow:hidden;border:0}
+.cs-grid img,.cs video,.cs-output{display:block;width:100%;max-height:440px;object-fit:contain;border-radius:8px;background:var(--paper-2)}
+.cs-grid img,.cs-grid video{height:225px}
+.cs-link,#composer .cs-launch{border:0;border-radius:7px;padding:6px 9px;color:var(--accent);background:var(--accent-soft);font:600 12px/1.5 var(--font);cursor:pointer}
+.cs-link{display:block;margin:10px 0;max-width:100%;padding:12px 16px;border:1px solid var(--line-2);font-size:14px;text-align:left;overflow-wrap:anywhere;white-space:normal}
+.cs-link:hover,#composer .cs-launch:hover{color:white;background:var(--accent)}
+@media(max-width:1060px){.cs-layout{grid-template-columns:minmax(0,1fr)}.cs-layout aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:10px;align-items:start}}
+@media(max-width:600px){.cs-bar,.cs-kinds{gap:5px}.cs-bar button,.cs-kinds button{font-size:12px;padding:7px 5px}.cs-pair{gap:7px}.cs-pair:not(.three){display:block}#composer .cs-launch{font-size:11px;padding:5px}.cs-grid{gap:12px}.cs-layout{gap:0}}
+.cs .cs-upload{margin:5px 0;display:inline-block;cursor:pointer;color:var(--accent);font-size:13px}
+.cs .cs-upload input[type=file][hidden]{display:none}
+.cs .cs-illustrate{margin:12px 0;padding:12px;background:var(--paper-2);border-radius:8px}
+.cs .cs-illustrate input[type=number]{width:64px;margin:0}
+.cs .cs-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px;max-height:320px;overflow:auto}
+.cs .cs-tile{display:block;margin:0;padding:5px;border:1px solid var(--line);background:white;border-radius:7px;cursor:pointer;min-width:0}
+.cs .cs-tile:has(input:checked){background:var(--accent-soft);border-color:var(--accent)}
+.cs-tile img{display:block;width:100%;height:84px;object-fit:contain}
+.cs-tile span{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-size:12px}
+@media(max-width:480px){.cs-bar button:last-child{margin-left:0}.cs-bar button{font-size:11px;padding:7px 4px}}
+.cs .st-row>.st-tag:first-child{flex:0 0 auto}
+.cs .cs-tile span{display:flex;gap:5px;align-items:center;line-height:1.5;padding:5px 0 0;min-width:0;overflow:hidden}
+.cs .cs-tile input[type=checkbox]{flex:none;width:15px;height:15px;accent-color:var(--accent);margin:0}
+.cs .cs-actions{padding-top:10px;border-top:1px solid var(--line)}
+.cs-bind{font:600 12px/1.5 var(--font);border:0;border-radius:7px;padding:5px 10px;cursor:pointer;color:var(--accent);background:var(--accent-soft);margin:4px 8px}
+.cs .cs-illustrate .st-row{gap:6px}
+.cs .cs-illustrate input[data-count]{width:54px}
+.cs .cs-kinds button{white-space:normal}
+.cs .cs-message{overflow-wrap:anywhere}
+.cs-grid .st-row+.st-row{margin-top:4px}
+.cs .cs-grid h3:not(:first-child){padding-top:0;border-top:0;margin-top:8px}

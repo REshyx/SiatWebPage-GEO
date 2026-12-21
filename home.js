@@ -12,7 +12,7 @@
 
   Object.assign(paths,{chat:'M3 3h14v11H8l-5 3zM6 7h8M6 10h5',content:'M3 17l1-4L14 3l3 3L7 16zM12 5l3 3M11 17h6',log:'M10 2a8 8 0 1 0 .1 0M10 6v5l3 1'});
   const teamLinks=team('team','团队行业研究')+team('leads','商机与售前');
-  const navButton=k=>'<button type="button" '+(k==='chat'?'data-chat-home':'data-study-open="'+k+'"')+' data-section="'+k+'">'+icon(paths[k])+menu[k]+(k==='content'?'<small>预留</small>':'')+'</button>';
+  const navButton=k=>'<button type="button" '+(k==='chat'?'data-chat-home':'data-study-open="'+k+'"')+' data-section="'+k+'">'+icon(paths[k])+menu[k]+'</button>';
   $('panel-nav').innerHTML=Object.keys(menu).slice(0,7).map(navButton).join('');
   document.querySelector('.rail-tools').innerHTML=Object.keys(menu).slice(7).map(navButton).join('');
   document.querySelector('.l-team').innerHTML=document.querySelector('.g-team').innerHTML=teamLinks;
@@ -101,7 +101,7 @@
       '<div class="g-counts">'+counts.map(([k,v,a])=>'<button data-study-open="'+a+'"><b>'+v+'</b>'+k+'</button>').join('')+'</div>'+
       '<section><h3>证据与产物</h3>'+link(r?.report,'最新报告 · '+r?.stats.sources+' 份独立回答')+link(s.reports.at(-1),'首报 · 用户提问洞察')+link(lab?.reports.at(-1),'专项研究报告')+open('editions','查看版本与交付包 →')+'</section>'+
       '<section><h3>待核实的问题</h3>'+[...(r?.chapters?.map(x=>x.gap).filter(Boolean)||[]),...s.gaps].slice(0,2).map(g=>'<p>'+esc(g)+'</p>').join('')+open('special','查看专项研究 →')+'<button data-team="library">核对行业依据 →</button>'+'</section></div>'+
-      open('content','查看内容生产方向 →');
+      open('content','打开内容生产 →');
     side.insertAdjacentHTML('afterbegin','<button class="g-close">收起概览 ×</button>');
     side.querySelector('.g-close').onclick=()=>$('g-space').click();
   }

@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import mission
+from . import mission, content
 import json
 import os
 from pathlib import Path
@@ -673,6 +673,8 @@ def http(h,parts,qs,body=None):
         origin=h.headers.get('Origin')
         if origin and urlsplit(origin).hostname not in ('geo.example.org','localhost','127.0.0.1','192.0.2.10'):
             return h._json(403,dict(ok=False,error='仅限内部工作区'))
+        if op=='content':
+            return content.http(sys.modules[__name__],h,p,parts,qs,body)
         if body is not None:
             checked(h.headers.get_content_type()=='application/json','必须使用 JSON')
             checked(isinstance(body,dict) and op=='commands','无效命令')

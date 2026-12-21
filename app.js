@@ -209,6 +209,14 @@
     return lines.join("\n");
   }
 
+  function creationCard(box,item) {
+    const b=document.createElement('button');
+    b.type='button';b.className='cs-link';b.dataset.studyOpen='creation:'+item.id;
+    const name={image:'图片',video:'视频',script:'分镜',copy:'图文'}[item.kind];
+    b.textContent=name+'草稿 · '+item.title+(['image','video'].includes(item.kind)?' · 预估 ¥'+Number(item.cost).toFixed(2):'')+'  →';
+    box.pane.append(b);
+  }
+
   function paintReply(box, src) {
     box.raw = src;
     if (box.body.classList.contains("err")) {
@@ -536,6 +544,7 @@
           pane.thinkBody.textContent = row.think;
         }
         showChapters(pane,row.chapters);
+        (row.creations||[]).forEach(x=>creationCard(pane,x));
         (row.consultations||[]).forEach(x=>reviewLog(pane,x));
         paintReply(pane, row.content || "");
       });
@@ -876,7 +885,7 @@
     ".csv": 1, ".tsv": 1, ".txt": 1, ".md": 1, ".markdown": 1, ".json": 1,
     ".html": 1, ".htm": 1, ".rtf": 1, ".xml": 1, ".yaml": 1, ".yml": 1,
     ".srt": 1, ".vtt": 1, ".log": 1, ".odt": 1, ".ods": 1, ".odp": 1,
-    ".png": 1, ".jpg": 1, ".jpeg": 1, ".webp": 1, ".gif": 1, ".bmp": 1, ".tif": 1, ".tiff": 1
+    ".mp4": 1, ".webm": 1, ".mov": 1, ".png": 1, ".jpg": 1, ".jpeg": 1, ".webp": 1, ".gif": 1, ".bmp": 1, ".tif": 1, ".tiff": 1
   };
   var srcPoll = 0;
   var srcQueue = [];
@@ -900,6 +909,7 @@
   }
 
   function srcStatus(row) {
+    if(row.kind==="video")return {text:"已保存",tone:"ok"};
     if (row.status === "pending") return { text: "识别中…", tone: "wait" };
     if (row.status === "unsupported") return { text: "读不出文字", tone: "bad" };
     if (row.status === "empty") {
@@ -984,6 +994,13 @@
       img.src = srcFileUrl(row.name);
       thumb.appendChild(img);
       card.appendChild(thumb);
+    }
+
+    if(row.kind==="video"){
+      const video=document.createElement("video");
+      video.controls=true;video.preload="metadata";video.playsInline=true;video.src=srcFileUrl(row.name);
+      video.style.cssText="max-width:100%;max-height:260px";
+      card.appendChild(video);
     }
 
     if (row.note) {
@@ -1233,7 +1250,7 @@
           if (xhr.status === 413) why = "文件太大，单个最大 20MB";
           reject(new Error(why));
         };
-        xhr.send(JSON.stringify({ action: "upload", name: entry.name, mime: entry.file.type || "", data: b64 }));
+        xhr.send(JSON.stringify({ action: "upload", name: entry.name, mime: entry.file.type || "", mediaOnly:!!entry.mediaOnly, data: b64 }));
       };
       reader.readAsDataURL(entry.file);
     });
@@ -1303,7 +1320,16 @@
 
 
   $('file-refresh').onclick=()=>loadSources();
-  window.ProjectFiles={load:loadSources};
+  window.ProjectFiles={load:loadSources,url:srcFileUrl,async upload(files){
+    const project=state.project;
+    try{
+      for(const file of files){
+        if(state.project!==project)break;
+        if(file.size>SRC_MAX_BYTES||!SRC_ACCEPT[srcExt(file.name)])throw Error("文件格式不支持或超过 20 MB");
+        await uploadSource({project,file,name:file.name,mediaOnly:true});
+      }
+    }finally{if(state.project===project)loadSources();}
+  }};
   function consume(res, live) {
     var reader = res.body.getReader();
     var dec = new TextDecoder();
@@ -1360,6 +1386,7 @@
         return;
       }
       var box = ensure(data.model);
+      if(event==="creation"){creationCard(box,data.item);stickThread();return;}
       if(event==="mission"){live.planStage=data.stage;return;}
       if(event==="manual"){showChapters(box,data.chapters);return;}
       if(event==="consult"){reviewLog(box,data.item);stickThread();return;}
@@ -1375,7 +1402,7 @@
         if (box.pane) box.pane.classList.add("streaming");
         paintReply(box, (box.raw || "") + (data.text || ""));
       }
-      if (event === "tool") box.meta.textContent = (data.name==="plan_insight"?"拟定提问洞察计划":data.name==="research_status"?"核对委托与成果":data.name==="consult_model"?"协调其他研究模型":data.name==="read_manual"?"查阅使用手册":data.name || "工具") + (data.path ? " · " + data.path : "");
+      if (event === "tool") box.meta.textContent = (data.name==="content_draft"?"保存创作草稿":data.name==="plan_insight"?"拟定提问洞察计划":data.name==="research_status"?"核对委托与成果":data.name==="consult_model"?"协调其他研究模型":data.name==="read_manual"?"查阅使用手册":data.name || "工具") + (data.path ? " · " + data.path : "");
       if (event === "search") {
         var bits = ["检索 " + (data.query || "")];
         if (data.engine) bits.push(data.engine);
@@ -1498,6 +1525,7 @@
       message: message,
       model:primary,
       consult:mode.value,
+      creative:Study.takeCreative(),
       effort: $("effort").value || "high",
       stageId: window.Study ? Study.stageId() : "",
       chat: state.chatId || ""
