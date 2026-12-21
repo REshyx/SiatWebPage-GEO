@@ -878,7 +878,7 @@
   });
 
   window.addEventListener("hashchange", function () {
-    if (state.busy && hashId() !== state.project) {
+    if (hashId() !== state.project && (state.busy || (state.project && !Study.canLeave()))) {
       location.hash = "#/" + encodeURIComponent(state.project);
       return;
     }

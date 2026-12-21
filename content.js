@@ -67,7 +67,18 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
         edit(result.item);
       }finally{if(id===seq)working=false;}
     }});
+  let topic;
+  const vp=window.VideoPlan({root,db:()=>db,stage,esc,tag,card,note,action,path,request,src,film,upload,draw,load,
+    jump:k=>{tab=k;draw(true);},compose:x=>{if(abandon()){edit(x);dirty=!x.id;draw(true);}},
+    assistant:x=>{if(abandon()){edit(x);ask('script');}},message:e=>{message=e;draw(true);}});
+  function planLinks(x){
+    if(!db.videoPlans||!x)return '';
+    const id=x.planId||x.settings?.planId;
+    return x.kind==='script'?action('PFrom','建立短片方案',x.id):id?
+      action('PLoad','打开短片方案',id)+(x.file&&x.shotId?action('PUse','选回原镜',x.id,true):''):'';
+  }
   function reset(){
+    vp.reset();topic=null;
     film.reset();frameDesk.reset();
     clearTransfer();clearTimeout(timer);seq++;owner='';db=null;form={};dirty=working=false;tab='edit';target=message='';root.replaceChildren();
   }
@@ -91,7 +102,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   function mount(){
     const slot=$('cs-slot');
     if(!slot||!stage())return;
-    if(owner!==path('content')){const wanted=target;reset();target=wanted;owner=path('content');}
+    if(owner!==path('content')){const wanted=target,seed=topic;reset();target=wanted;topic=seed;owner=path('content');}
     slot.append(root);
     if(!db)root.innerHTML=note('正在读取本次委托的内容…');
     if(!working)load();
@@ -111,7 +122,8 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
         else message='该草稿已删除或不在当前委托中';
         target='';
       }else if(tab==='edit'&&form.id&&!dirty&&entry(form.id))edit(entry(form.id));
-      if(changed)draw();
+      if(topic){const seed=topic;topic=null;await vp.open('Topic','',seed);}
+      else if(changed)draw();
       if(visible()&&(rows().some(busy)||film.live()))timer=setTimeout(load,2500);
     }catch(e){
       if(id!==seq)return;
@@ -128,7 +140,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       (x.error?'<p class="st-note">'+esc(x.error)+'</p>':'')+
       '<div class="st-row">'+action('Open',x.file?'制作详情':'打开草稿',x.id)+pack(x.id)+
       (x.file?'<a download href="'+file(x.id)+'">下载'+titles[x.kind]+'</a>':'')+'</div>'+
-      (x.origin==='film'?film.downloads(x):['script','copy'].includes(x.kind)||x.file?action('Make','用于成片',x.id):'')+
+      planLinks(x)+(x.origin==='film'?film.downloads(x):['script','copy'].includes(x.kind)||x.file?action('Make','用于成片',x.id):'')+
       (x.kind==='image'&&x.file?'<div class="st-row">'+action('Image','图生图',x.id)+action('Video','用作视频首帧',x.id)+'</div>':'')+
       '</article>').join('')+'</div>';
   }
@@ -189,7 +201,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       note(x.duration+' 秒 · '+x.ratio+' · '+(x.note||'已合成'))+film.downloads(x)+
       '<div class="st-row">'+pack(x.id)+action('Delete','删除')+'</div>');
     const out=x?.file?(k==='video'?'<video controls playsinline src="'+file(x.id)+'"></video>':'<img class="cs-output" alt="'+esc(x.title)+'" src="'+file(x.id)+'">'):'';
-    return '<div class="cs-layout"><div>'+card('', '<div class="cs-kinds">'+Object.entries(titles).map(([id,t])=>action('New',t,id,id===k)).join('')+'</div>'+
+    return '<div class="cs-layout"><div>'+card('', '<div class="cs-kinds">'+Object.entries(titles).map(([id,t])=>action('New',id==='video'?'视频片段':t,id,id===k)).join('')+(db.videoPlans?action('PNew','新建短片方案')+(db.plans?.length?action('PHome','继续短片'):''):'')+'</div>'+
       film.briefBox(k,!!x,form.subject,k==='script'?select('主体参考图 · 可逐镜更换','subject',[['','暂不绑定'],...usable().map(x=>[x.id,x.title])])+frameDesk.extras(form):'')+
       (x?'<div class="st-row">'+tag(state[x.status])+'<small>'+esc(x.author?'工作台 · '+x.author.split('/').at(-1):'手动编辑')+'</small></div>':'')+out+
       '<fieldset '+(locked?'disabled':'')+'><label>标题<input data-cs="title" maxlength="80" placeholder="便于查找这份内容" value="'+esc(form.title)+'"></label>'+
@@ -203,7 +215,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       '<div class="st-row cs-actions">'+(!locked?action('Save','保存草稿','',!media(k))+(media(k)&&db.ready?action('Run','生成'+titles[k]+' · '+money(price()),'',true):''):'')+
       (x?pack(x.id)+action('Copy','另存为新稿')+(busy(x)?'':action('Delete','删除')):'')+
       (x?.file?'<a download href="'+file(x.id)+'">下载成品</a>':'')+'</div>'+
-      (x?.scenes?.length&&!dirty?frameDesk.board(x):'')+
+      (!dirty?planLinks(x):'')+(x?.scenes?.length&&!dirty?frameDesk.board(x):'')+
       (!dirty?frameDesk.actions(x):'')+
       (x?.file&&entry(x.parent)?.kind==='copy'?action('Use','选用此图并返回原稿','',true):'')+
       (x&&['copy','script'].includes(k)?action('Make','配音与成片',x.id,true):'')+
@@ -213,18 +225,24 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
 
   function draw(top=false){
     if(!db)return;
+    root.dataset.mode=tab;
     const focused=root.contains(document.activeElement)?document.activeElement:null;
     const cursor=focused?.selectionStart, end=focused?.selectionEnd;
     const drafts=rows().filter(x=>!x.file),done=rows().filter(x=>x.file);
     const list=tab==='library'?drafts:done;
-    root.innerHTML='<div class="cs-bar">'+[['edit','创作'],['board','标杆拆解'],['film','简单成片'],['library','稿件与任务 '+drafts.length],['gallery','成品 '+done.length],['assets','项目素材']].map(([v,t])=>action('Tab',t,v,v===tab)).join('')+
+    root.innerHTML='<div class="cs-bar">'+[['edit','创作'],...(db.videoPlans?[['plan','短片方案']]:[]),['board','标杆拆解'],['film','简单成片'],['library','稿件与任务 '+drafts.length],['gallery','成品 '+done.length],['assets','项目素材']].map(([v,t])=>action('Tab',t,v,v===tab)).join('')+
       action('Reload','刷新')+'</div><div role="status" class="cs-message">'+esc(message)+'</div>'+
-      (tab==='film'?film.editor():tab==='board'?film.board():tab==='edit'?editor():tab==='assets'?assets():list.length?gallery(list):card(tab==='gallery'?'还没有图片或视频成品':'还没有稿件',note('可以自己填写，或让工作台根据资料起草。')+action('Tab','开始创作','edit',true)));
+      (tab==='plan'?vp.screen():tab==='film'?film.editor():tab==='board'?(db.videoPlans?'<div class="vp-tools">'+action('PRefs','标杆库与登记')+'</div>':'')+film.board():tab==='edit'?editor():tab==='assets'?assets():list.length?gallery(list):card(tab==='gallery'?'还没有图片或视频成品':'还没有稿件',note('可以自己填写，或让工作台根据资料起草。')+action('Tab','开始创作','edit',true)));
+    if(tab==='plan')vp.bind();
     film.showBrief(root,form.web);
     if(working)root.querySelectorAll('input,textarea,select,button').forEach(b=>b.disabled=true);
     if(tab==='edit'&&(busy(form)||form.status==='done'))root.querySelectorAll('[data-cite]').forEach(b=>b.disabled=true);
     if(top&&visible())$('st-scroll').scrollTop=0;
-    else if(focused?.dataset.cs){
+    else if(focused?.dataset.vp){
+      const el=root.querySelector('[data-vp="'+focused.dataset.vp+'"][data-scope="'+focused.dataset.scope+'"]');
+      el?.focus({preventScroll:true});
+      if(el&&cursor!=null)el.setSelectionRange(cursor,end);
+    }else if(focused?.dataset.cs){
       const el=root.querySelector('[data-cs="'+focused.dataset.cs+'"]');
       el?.focus({preventScroll:true});
       if(el&&cursor!=null)el.setSelectionRange(cursor,end);
@@ -233,7 +251,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   function ask(kind){
     if($('btn-send').disabled)throw Error('请等当前对话结束');
     const input=$('input');
-    const extra=film.prompt();
+    const extra=form.fromPlan?'':film.prompt();
     const body=withoutLast(form.prompt,form.addition);
     const info=[form.title,body,form.note,form.keep?'必须保留 · '+form.keep:'',form.vary?'允许变化 · '+form.vary:'',body.includes(extra)?'':extra].filter(Boolean).join('\n');
     const source=form.refs.map(k=>db.sources[k]?k+' '+db.sources[k].title:(entry(form.id||form.parent)?.refs||[]).find(r=>r.code===k)?.url).filter(Boolean);
@@ -320,6 +338,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   async function act(a,k){
     if(working)return;
     message='';
+    if(a.startsWith('P'))return vp.handle(a.slice(1),k);
     if(a==='KJump'){root.querySelector('[data-kf="'+k+'"]')?.scrollIntoView({block:'start',behavior:'smooth'});return;}
     if(a.startsWith('K')){
       await frameDesk.handle(a,k,form);
@@ -334,6 +353,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     }
     if(a==='Reload'){if(dirty&&form.id){if(!abandon())return;dirty=false;}return load(true);}
     if(a==='Tab'){
+      if(k==='plan')return vp.handle('Home');
       tab=k;
       if(tab==='edit'&&!dirty&&entry(form.id))edit(entry(form.id));
       draw(true);return;
@@ -375,7 +395,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     }
     if(a==='Copy'){
       const parent=form.shotIndex!=null?form.parent:form.id;
-      edit({...form,id:'',version:'',parent,frames:undefined,title:form.title.slice(0,74)+' · 新版',file:'',status:'draft'});
+      edit({...form,id:'',version:'',parent,planId:'',shotId:'',planRev:'',frames:undefined,title:form.title.slice(0,74)+' · 新版',file:'',status:'draft'});
       dirty=true;draw(true);return;
     }
     if(a==='Idea'){
@@ -419,13 +439,13 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       }else{
         const cost=price();
         if(dirty||!form.id||a==='Save'){
-          const fields=[...frameKeys,'frameRole','id','parent','shotIndex','scriptVersion','subject','version','title','prompt','note','pictures','kind','model','refs','ref','negative','duration','ratio','resolution','size'];
+          const fields=[...frameKeys,'planId','shotId','planRev','frameRole','id','parent','shotIndex','scriptVersion','subject','version','title','prompt','note','pictures','kind','model','refs','ref','negative','duration','ratio','resolution','size'];
           const result=await request(url,{action:'save',resetFrames:!!resetting,...Object.fromEntries(fields.map(k=>[k,form[k]]))});
           if(n!==seq)return;
           edit(result.item);message='草稿已保存';
         }
         if(a==='Run'){
-          const result=await request(url,{action:'run',id:form.id,version:form.version,confirmedCost:cost,confirmedInputs:inputIds,confirmedUpload:refImage()?.preview?form.ref:''});
+          const result=await request(url,{action:'run',request:crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),id:form.id,version:form.version,confirmedCost:cost,confirmedInputs:inputIds,confirmedUpload:refImage()?.preview?form.ref:''});
           if(n!==seq)return;
           edit(result.item);message='已排队，完成后可在成品中查看。';
         }
@@ -448,5 +468,5 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     e.stopPropagation();
     act(b.dataset.act.slice(2),b.dataset.key).catch(err=>{message=err.message;draw(true);});
   });
-  return {mount,reset,take(){const value=transfer;clearTransfer();return value;},open(id){if(owner===path('content')&&!abandon())return false;target=id;return true;}};
+  return {mount,reset,topic:x=>{topic=x;},canLeave:vp.canLeave,take(){const value=transfer;clearTransfer();return value;},open(id){if(owner===path('content')&&!abandon())return false;target=id;return true;}};
 };

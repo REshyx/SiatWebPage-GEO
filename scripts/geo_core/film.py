@@ -105,12 +105,21 @@ def prepare(g,p,s,data,b):
     kind = b.get('op')
     checked(kind in KINDS,'请选择制作步骤')
     opts = dict(op=kind)
+    preview, clock, durations = [], 0, {}
+    if b.get('planId'):
+        from . import video_plan
+        checked(kind in ('render','preview','review','sample'),'不支持此方案操作')
+        if kind in ('render','preview'):
+            b=video_plan.render_config(data,s,b)
+        opts.update(planId=b['planId'],planRev=b['planRev'])
     files = uploads(g,p)
     fee, outgoing, count = 0,'仅服务器本地处理',0
     if kind in ('review','sample'):
         from . import frames
         config,outgoing=frames.review_plan(g,p,data,sid,b)
         opts.update(config)
+        if b.get('planId'):
+            opts['shotId']=b['shotId']
         if kind=='review':
             fee,count=.02,1
     elif kind=='cut':
@@ -125,6 +134,8 @@ def prepare(g,p,s,data,b):
         origin = job_for(data,sid,b['cut'])
         checked(origin['op']=='cut' and origin['status']=='done','请先完成本地切镜')
         item,_ = media(g,p,sid,data,origin['config']['source'],files)
+        from .video_plan import assert_rights
+        assert_rights(data,sid,item['id'],'external')
         voice = b.get('transcribe') is True and origin['info']['audio']
         visuals = b.get('visual') is True
         checked(voice or visuals,'请选择视觉分析或有音轨的视频转写')
@@ -161,9 +172,34 @@ def prepare(g,p,s,data,b):
             if kind=='render':
                 checked(raw.get('asset'),'请为每个镜头选择图片或视频')
                 item,_ = media(g,p,sid,data,raw['asset'],files)
+                if item['kind']=='video':
+                    from .video_plan import assert_rights
+                    assert_rights(data,sid,item['id'],'reusable')
                 offset = float(raw.get('offset',0))
                 checked(0<=offset<180,'片段起点无效')
                 sc.update(asset=item['id'],name=item['title'],offset=offset)
+                if b.get('planId'):
+                    duration=seconds
+                    voice_note=''
+                    if mode=='tts' and line:
+                        audio=cache(g,p,sid)/(sound_key(opts,line)+'.wav')
+                        if audio.is_file():
+                            with wave.open(str(audio)) as wav:
+                                duration=max(duration if opts['pace'] else 0,wav.getnframes()/24000+.18)
+                            voice_note=' · 复用配音'
+                        else:
+                            voice_note=' · 配音时长待测'
+                    duration=math.ceil(duration*FPS-1e-7)/FPS
+                    hint='静图'
+                    if item['kind']=='video':
+                        if item['id'] not in durations:
+                            durations[item['id']]=probe(media(g,p,sid,data,item['id'],files)[1])['duration']
+                        left=durations[item['id']]-offset
+                        checked(left>0,'视频片段起点超过原片时长')
+                        hint=f'末帧停留 {duration-left:.2f} 秒' if left<duration else f'剪入 {duration:g} 秒'
+                    preview.append(f'第 {len(preview)+1} 镜 {clock:g}–{clock+duration:g} 秒 · {hint}'+voice_note)
+                    clock=round(clock+duration,3)
+                    checked(clock<=180+LIMIT/FPS,'配音后超过 180 秒，请拆片')
             opts['scenes'].append(sc)
             if line and mode=='tts' and not (cache(g,p,sid)/(sound_key(opts,line)+'.wav')).is_file():
                 pending.add(line)
@@ -179,6 +215,8 @@ def prepare(g,p,s,data,b):
             outgoing = '复用本委托已缓存的配音，不新增请求'
     if count:
         checked(s['mode']=='live' and os.getenv('GEO_V3_EXEC','on')=='on' and g.media_ready(),'当前未开放外部模型服务')
+    if preview:
+        outgoing+='\n'+'\n'.join(preview)
     quote = dict(cost=math.ceil(fee*10000)/10000,scope=outgoing,calls=count)
     quote['key'] = digest([sid,opts,quote])
     return opts,quote
@@ -247,6 +285,12 @@ def subtitles(scenes,ratio):
     return ''.join(cues)
 
 
+def caption_filter(td,srt):
+    (td/'display.srt').write_text(srt.translate(str.maketrans({'{':'｛','}':'｝','\\':'＼','<':'＜','>':'＞'})).replace('--＞','-->'),encoding='utf8')
+    style='FontName=Droid Sans Fallback,FontSize=14,Outline=1,Shadow=0,MarginV=22,Alignment=2'
+    return "subtitles=display.srt:force_style='"+style+"'"
+
+
 def render(g,p,sid,cfg,paths,td,progress):
     width,height = SIZES[cfg['ratio']]
     frames = 0
@@ -282,8 +326,12 @@ def render(g,p,sid,cfg,paths,td,progress):
                   f'[fg]scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2[main];'
                   '[blur][main]overlay=(W-w)/2:(H-h)/2,setsar=1,'
                   'format=yuv420p')
+            # Encode each plan shot independently. A changed opener must not affect subsequent GOPs.
+            if cfg.get('planId') and cfg['burn'] and sc['subtitle']:
+                cue=subtitles([dict(sc,start_sec=0,end_sec=duration)],cfg['ratio'])
+                vf+=','+caption_filter(td,cue)
             ff(*local(path),*seek,'-i',path,'-map','0:v:0','-an','-vf',vf,'-frames:v',f,'-threads',2,
-               '-c:v','libx264','-preset','veryfast','-crf',19,'-video_track_timescale',25000,td/target)
+               '-c:v','libx264','-preset','veryfast','-crf',19,'-video_track_timescale',25000,td/target,cwd=td)
             clips.append("file '"+target+"'")
             pcm = b''
             if audio:
@@ -298,10 +346,8 @@ def render(g,p,sid,cfg,paths,td,progress):
     srt = subtitles(scenes,cfg['ratio'])
     (td/'captions.srt').write_text(srt,encoding='utf8')
     video = ['-c:v','copy']
-    if srt and cfg['burn']:
-        (td/'display.srt').write_text(srt.translate(str.maketrans({'{':'｛','}':'｝','\\':'＼','<':'＜','>':'＞'})).replace('--＞','-->'),encoding='utf8')
-        style = 'FontName=Droid Sans Fallback,FontSize=14,Outline=1,Shadow=0,MarginV=22,Alignment=2'
-        video = ['-vf',"subtitles=display.srt:force_style='"+style+"'",'-threads','2','-c:v','libx264',
+    if srt and cfg['burn'] and not cfg.get('planId'):
+        video = ['-vf',caption_filter(td,srt),'-threads','2','-c:v','libx264',
                  '-preset','veryfast','-crf','19','-pix_fmt','yuv420p']
     ff('-f','concat','-safe','1','-i','clips.txt','-i','mix.wav','-map','0:v:0','-map','1:a:0',*video,
        '-c:a','aac','-b:a','128k','-movflags','+faststart','movie.mp4',cwd=td)
@@ -464,6 +510,13 @@ def change(g,p,sid,key,fields,output=None):
             return
         job.update(fields,updated=now())
         if output:
+            if job['config'].get('planId'):
+                from . import video_plan
+                cfg=job['config']
+                plan=video_plan.current(data,sid,cfg['planId'],cfg['planRev'])
+                plan.update(frozen=True,output=output['id'])
+                output.update(planId=plan['id'],planRev=plan['rev'],
+                              refs=[dict(v,code=k) for k,v in plan['evidence'].items()])
             data['items'].insert(0,output)
         g.media_save(p,data)
 
@@ -473,7 +526,7 @@ def job_dir(g,p,key):
     return g.media_root(p)/'film'/key
 
 
-def execute(g,p,sid,key):
+def execute(g,p,sid,key,guard=None):
     from .content import uploads,find
     def progress(text):
         change(g,p,sid,key,dict(status='running',step=text))
@@ -483,6 +536,11 @@ def execute(g,p,sid,key):
             job = job_for(data,sid,key)
             cfg = job['config']
             op = job['op']
+            if guard:
+                guard()
+            if op in ('review','analyze'):
+                from .video_plan import assert_rights
+                assert_rights(data,sid,cfg['source'],'external')
             progress('准备素材')
             files = uploads(g,p)
             folder = job_dir(g,p,key)
@@ -537,7 +595,7 @@ def execute(g,p,sid,key):
             change(g,p,sid,key,dict(status='failed',step='未完成',error=message[:240]))
 
 
-def dispatch(g,p,s,b):
+def dispatch(g,p,s,b,guard=None,actor=''):
     sid = s['id']
     with g.MEDIA_LOCK:
         data = g.media_load(p)
@@ -547,7 +605,10 @@ def dispatch(g,p,s,b):
             checked(isinstance(token,str) and re.fullmatch('[a-zA-Z0-9-]{12,80}',token),'缺少任务请求编号')
             old = next((x for x in jobs if x['stage']==sid and x['request']==token),None)
             if old:
+                checked(not old.get('signature') or old['signature']==digest(b),'请求编号已用于其他任务')
                 return dict(ok=True,job=old)
+        if b.get('planId'):
+            checked(os.getenv('GEO_VIDEO_PLANS','on')=='on','短片方案暂未开放')
         cfg,quote = prepare(g,p,s,data,b)
         if b.get('action')=='quote':
             return dict(ok=True,quote=quote)
@@ -555,10 +616,10 @@ def dispatch(g,p,s,b):
         checked(not any(x['stage']==sid and x['status'] in ACTIVE for x in jobs),'当前委托有制作任务进行中')
         key = 'j'+uuid.uuid4().hex
         job = dict(id=key,stage=sid,op=cfg['op'],config=cfg,quote=quote,request=token,created=now(),
-                   step='已排队',status='queued')
+                   step='已排队',status='queued',signature=digest(b),actor=actor)
         jobs.insert(0,job)
         g.media_save(p,data)
-    threading.Thread(target=execute,args=(g,p,sid,key),daemon=True).start()
+    threading.Thread(target=execute,args=(g,p,sid,key,guard),daemon=True).start()
     return dict(ok=True,job=job)
 
 
@@ -566,7 +627,8 @@ def serve(g,h,p,s,parts,body):
     if body is not None:
         checked(len(parts)==5 and h.headers.get_content_type()=='application/json' and
                 h.headers.get('X-Geo-Action')=='consultant','请从工作台提交制作任务')
-        return h._json(200,dispatch(g,p,s,body))
+        from .content import queue_guard
+        return h._json(200,dispatch(g,p,s,body,queue_guard(h,p),getattr(h,'user',{}).get('name','')))
     checked(len(parts)==7,'无效制作路径')
     data = g.media_load(p)
     job = job_for(data,s['id'],parts[5])

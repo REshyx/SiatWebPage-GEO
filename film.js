@@ -115,7 +115,7 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
         button('Analyze','预估并分析',base.id,true)+note('分析前会列明发送的关键帧、音轨和费用。结果供核对。')):'')+
       '</aside><div>'+(selected?
       card(selected.config.title,group(tag(selected.shots.length+' 镜'),tag(selected.info.duration+' 秒'),
-        button('Apply','选择要借鉴的手法 →',selected.id,true),link(url(selected.id,'recipe'),'下载拆解包'))+
+        db().videoPlans?action('PFromJob','带入短片方案',selected.id,true):'',button('Apply','选择要借鉴的手法 →',selected.id),link(url(selected.id,'recipe'),'下载拆解包'))+
         (selected.recipe?'<details><summary>全片手法 · 新片建议</summary>'+Object.entries(dimensions)
           .map(([k,[name]])=>extract(selected,k)?'<p><b>'+name+'</b>　'+esc(extract(selected,k))+'</p>':'').join('')+'</details>':'')+
         (selected.shots.some(x=>x.speech)?button('Original','用原声和转写做字幕片',selected.id):'')+
@@ -295,6 +295,6 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
     if(a==='Match')movie.scenes[k].subtitle=movie.scenes[k].voiceover;
     redraw();
   }
-  return {reset,launch,url,setup,handle,onInput,briefBox,showBrief,board,editor,downloads,prompt,
+  return {chooseSource(key,id){bench.source=key||'';bench.selected=id||'';delete bench.points;},reset,launch,url,setup,handle,onInput,briefBox,showBrief,board,editor,downloads,prompt,
     live:()=>jobs().some(active),hasBrief:()=>brief.goal||brief.product||Object.values(brief.selected).some(Boolean)};
 };

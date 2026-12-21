@@ -194,7 +194,7 @@
 
   function evidence(){
     const r=detail;
-    let h=btn('back','← 全部回答')+'<h2>'+esc(r.question)+'</h2>'+tag(short(r.model))+' '+tag(r.label)+note(r.at+'　'+mode(r.mode)+' / '+search(r.searchMode)+'　'+r.id);
+    let h=btn('back','← 全部回答')+'<h2>'+esc(r.question)+'</h2>'+tag(short(r.model))+' '+tag(r.label)+btn('vpTopic','用作视频选题',false,JSON.stringify({goal:r.question,origin:'原答 '+r.id,id:r.id}))+note(r.at+'　'+mode(r.mode)+' / '+search(r.searchMode)+'　'+r.id);
     if(r.parent)h+=btn('detail','查看上轮原答',false,r.parent);
     if(r.next&&s.mode==='live')h+=card('模拟用户 · '+r.action,esc(r.next)+'<div class="st-row">'+btn('follow','沿实际回答追问 · 1 次',false,r.id)+'</div>');
     if(r.action&&!r.next)h+=note('模拟用户决定 · '+r.action);
@@ -314,6 +314,7 @@
     if(dialog.open&&tab)remember();tab=key;detail=null;current='';lastError='';render(true);
   }
   async function act(a,k){
+    if(a==='vpTopic'){studio.topic(JSON.parse(k));switchTab('content');return;}
     if(a.startsWith('mt'))return methods.action(a,k);
     if(a.startsWith('lx'))return addon.action(a,k);
     if(a.startsWith('ed')&&a!=='edit')return editions.action(a,k);
@@ -407,13 +408,13 @@
   });
   $('st-switch').addEventListener('change',e=>{
     if(e.target.id==='st-switch'){
-      if($('btn-send').disabled||pending){e.target.value=stage;return;}
+      if($('btn-send').disabled||pending||!studio.canLeave()){e.target.value=stage;return;}
       const wanted=e.target.value;
       pending=true;
       request(path('workspace').split('?')[0]+'?stage='+encodeURIComponent(wanted)).then(result=>{
         if(!data.stages?.some(x=>x.id===wanted))return;
         ++sequence;clearTimeout(timer);addon.reset();editions.reset();methods.reset();draft={};intent=selectionOwner='';
-        stage=wanted;tab='scope';detail=null;lastError='';s=result.stage;data=result;lastStage=stage;
+        studio.reset();stage=wanted;tab='scope';detail=null;lastError='';s=result.stage;data=result;lastStage=stage;
         GeoHome.draw(s,project,data);document.dispatchEvent(new CustomEvent('geo-context'));
         if(dialog.open)render(true);
         if(live())timer=setTimeout(refresh,3000);
@@ -439,7 +440,7 @@
     }
     box.append(row);
   }
-  window.Study={mission,refresh,takeCreative:studio.take,progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
+  window.Study={canLeave:studio.canLeave,mission,refresh,takeCreative:studio.take,progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
     await act('open','create');$('st-brand').value=name;$('st-goal').value=goal;
   },project:()=>project,home:()=>GeoHome.home(s,project),openProject(id){
     studio.reset();addon.reset();editions.reset();methods.reset();++sequence;clearTimeout(timer);leave();parkFiles();dialog.innerHTML='';files=[];selected.clear();selectionOwner=intent=tab=lastStage=stage='';project=id;detail=null;data={stages:[]};$('st-switch').hidden=true;draft={};s=null;

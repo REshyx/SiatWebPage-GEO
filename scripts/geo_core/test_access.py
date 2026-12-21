@@ -160,6 +160,7 @@ class AccountTest(unittest.TestCase):
         self.call('projects',o,dict(name='客户'))
         for prefix in ('projects/客户','projects/客户/chats','projects/客户/sources/file',
                        'v3/projects/客户/workspace','v3/projects/客户/reports/id/pdf',
+                       'v3/projects/客户/content/plans','v3/projects/客户/content/plans/sample/delivery',
                        'v3/projects/客户/content/file'):
             self.call(prefix,m,status=403)
         for endpoint in ('projects/客户/sources','projects/客户/chat','v3/projects/客户/commands'):
@@ -168,6 +169,7 @@ class AccountTest(unittest.TestCase):
         self.call('office',m,dict(action='read',context=dict(project='客户')),403)
         self.call('membership',m,dict(action='join',project='客户'))
         self.call('projects/客户',m,status=403)
+        self.call('v3/projects/客户/content/plans',m,dict(action='save'),403)
         self.assertEqual(self.call('projects',m)[0]['pending'],['客户'])
         self.call('membership',m,dict(action='cancel',project='客户'))
         self.assertFalse(self.call('projects',m)[0]['pending'])
@@ -182,5 +184,6 @@ class AccountTest(unittest.TestCase):
         self.call('membership',a,dict(change,rev=4,owner='admin',members=[]))
         for old in (o,m):
             self.call('projects/客户',old,status=403)
+            self.call('v3/projects/客户/content/plans',old,status=403)
         self.store.register(self.g.list_projects())
         self.call('projects/客户',a)

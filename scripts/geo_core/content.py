@@ -8,7 +8,7 @@ import uuid
 import zipfile
 
 from .study import checked, digest, dump, now
-from . import film, frames
+from . import film, frames, video_plan
 from .publication import codes
 
 KINDS = {'copy': '图文', 'script': '分镜脚本', 'image': '图片', 'video': '视频'}
@@ -206,13 +206,30 @@ def propose(g,p,s,session,b,model):
     session.creations.append(link)
     return dump(dict(saved=link,warnings=audit(row,refs),status='仅已存草稿'))
 
-def mutate(g,p,s,b):
+def queue_guard(h,p):
+    if not hasattr(h,'session'):
+        return None
+    store,session=h.server.access,h.session
+    def guard():
+        user=checked(store.identity(session),'账号状态已变化，未发出请求')
+        store.require(user,p.name)
+    return guard
+
+
+def mutate(g,p,s,b,guard=None):
     action = b.get('action')
     sid = s['id']
     refs = sources(s)
     with g.MEDIA_LOCK:
         data = g.media_load(p)
         old = find(data,sid,b['id']) if b.get('id') else None
+        token=b.get('request') if action=='run' else None
+        if token:
+            checked(isinstance(token,str) and re.fullmatch('[a-zA-Z0-9-]{12,80}',token),'无效的请求编号')
+            attempt=next((x for x in data.get('videoAttempts',[]) if x['stage']==sid and x['request']==token),None)
+            if attempt:
+                checked(attempt['signature']==digest(b),'请求编号已使用')
+                return dict(ok=True,item=old)
         if old:
             checked(old.get('origin')!='film' or action=='delete','请从简单成片重新制作')
             checked(not any(job['status'] in film.ACTIVE and (job['config'].get('parent')==old['id'] or
@@ -235,6 +252,11 @@ def mutate(g,p,s,b):
                     if r['code'] in b.get('refs',[]) and r.get('hash')!=refs.get(r['code'],{}).get('hash'):
                         raise ValueError('原引用已变化，请移除后核对新的资料')
             row = build(g,p,s,b,data,refs,old)
+            if old and old.get('planId'):
+                row['planInput']=old.get('planInput')
+                for key in ('planId','shotId','planRev'):
+                    checked(b.get(key)==old.get(key),'请从原镜头编辑')
+            video_plan.link_media(data,sid,b,row)
             if old and row['kind']=='script':
                 if all(row.get(k)==old.get(k) for k in ('prompt','subject','ref2','ref3','role2','role3','keep','vary')):
                     row['frames']=old.get('frames',{})
@@ -253,6 +275,8 @@ def mutate(g,p,s,b):
             return dict(ok=True,item=public_item(row,refs))
         checked(old,'请选择已保存的稿件')
         if action=='delete':
+            checked(not video_plan.used(data,{old['id']}),'短片方案或标杆库仍在使用该素材')
+            checked(not old.get('settings',{}).get('planId'),'请保留已交付版本的成片')
             checked(not any(old['id'] in frames.dependencies(x) or old['id'] in x.get('pictures',[]) for x in data['items']),'已有稿件或分镜选用该素材，请先解除引用')
             file = g.media_file_path(p,old['file']) if old.get('file') else None
             data['items'].remove(old)
@@ -279,9 +303,15 @@ def mutate(g,p,s,b):
             elif old.get('upload'):
                 checked(b.get('confirmedUpload')==old['ref'],'请确认可将客户原图发送给媒体模型')
         g.media_check_input(old)
+        if old.get('planId'):
+            video_plan.link_media(data,sid,old,old)
+        if token:
+            data.setdefault('videoAttempts',[]).append(dict(stage=sid,request=token,signature=digest(b),
+                id=old['id'],created=now(),status='queued',cost=old['cost'],planId=old.get('planId'),shotId=old.get('shotId')))
+            old['attemptKey']=token
         old.update(status='queued',version=uuid.uuid4().hex,updated=now(),error='',attempts=old.get('attempts',0)+1)
         g.media_save(p,data)
-    threading.Thread(target=g.media_run_job,args=(p,old['id']),daemon=True).start()
+    threading.Thread(target=g.media_run_job,args=(p,old['id'],guard),daemon=True).start()
     return dict(ok=True,item=old)
 
 
@@ -319,6 +349,9 @@ def package(g,p,s,row):
         z.writestr('manifest.json',json.dumps(row,ensure_ascii=False,indent=2))
         z.writestr('内容.md','\n\n'.join(md))
         if row.get('origin')=='film':
+            if row.get('planId'):
+                plan=video_plan.current(g.media_load(p),s['id'],row['planId'],row['planRev'])
+                z.writestr('短片方案.json',json.dumps({k:v for k,v in plan.items() if k not in ('request','signature')},ensure_ascii=False,indent=2))
             folder = film.job_dir(g,p,row['job'])
             z.write(folder/'mix.wav','音轨.wav')
             z.write(folder/'captions.srt','字幕.srt')
@@ -331,18 +364,23 @@ def http(w,h,p,parts,qs,body):
     with w.db() as c:
         s = w.get(c,sid,w.marker(p) or 'missing')
     g = w.G
+    enabled=os.getenv('GEO_VIDEO_PLANS','on')=='on'
+    if not enabled and (len(parts)>=5 and parts[4]=='plans' or isinstance(body,dict) and body.get('planId')):
+        return h._json(403,dict(ok=False,error='短片方案暂未开放'))
+    if len(parts)>=5 and parts[4]=='plans':
+        return video_plan.serve(g,h,p,s,parts,body)
     if len(parts)>=5 and parts[4]=='film':
         return film.serve(g,h,p,s,parts,body)
     if body is not None:
         checked(len(parts)==4 and h.headers.get_content_type()=='application/json','命令无效')
         if h.headers.get('X-Geo-Action')!='consultant':
             return h._json(403,dict(ok=False,error='请在内容生产中操作'))
-        return h._json(200,mutate(g,p,s,body))
+        return h._json(200,mutate(g,p,s,body,queue_guard(h,p)))
     data = g.media_load(p)
     refs = sources(s)
     if len(parts)==4:
         rows = [public_item(x,refs) for x in data['items'] if x.get('stage')==sid]
-        return h._json(200,dict(ok=True,items=rows,models=g.media_catalog(),sources=refs,
+        return h._json(200,dict(ok=True,items=rows,videoPlans=enabled,models=g.media_catalog(),sources=refs,plans=video_plan.summaries(data,sid),
                      films=[film.public_job(j) for j in data.get('films',[]) if j['stage']==sid],voices=film.VOICES,
                      uploads=list(uploads(g,p).values()),ready=g.media_ready() and s['mode']=='live' and os.getenv('GEO_V3_EXEC','on')=='on'))
     if len(parts)==6:

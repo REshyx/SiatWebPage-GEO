@@ -4718,6 +4718,10 @@ def media_patch(project: Path, item_id: str, **fields) -> dict | None:
         for item in data["items"]:
             if item.get("id") == item_id:
                 item.update(fields)
+                if item.get("attemptKey"):
+                    attempt=next((x for x in data.get("videoAttempts",[]) if x["request"]==item["attemptKey"] and x["id"]==item_id),None)
+                    if attempt:
+                        attempt.update({k:fields[k] for k in ("status","request_id","error","ms") if k in fields})
                 item["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
                 media_save(project, data)
                 return item
@@ -4775,7 +4779,7 @@ def media_image_data_url(project: Path, item: dict) -> str:
     return "data:" + mime + ";base64," + base64.b64encode(blob).decode("ascii")
 
 
-def media_run_job(project: Path, item_id: str) -> None:
+def media_run_job(project: Path, item_id: str, guard=None) -> None:
     with MEDIA_JOBS:
         data = media_load(project)
         item = next((it for it in data["items"] if it.get("id") == item_id), None)
@@ -4784,6 +4788,8 @@ def media_run_job(project: Path, item_id: str) -> None:
         media_patch(project, item_id, status="running")
         started = time.time()
         try:
+            if guard:
+                guard()
             blob, ext, extra = studio.frames.generate(sys.modules[__name__],project,item)
             rel = ("images/" if item["kind"] == "image" else "videos/") + item["id"] + ext
             (media_root(project) / rel).write_bytes(blob)
@@ -4877,6 +4883,8 @@ def media_make_video(project: Path, item: dict) -> tuple[bytes, str, dict]:
     request_id = str(started.get("requestId") or "")
     if not request_id:
         raise RuntimeError("接口没有返回任务号")
+    if item.get("id") and item.get("attemptKey"):
+        media_patch(project,item["id"],request_id=request_id)
     deadline = time.time() + 16 * 60
     while time.time() < deadline:
         time.sleep(8)
@@ -4925,6 +4933,9 @@ def media_recover() -> None:
             if item.get("status") in ("queued", "running"):
                 item["status"] = "failed"
                 item["error"] = "服务重启，任务中断。重试前请核对账单"
+                for receipt in data.get("videoAttempts",[]):
+                    if receipt["request"]==item.get("attemptKey") and receipt["id"]==item["id"]:
+                        receipt.update(status="unknown",error=item["error"])
                 item["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
                 changed = True
         if changed:
@@ -5708,6 +5719,8 @@ class Handler(BaseHTTPRequestHandler):
                 name = str(payload.get("name") or "")
                 with MEDIA_LOCK:
                     keys = {k for k,x in studio.uploads(sys.modules[__name__],path).items() if x['title']==name}
+                    if keys and studio.video_plan.used(media_load(path),keys):
+                        raise ValueError('短片方案或标杆仍在使用该素材')
                     if keys and any(job['status'] in studio.film.ACTIVE and
                             (job['config'].get('source') in keys or any(sc.get('asset') in keys for sc in job['config'].get('scenes',[])))
                             for job in media_load(path).get('films',[])):

@@ -82,7 +82,7 @@ window.EditionStudy=function(ctx){
     let content=editing&&!readOnly?field('eTitle','标题（34 字以内）',r.title)+area('eFinding','发现（175 字以内）',r.finding,4)+area('eImpact','直接影响（105 字以内）',r.impact,2)+area('eGap','待核问题（85 字以内）',r.gap,2)+
       '<label>图表<select id="st-eChart">'+Object.entries(charts).map(([k,t])=>opt(k,t,k===r.chart)).join('')+'</select></label>'+note('修改章节后需重新生成跨章首页。正文只写观察和边界。计数和例证由系统引用，不在正文手填数字。')+examples+
       row(btn('edSave','保存章节',true)+btn('edCancel','取消编辑')):
-      '<p>'+esc(r.finding)+'</p><p>'+esc(r.impact)+'</p>'+chart(c,r)+examples+'<b>待核问题</b><p>'+esc(r.gap)+'</p>'+
+      '<p>'+esc(r.finding)+'</p><p>'+esc(r.impact)+'</p>'+chart(c,r)+examples+'<b>待核问题</b><p>'+esc(r.gap)+'</p>'+(r.gap?btn('vpTopic','用作视频选题',false,JSON.stringify({goal:r.gap,origin:'报告 · '+r.title})): '')+
       (!readOnly?row(btn('edEdit','修改章节')+btn('edMove','上移',false,'-1')+btn('edMove','下移',false,'1')):'');
     return card(r.title,row(tag(r.author)+tag(r.locked?'已锁定':charts[r.chart])+(!e.report&&!editing&&!e.changed.length?btn('edLock',r.locked?'解锁':'锁定本章'):'')+btn('edBrief','以此追问'))+
       content);

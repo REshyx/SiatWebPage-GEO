@@ -153,7 +153,11 @@ def save_slot(g,p,data,script,b):
 
 def review_plan(g,p,data,sid,b):
     from .content import find
-    script=find(data,sid,b['parent'])
+    if b.get('planId'):
+        from . import video_plan
+        script,b=video_plan.slot_review(data,sid,b)
+    else:
+        script=find(data,sid,b['parent'])
     idx=b.get('shotIndex')
     checked(script['kind']=='script' and type(idx) is int and script['version']==b.get('version'),'分镜已变化')
     slot=script.get('frames',{}).get(str(idx))
@@ -169,6 +173,9 @@ def review_plan(g,p,data,sid,b):
     from .content import uploads
     item,_=film.media(g,p,sid,data,target,uploads(g,p))
     is_video=item['kind']=='video'
+    if is_video:
+        from .video_plan import assert_rights
+        assert_rights(data,sid,target,'external')
     cfg=dict(parent=script['id'],version=script['version'],shotIndex=idx,rev=slot['rev'],source=target,
              video=is_video,images=pairs,keep=script.get('keep',''),vary=script.get('vary',''),title=item['title'])
     scope='将参考图（'+'、'.join(names)+'）与「'+item['title']+'」的'+('6 张抽帧' if is_video else '预览图')+'及保留、可变要求发给硅基流动。仅作辅助核对'
