@@ -583,7 +583,10 @@
       $("proj-title").textContent=name;
       $("proj-title").title=name;
       document.title=name+" · GEO 研究工作台";
-      await Promise.all([Study.openProject(id),loadChats(),loadSources()]);
+      const opening=Study.openProject(id);
+      GeoOverview.start(id);
+      GeoHome.overview();
+      await Promise.all([opening,loadChats(),loadSources()]);
       if(state.project!==id)return;
       renderHistory();renderChatList();
       if(Study.stageId())$('thread').scrollTop=0;

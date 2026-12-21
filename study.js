@@ -73,6 +73,7 @@
       if(live())timer=setTimeout(refresh,3000);
     }catch(e){
       if(id!==sequence)return;
+      GeoOverview.offline();
       side.innerHTML=note('研究计划暂时不可用')+btn('refresh','重试');
       if(dialog.open&&$('st-alert'))$('st-alert').textContent=e.message;
       timer=setTimeout(refresh,12000);
@@ -207,7 +208,7 @@
     return h;
   }
   function answer(){
-    if(detail)return evidence();
+    if(detail)return '<div class="v-detail">'+evidence()+'</div>';
     const all=answers(), first=all.filter(r=>r.kind==='collect');
     if(!all.length)return card('还没有采集回答',note('先确认问题和采集范围，再核对各家模型的回答与引用。')+btn('tab','前往选题与采集',true,'sample'));
     const need=all.filter(r=>!r.reviewed&&!r.suggested).length;
@@ -217,19 +218,22 @@
     const groups=new Map();
     for(const a of first){
       const q=rows.find(x=>x.id===a.qid);
+      if(!q)continue;
       for(const t of [...(q.base?['基准']:[]),...(q.diagnostic?['诊断']:[])]){
         const key=[t,q.origin,q.named?'点名':'未点名',mode(a.mode),search(a.searchMode)].join(' · ');
         if(!groups.has(key))groups.set(key,[]);
         groups.get(key).push(a);
       }
     }
-    h+='<div class="st-grid">'+[...groups].map(([k,list])=>card(k,tag(list.length+' 答')+' '+esc(counts(list.map(a=>a.reviewed?a.label:'待核')).map(([label,n])=>label+' '+n).join('　')))).join('')+'</div>';
+    h+=GeoOverview.evidence(all,groups);
     const codes=new Map(all.map((a,i)=>[a.id,a.code||'E'+String(i+1).padStart(2,'0')]));
-    for(const q of rows){
+    const lookup=new Map([...s.pool,...rows].map(q=>[q.id,q]));
+    for(const a of all)if(!lookup.has(a.qid))lookup.set(a.qid,{id:a.qid,text:a.question||'历史回答'});
+    for(const q of lookup.values()){
       const part=all.filter(a=>a.qid===q.id);
       if(!part.length)continue;
-      h+=card(q.id+'　'+q.text,part.map(a=>'<div class="st-line"><div class="st-row"><span>'+tag(codes.get(a.id))+' '+esc(short(a.model))+' · '+esc(tasks[a.kind])+' · '+esc(a.label)+'</span>'+btn('detail','查看原答 · '+a.refN+' 条来源',false,a.id)+'</div>'+
-        (a.quote?'<p class="st-quote">'+esc(a.quote)+'</p>':'')+note(a.reason||'尚未核定')+'</div>').join(''));
+      h+='<div class="obs-block" data-question="'+esc(q.text)+'">'+card(esc(q.id+'　'+q.text),part.map(a=>'<div class="st-line" data-observation="'+esc(a.id)+'"><div class="st-row"><span>'+tag(codes.get(a.id))+' '+esc(short(a.model))+' · '+esc(tasks[a.kind])+' · '+esc(a.label)+'</span>'+btn('detail','查看原答 · '+a.refN+' 条来源',false,a.id)+'</div>'+
+        (a.quote?'<p class="st-quote">'+esc(a.quote)+'</p>':'')+note(a.reason||'尚未核定')+'</div>').join(''))+'</div>';
     }
     return h;
   }
@@ -259,7 +263,7 @@
     GeoHome.active(group);
     let h='<header><strong>'+title+'</strong><button type="button" class="guide-trigger" data-guide="'+tab+'">本页指引</button>'+btn('close','返回对话')+'</header>';
     if(s?.mission&&tab!=='create')h+='<div class="st-progress"><span>工作台 · 用户提问洞察 · 已发 '+s.mission.used+' 次</span><button data-mission="locate">回到任务 →</button></div>';
-    if(tabs)h+='<nav>'+tabs.map(k=>'<button data-act="tab" data-key="'+k+'" class="'+(tab===k?'active':'')+'">'+({scope:'当前业务',create:'新建委托',editions:'综合报告',report:'提问洞察首报'})[k]||names[k]+'</button>').join('')+'</nav>';
+    if(tabs)h+='<nav>'+tabs.map(k=>'<button data-act="tab" data-key="'+k+'" class="'+(tab===k?'active':'')+'">'+(({scope:'当前业务',create:'新建委托',editions:'综合报告',report:'提问洞察首报'})[k]||names[k])+'</button>').join('')+'</nav>';
     if(s&&(live()||['unknown','paused'].includes(s.status)||['log','plan'].includes(tab)))h+=
       '<div class="st-progress"><span>'+esc(status[s.status])+' · '+s.cells.filter(j=>j.attempt&&!j.local).length+' 次已发'+(left?' · '+left+' 项待完成':'')+'</span>'+
       (s.status==='paused'?btn('resume','继续执行')+btn('cancel','取消待发'):s.status==='unknown'?btn('resolve','已对账，挂起项记失败'):live()?btn('pause','暂停'):'')+
@@ -279,6 +283,7 @@
     if($('src-slot')){
       $('src-slot').append(filesPanel);filesPanel.hidden=false;choose();
     }
+    GeoOverview.filterAnswers();
     if(tab==='methods'){
       const section=dialog.querySelector('.mt-nav .primary')?.dataset.key;
       if(['cases','notes'].includes(section))GeoHome.active(section);
@@ -354,9 +359,10 @@
     }
     if(a==='detail'){
       if(tab==='content')switchTab('answer');
+      remember();
       const id=project,st=stage;
       const result=await request(path('observations/'+encodeURIComponent(k)));
-      if(id===project&&st===stage){
+      if(id===project&&st===stage&&dialog.open&&tab==='answer'){
         delete draft['answerst-quote'];delete draft['answerst-label'];
         detail=result.item;current=k;render(true);
       }

@@ -4,21 +4,25 @@
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const icon=(d)=>'<svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
   const paths={scope:'M3 5h5l2 2h7v9H3z',pool:'M6 5h11M6 10h11M6 15h11M3 5h.1M3 10h.1M3 15h.1',answer:'M13.5 13.5l4 4M15 9a6 6 0 1 1-12 0 6 6 0 0 1 12 0',special:'M3 3v14h14M7 13V9m4 4V5m4 8v-3',editions:'M5 2h7l4 4v12H5zM11 2v5h5M8 11h5m-5 3h4',notes:'M10 6Q7 4 2 5v11q5-1 8 1 3-2 8-1V5q-5-1-8 1v11',methods:'M4 4v12m6-12v12m6-12v12M2 8h4m2 5h4m2-6h4',cases:'M4 4h12v13H4zM7 4V2h6v2M7 11l2 2 4-5',team:'M3 17h14M5 17V6l6-3v14m0-10 5 2v8',leads:'M2 6h16v11H2zM7 6V3h6v3M2 10h16m-9 0v2h2v-2'};
-  const menu={chat:'研究工作台',scope:'业务与资料',pool:'用户与提问',answer:'采集与证据',special:'分析与研究',editions:'报告与交付',content:'内容生产',notes:'记忆与经验',methods:'方法与工具',cases:'研究评测集',log:'用量与记录'};
+  const menu={overview:'项目概览',chat:'研究助手',scope:'业务与资料',pool:'用户与提问',answer:'采集与证据',special:'分析与研究',editions:'报告与交付',content:'内容生产',notes:'记忆与经验',methods:'方法与工具',cases:'研究评测集',log:'用量与记录'};
   const open=(k,label,cls='')=>'<button type="button" class="'+cls+'" data-study-open="'+k+'">'+esc(label)+'</button>';
   const team=(k,label)=>'<button type="button" data-team="'+k+'">'+icon(paths[k])+label+'</button>';
   const ask=t=>'<button type="button" data-inquiry="'+esc(t)+'">'+esc(t)+'</button>';
   const model=m=>({ark:'豆包',qwen:'千问',deepseek:'DeepSeek'})[m?.split('/')[0]]||m;
 
-  Object.assign(paths,{chat:'M3 3h14v11H8l-5 3zM6 7h8M6 10h5',content:'M3 17l1-4L14 3l3 3L7 16zM12 5l3 3M11 17h6',log:'M10 2a8 8 0 1 0 .1 0M10 6v5l3 1'});
+  Object.assign(paths,{overview:'M3 3h5v6H3zM12 3h5v4h-5zM3 13h5v4H3zM12 11h5v6h-5z',chat:'M3 3h14v11H8l-5 3zM6 7h8M6 10h5',content:'M3 17l1-4L14 3l3 3L7 16zM12 5l3 3M11 17h6',log:'M10 2a8 8 0 1 0 .1 0M10 6v5l3 1'});
   const teamLinks=team('team','团队行业研究')+team('leads','商机与售前');
-  const navButton=k=>'<button type="button" '+(k==='chat'?'data-chat-home':'data-study-open="'+k+'"')+' data-section="'+k+'">'+icon(paths[k])+menu[k]+'</button>';
-  $('panel-nav').innerHTML=Object.keys(menu).slice(0,7).map(navButton).join('');
-  document.querySelector('.rail-tools').innerHTML=Object.keys(menu).slice(7).map(navButton).join('');
+  const navButton=k=>'<button type="button" '+(k==='overview'?'data-dashboard':k==='chat'?'data-chat-home':'data-study-open="'+k+'"')+' data-section="'+k+'">'+icon(paths[k])+menu[k]+'</button>';
+  const group=(title,keys)=>'<div class="nav-caption">'+title+'</div>'+keys.map(navButton).join('');
+  $('panel-nav').innerHTML=navButton('overview')+navButton('chat')+
+    group('研究',['scope','pool','answer','special'])+group('交付',['editions','content']);
+  document.querySelector('.rail-tools').innerHTML=group('知识与工具',['notes','methods','cases','log']);
+  document.querySelector('.g-history h3').append($('btn-new-chat'));
+  $('btn-new-chat').textContent='＋ 新对话';
   document.querySelector('.l-team').innerHTML=document.querySelector('.g-team').innerHTML=teamLinks;
   document.querySelector('.back-lobby').onclick=()=>$('btn-back').click();
   const mobile=matchMedia('(max-width:960px)');
-  $('quick-nav').innerHTML=['chat','scope','pool','answer','editions'].map(navButton).join('');
+  $('quick-nav').innerHTML=['overview','chat','pool','answer','editions'].map(navButton).join('');
   $('nav-toggle').innerHTML=icon('M3 5h14M3 10h14M3 15h14');
   $('g-space').innerHTML=icon('M2 3h16v14H2zM12 3v14');
   const drawer=on=>{
@@ -36,25 +40,27 @@
   mobile.addEventListener('change',hideOverlay);
   function active(k){
     hideOverlay();
-    $('g-space').hidden=k!=='chat';
+    $('desk').dataset.view=k;
+    $('overview').hidden=k!=='overview';
+    $('g-space').hidden=k!=='chat'||$('chat-view').hidden;
     document.querySelectorAll('[data-section]').forEach(b=>{
       if(b.dataset.section===k)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
     });
   }
 
+  function overview(){
+    Study.leave();
+    $('chat-view').hidden=true;
+    active('overview');
+  }
   document.addEventListener('click',e=>{
+    if(e.target.closest('[data-dashboard]'))overview();
     if(e.target.closest('[data-chat-home]'))Study.leave();
     if(e.target.closest('[data-team]'))hideOverlay();
     const b=e.target.closest('[data-inquiry]');
     if(b){$('input').value=b.dataset.inquiry;$('input').focus();}
   });
-  function projects(list,empty){
-    list.sort((a,b)=>(b.research?.reports||0)-(a.research?.reports||0));
-    $('proj-list').innerHTML=list.length?list.map(p=>{
-      const r=p.research;
-      return '<article><a href="#/'+encodeURIComponent(p.id)+'"><small>'+esc(r?p.name:'待建立研究委托')+'</small><h2>'+esc(r?.brand||p.name)+' <span>↗</span></h2><p>'+esc(r?.goal||'添加业务信息和项目资料，开始研究。')+'</p><footer>'+(r?r.answers+' 份主研究回答　·　'+r.reports+' 个报告版本':'进入项目 →')+'</footer></a>'+GeoAccess.footer(p)+'</article>';
-    }).join(''):'<p class="access-empty">'+esc(empty)+'</p>';
-  }
+  const projects=GeoOverview.projects;
   function panel(s){
     if(s.mission&&!s.labs?.length&&s.mission.state!=='released'){
       return '<div class="mc-shortcuts">'+open('scope','业务范围')+open('pool','提问题库')+open('answer','回答证据')+
@@ -82,6 +88,7 @@
     return panel(s);
   }
   function draw(s,project,data){
+    GeoOverview.draw(s,project);
     const side=$('study-side'),picker=$('st-switch');
     picker.hidden=!s;
     $('composer').querySelector('.ed-brief').hidden=!s;
@@ -105,5 +112,5 @@
     side.insertAdjacentHTML('afterbegin','<button class="g-close">收起概览 ×</button>');
     side.querySelector('.g-close').onclick=()=>$('g-space').click();
   }
-  window.GeoHome={home,draw,active,drawer,projects};
+  window.GeoHome={overview,home,draw,active,drawer,projects};
 })();

@@ -79,6 +79,7 @@
     const form = $('login-form');
     function enter(identity) {
       user = identity;
+      GeoOverview.user(user.name);
       form.reset();
       $('sign-in').hidden = true;
       $('account-menu').textContent = user.name+(user.admin?' · 管理员':'')+' ▾';

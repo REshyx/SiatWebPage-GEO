@@ -82,11 +82,16 @@ window.EditionStudy=function(ctx){
     let content=editing&&!readOnly?field('eTitle','标题（34 字以内）',r.title)+area('eFinding','发现（175 字以内）',r.finding,4)+area('eImpact','直接影响（105 字以内）',r.impact,2)+area('eGap','待核问题（85 字以内）',r.gap,2)+
       '<label>图表<select id="st-eChart">'+Object.entries(charts).map(([k,t])=>opt(k,t,k===r.chart)).join('')+'</select></label>'+note('修改章节后需重新生成跨章首页。正文只写观察和边界。计数和例证由系统引用，不在正文手填数字。')+examples+
       row(btn('edSave','保存章节',true)+btn('edCancel','取消编辑')):
-      '<p>'+esc(r.finding)+'</p><p>'+esc(r.impact)+'</p>'+chart(c,r)+examples+'<b>待核问题</b><p>'+esc(r.gap)+'</p>'+note(c.limit)+
+      '<p>'+esc(r.finding)+'</p><p>'+esc(r.impact)+'</p>'+chart(c,r)+examples+'<b>待核问题</b><p>'+esc(r.gap)+'</p>'+
       (!readOnly?row(btn('edEdit','修改章节')+btn('edMove','上移',false,'-1')+btn('edMove','下移',false,'1')):'');
     return card(r.title,row(tag(r.author)+tag(r.locked?'已锁定':charts[r.chart])+(!e.report&&!editing&&!e.changed.length?btn('edLock',r.locked?'解锁':'锁定本章'):'')+btn('edBrief','以此追问'))+
-      content+(c.ids.length?'<details class="ed-refs"><summary>回看原答 · '+c.ids.length+' 份</summary>'+row(c.ids.map(link).join(''))+'</details>':'')+
-      (e.review?.issues||[]).filter(x=>x.key===r.key).map(x=>note(x.level+' · '+x.note)).join(''));
+      content);
+  }
+  function chapterEvidence(e,r){
+    const c=e.charts[r.key],issues=(e.review?.issues||[]).filter(x=>x.key===r.key);
+    return '<aside class="ed-proof">'+card('章节依据',note(c.limit)+
+      (c.ids.length?'<details class="ed-refs" open><summary>回看原答 · '+c.ids.length+' 份</summary>'+row(c.ids.map(link).join(''))+'</details>':'')+
+      (issues.length?'<h3>审读意见</h3>'+issues.map(x=>note(x.level+' · '+x.note)).join(''):''))+'</aside>';
   }
   function editor(e){
     const draft=!e.report&&!e.changed.length;
@@ -109,7 +114,7 @@ window.EditionStudy=function(ctx){
     }).join('')+(diff.rows.length?'':note('未发现章节变化')));
     if(e.summary.length)h+=card('首页综合研判',e.summary.map((z,i)=>'<div class="st-line"><b>'+esc(z.title)+'</b><p>'+esc(z.body)+'</p>'+row(z.keys.map(k=>btn('edUnit',topics[e.charts[k].topic],false,k)).join(''))+'</div>').join('')+
       (draft?'<details><summary>编辑首页文字</summary>'+e.summary.map((z,i)=>field('head'+i,'标题',z.title)+area('body'+i,'观察',z.body)).join('')+btn('edSummary','保存首页')+'</details>':''));
-    h+='<div class="ed-layout"><div class="ed-map">'+e.chapters.map((a,i)=>btn('edUnit',(a.locked?'◆ ':'')+(i+1)+'　'+a.title,r===a,a.key)).join('')+'</div><div>'+chapter(e,r)+'</div></div>';
+    h+='<div class="ed-layout"><div class="ed-map">'+e.chapters.map((a,i)=>btn('edUnit',(a.locked?'◆ ':'')+(i+1)+'　'+a.title,r===a,a.key)).join('')+'</div><div>'+chapter(e,r)+'</div>'+chapterEvidence(e,r)+'</div>';
     h+=card('审读与交付',note('本版已核对引文、分母及证据编号。'+(now?'独立审读意见 '+e.review.issues.length+' 条。':e.report?'本版经工作台复核确认，以下为前次审读记录。':'正文与最近审读不一致或尚未审读。'))+
       (e.review?.issues||[]).map(x=>row(btn('edUnit',x.level,false,x.key)+'<span>'+esc(x.note)+'</span>')).join('')+
       (draft&&!editing?row(btn('edRewrite','重写并审读 · 至多 '+(e.spec.mode==='full'?3:2)+' 次')+(e.chapters.length>1?btn('edWeave','仅重组首页并审读 · 2 次'):'')+btn('edReview','重新审读 · 1 次'))+
