@@ -58,7 +58,7 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
     return ['主体 · '+defaultBrief(),brief.goal.trim()?'需求 · '+brief.goal.trim():'',
       ...(lines.length?['以下只借鉴表现手法，另写原创内容。以自己的产品与资料为准。',...lines]:[])].filter(Boolean).join('\n');
   }
-  function briefBox(kind,existing,subject){
+  function briefBox(kind,existing,subject,extras){
     const j=job(brief.reference);
     const picks=Object.keys(dimensions).filter(k=>brief.selected[k]);
     const controls=Object.entries(dimensions).map(([k,[name]])=>'<label class="fm-pill">'+
@@ -76,7 +76,7 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
       '<div class="fm-ref">'+options('b.reference',brief.reference,[['','不使用标杆 · 自由创作'],...refs()])+
       button('Board','拆解标杆视频')+'</div>'+
       '<div class="fm-pills">'+controls+'</div>'+examples+
-      (kind==='script'?field('新主体参考图 · 后续镜头共用，可逐镜更换',options('subject',subject||'',[['','暂不绑定'],...media().map(x=>[x.id,titleFor(x)])])):'')+
+      (kind==='script'?extras:'')+
       '<details><summary>查看将追加的提示词</summary><div class="st-answer" data-prompt>'+esc(prompt())+'</div></details>'+
       group(action('Ask','交给工作台起草 →','',true),kind==='script'?'':button('Insert',kind==='copy'?'填入文案区':'填入提示词'),
         check('web',false,'允许联网核实'))+
@@ -135,8 +135,9 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
     if(!x){movie.scenes=[row()];return;}
     if(x.kind==='script'){
       movie.scenes=x.scenes.map((s,i)=>{
-        const clip=videos().find(v=>v.parent===x.id&&v.scriptVersion===x.version&&v.shotIndex===i);
-        return {...row(s.voiceover,clip?.id||x.subject||'',+(s.end_sec-s.start_sec).toFixed(3)),visual:s.visual,subtitle:s.subtitle};
+        const pick=x.frames?.[i];
+        const clip=pick?asset(pick.clip):videos().find(v=>v.parent===x.id&&v.scriptVersion===x.version&&v.shotIndex===i);
+        return {...row(s.voiceover,clip?.id||pick?.start||pick?.ref||x.subject||'',+(s.end_sec-s.start_sec).toFixed(3)),visual:s.visual,subtitle:s.subtitle};
       });
     }else{
       const parts=x.prompt.split(/(?<=[。？！!?])|\n+/).map(t=>t.trim()).filter(Boolean);
@@ -199,7 +200,6 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
     const [part,k,field]=id.split('.');
     const val=el.type==='checkbox'?el.checked:el.value;
     if(part==='web')form.web=val;
-    if(part==='subject'){form.subject=val;return;}
     if(part==='custom'){
       brief.values[k]=val;brief.manual[k]=true;
       const header=el.previousElementSibling;
@@ -242,7 +242,7 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
       pending='核对素材与费用…';redraw();
       const {quote:q}=await request(address,{...payload,action:'quote'});
       if(epoch!==id||address!==path('content/film'))return;
-      if(payload.op!=='cut'&&!confirm(({preview:'试听第一段口播',analyze:'补充标杆分析',render:'制作一条短片'})[payload.op]+
+      if(!['cut','sample'].includes(payload.op)&&!confirm(({review:'核对主体一致性',preview:'试听第一段口播',analyze:'补充标杆分析',render:'制作一条短片'})[payload.op]+
           '？\n'+q.scope+'。\n预估 ¥'+q.cost.toFixed(4)+' · '+q.calls+' 次模型请求，以实际账单为准。'+
           (q.calls?'\n请确认素材与语音文本已获授权。':'')))return;
       pending='正在提交…';
@@ -295,6 +295,6 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
     if(a==='Match')movie.scenes[k].subtitle=movie.scenes[k].voiceover;
     redraw();
   }
-  return {reset,setup,handle,onInput,briefBox,showBrief,board,editor,downloads,prompt,
+  return {reset,launch,url,setup,handle,onInput,briefBox,showBrief,board,editor,downloads,prompt,
     live:()=>jobs().some(active),hasBrief:()=>brief.goal||brief.product||Object.values(brief.selected).some(Boolean)};
 };

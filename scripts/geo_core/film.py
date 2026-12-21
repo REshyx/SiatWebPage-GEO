@@ -27,7 +27,7 @@ SLOTS = threading.Semaphore(2)
 LIMIT = 12
 FPS = 25
 ACTIVE = ('queued','running')
-KINDS = ('cut','analyze','preview','render')
+KINDS = ('cut','analyze','preview','render','review','sample')
 FORMATS = {'.mp4':'mov','.mov':'mov','.webm':'matroska','.jpg':'jpeg_pipe','.jpeg':'jpeg_pipe',
            '.png':'png_pipe','.webp':'webp_pipe','.bmp':'bmp_pipe','.gif':'gif','.wav':'wav'}
 DIMENSIONS = {'camera':'镜头语言','rhythm':'节奏逻辑','story':'叙事结构','light':'构图光色','tone':'口播语气','captions':'字幕风格'}
@@ -107,7 +107,13 @@ def prepare(g,p,s,data,b):
     opts = dict(op=kind)
     files = uploads(g,p)
     fee, outgoing, count = 0,'仅服务器本地处理',0
-    if kind=='cut':
+    if kind in ('review','sample'):
+        from . import frames
+        config,outgoing=frames.review_plan(g,p,data,sid,b)
+        opts.update(config)
+        if kind=='review':
+            fee,count=.02,1
+    elif kind=='cut':
         item,_ = media(g,p,sid,data,b['source'],files)
         checked(item['kind']=='video','请选一条视频')
         points = b.get('points')
@@ -484,7 +490,18 @@ def execute(g,p,sid,key):
             result,output = {},None
             with tempfile.TemporaryDirectory(dir=folder) as work:
                 td = Path(work)
-                if op in ('cut','analyze'):
+                if op=='sample':
+                    from . import frames
+                    progress('本地抽帧和画面变化检测')
+                    _,path=media(g,p,sid,data,cfg['source'],files)
+                    result=frames.sample_video(path,td)
+                    for pic in td.glob('*.jpg'):
+                        pic.replace(folder/pic.name)
+                elif op=='review':
+                    from . import frames
+                    progress('核对画面与原始参考图')
+                    result = frames.review(g,p,sid,data,cfg,files)
+                elif op in ('cut','analyze'):
                     _,path = media(g,p,sid,data,cfg['source'],files)
                     if op=='cut':
                         result = cut(path,cfg,td,progress)
@@ -572,7 +589,7 @@ def serve(g,h,p,s,parts,body):
                 for i,sc in enumerate(job['shots'])))
         return h._send_bytes(pack.getvalue(),'application/zip','标杆拆解.zip')
     types = {'preview.wav':'audio/wav','mix.wav':'audio/wav','captions.srt':'application/x-subrip'}
-    if job['op']=='cut' and re.fullmatch(r'[0-9]{1,2}\.jpg',name):
+    if job['op'] in ('cut','sample') and re.fullmatch(r'[0-9]{1,2}\.jpg',name):
         types[name] = 'image/jpeg'
     if name not in types or not (folder/name).is_file():
         raise FileNotFoundError

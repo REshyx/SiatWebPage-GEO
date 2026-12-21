@@ -52,8 +52,23 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       if(val.length>(media(form.kind)?2000:16000))throw Error('内容较长，请精简要求或交给工作台起草');
       form.addition=text;form.prompt=val;dirty=true;draw();
     }});
+  const frameKeys=['ref2','ref3','role2','role3','endRef','keep','vary'];
+  const frameDesk=window.FrameDesk({esc,action,note,src,images:usable,rows,uploads:()=>db.uploads, jobs:()=>db.films||[],select,film,
+    open(x,i){
+      edit(x);dirty=!x.id;draw(i==null);
+      if(i!=null)root.querySelector('[data-kf="'+i+'"]')?.scrollIntoView({block:'center'});
+    },
+    async save(payload){
+      const id=++seq,url=owner;working=true;draw();
+      try{
+        const result=await request(url,payload);
+        if(owner!==url||id!==seq)return;
+        db.items[db.items.findIndex(x=>x.id===payload.id)]=result.item;
+        edit(result.item);
+      }finally{if(id===seq)working=false;}
+    }});
   function reset(){
-    film.reset();
+    film.reset();frameDesk.reset();
     clearTransfer();clearTimeout(timer);seq++;owner='';db=null;form={};dirty=working=false;tab='edit';target=message='';root.replaceChildren();
   }
   function defaults(){
@@ -69,7 +84,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     }
   }
   function edit(x){
-    form={title:'',prompt:'',pictures:[],refs:[],note:'',negative:'',ref:'',...x};
+    form={ref2:'',ref3:'',endRef:'',role2:'细节',role3:'场景',keep:'',vary:'',title:'',prompt:'',pictures:[],refs:[],note:'',negative:'',ref:'',...x};
     form.refs=(x.refs||[]).map(r=>r.code||r);
     defaults();tab='edit';dirty=false;message='';
   }
@@ -122,10 +137,11 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     return '<div class="cs-pair">'+select('生成模型','model',db.models.filter(x=>x.kind===form.kind).map(x=>[x.id,x.label+' · '+money(x.price)+(vid?'/秒':'/张')]))+
       select(vid?'参考图 · 首帧':'参考图','ref',[['','不使用'],...usable().map(x=>[x.id,x.title])])+'</div>'+
       (ref?'<div class="cs-thumb"><img alt="" src="'+src(ref)+'"><span>'+esc(ref.title)+(ref.preview?' · 生成时将发送原图至媒体模型':'')+'</span></div>':'')+
-      (!busy(form)&&!form.file?upload():'')+
+      ((ref||vid)?frameDesk.extras(form):'')+(!busy(form)&&!form.file?upload():'')+
       (vid?'<div class="cs-pair three">'+select('时长（秒）','duration',m.durations)+select('分辨率','resolution',m.resolutions)+
-      select(ref?'画幅 · 跟随首帧':'画幅','ratio',m.ratios,!!ref)+'</div>':select('尺寸','size',m.sizes))+
-      '<label>排除内容（可选）<input data-cs="negative" maxlength="500" value="'+esc(form.negative)+'" placeholder="例如，避免画面出现多余文字"></label>';
+      select(ref?'画幅 · 跟随首帧':'画幅','ratio',m.ratios,!!ref)+'</div>':m.input?note('编辑图片由模型决定输出尺寸。'):select('尺寸','size',m.sizes))+
+      (vid?'':
+      '<label>排除内容（可选）<input data-cs="negative" maxlength="500" value="'+esc(form.negative)+'" placeholder="例如，避免画面出现多余文字"></label>');
   }
   function upload(){
     return '<label class="cs-upload">＋ 上传图片或视频<input type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.webm" multiple hidden data-upload></label>';
@@ -174,7 +190,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       '<div class="st-row">'+pack(x.id)+action('Delete','删除')+'</div>');
     const out=x?.file?(k==='video'?'<video controls playsinline src="'+file(x.id)+'"></video>':'<img class="cs-output" alt="'+esc(x.title)+'" src="'+file(x.id)+'">'):'';
     return '<div class="cs-layout"><div>'+card('', '<div class="cs-kinds">'+Object.entries(titles).map(([id,t])=>action('New',t,id,id===k)).join('')+'</div>'+
-      film.briefBox(k,!!x,form.subject)+
+      film.briefBox(k,!!x,form.subject,k==='script'?select('主体参考图 · 可逐镜更换','subject',[['','暂不绑定'],...usable().map(x=>[x.id,x.title])])+frameDesk.extras(form):'')+
       (x?'<div class="st-row">'+tag(state[x.status])+'<small>'+esc(x.author?'工作台 · '+x.author.split('/').at(-1):'手动编辑')+'</small></div>':'')+out+
       '<fieldset '+(locked?'disabled':'')+'><label>标题<input data-cs="title" maxlength="80" placeholder="便于查找这份内容" value="'+esc(form.title)+'"></label>'+
       '<label>'+(media(k)?'生成提示词':k==='script'?'分镜 · 每行按「秒数｜画面｜口播｜字幕」填写':'文案正文')+
@@ -187,7 +203,8 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       '<div class="st-row cs-actions">'+(!locked?action('Save','保存草稿','',!media(k))+(media(k)&&db.ready?action('Run','生成'+titles[k]+' · '+money(price()),'',true):''):'')+
       (x?pack(x.id)+action('Copy','另存为新稿')+(busy(x)?'':action('Delete','删除')):'')+
       (x?.file?'<a download href="'+file(x.id)+'">下载成品</a>':'')+'</div>'+
-      (x?.scenes?.length&&!dirty?x.scenes.map((r,i)=>'<div class="st-line"><b>镜头 '+(i+1)+' · '+r.start_sec+'–'+r.end_sec+' 秒</b><p>'+esc(r.visual)+'</p>'+action('Shot','转成视频提示词',i)+'</div>').join(''):'')+
+      (x?.scenes?.length&&!dirty?frameDesk.board(x):'')+
+      (!dirty?frameDesk.actions(x):'')+
       (x?.file&&entry(x.parent)?.kind==='copy'?action('Use','选用此图并返回原稿','',true):'')+
       (x&&['copy','script'].includes(k)?action('Make','配音与成片',x.id,true):'')+
       (k==='copy'&&x?action('Adapt','改编为分镜脚本'):'')
@@ -218,7 +235,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     const input=$('input');
     const extra=film.prompt();
     const body=withoutLast(form.prompt,form.addition);
-    const info=[form.title,body,form.note,body.includes(extra)?'':extra].filter(Boolean).join('\n');
+    const info=[form.title,body,form.note,form.keep?'必须保留 · '+form.keep:'',form.vary?'允许变化 · '+form.vary:'',body.includes(extra)?'':extra].filter(Boolean).join('\n');
     const source=form.refs.map(k=>db.sources[k]?k+' '+db.sources[k].title:(entry(form.id||form.parent)?.refs||[]).find(r=>r.code===k)?.url).filter(Boolean);
     const text='根据当前委托起草'+titles[kind]+(media(kind)?'提示词':'')+'，在内容生产中另存一份可编辑草稿。'+
       (kind==='video'?'时长 '+form.duration+' 秒，画幅 '+form.ratio+'。':'')+
@@ -227,6 +244,11 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       (info?'\n创作要求或原稿：\n'+info:'\n创作要求：');
     transfer={stage:stage().id,kind,web:!!form.web,parent:form.id||form.parent};
     if(kind===form.kind){
+      if(form.shotIndex!=null){
+        transfer.parent=form.parent;
+        for(const k of ['shotIndex','scriptVersion','frameRole'])transfer[k]=form[k];
+      }
+      for(const k of frameKeys)transfer[k]=form[k];
       if(kind==='script')transfer.subject=form.subject||'';
       if(kind==='copy')transfer.pictures=[...form.pictures];
       if(media(kind))for(const k of ['ref','model','duration','ratio','resolution','size'])transfer[k]=form[k];
@@ -240,6 +262,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   function abandon(){return !dirty||confirm('当前内容还没保存，放弃修改并切换？');}
   function bind(id){
     form.ref=id;
+    if(!id)form.ref2=form.ref3=form.endRef='';
     if(form.kind==='image')form.model=db.models.find(m=>m.kind==='image'&&(id?m.input:m.default)).id;
     defaults();dirty=true;draw();
   }
@@ -260,8 +283,8 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   });
   root.addEventListener('change',async e=>{
     const el0=e.target;
+    if(el0.dataset.slot!=null){frameDesk.update(form,el0);draw();return;}
     if(el0.dataset.f&&(el0.tagName==='SELECT'||el0.type==='checkbox')){
-      if(el0.dataset.f==='subject')dirty=true;
       return film.onInput(el0,form);
     }
     if(el0.hasAttribute('data-upload')){
@@ -289,14 +312,23 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     if(!k||el.tagName!=='SELECT')return;
     if(k==='ref')return bind(el.value);
     form[k]=k==='duration'?Number(el.value):el.value;
-    if(k==='model'&&!spec().input)form.ref='';
+    if(k==='model'&&!spec().input)form.ref=form.ref2=form.ref3=form.endRef='';
+    if(k==='subject'&&!form.subject)form.ref2=form.ref3='';
+    if(k==='ref2'&&!form.ref2)form.ref3='';
     dirty=true;defaults();draw();
   });
   async function act(a,k){
     if(working)return;
     message='';
+    if(a==='KJump'){root.querySelector('[data-kf="'+k+'"]')?.scrollIntoView({block:'start',behavior:'smooth'});return;}
+    if(a.startsWith('K')){
+      await frameDesk.handle(a,k,form);
+      if(a==='KSave'){draw();root.querySelector('[data-kf="'+k+'"]')?.scrollIntoView({block:'nearest'});}
+      return;
+    }
     if(a.startsWith('F'))return film.handle(a.slice(1),k,form);
     if(a==='Make'){
+      if(form.id===k&&frameDesk.hasChanges(form))throw Error('请先确认或撤销本镜选图');
       if(form.id===k&&dirty)throw Error('请先保存稿件再制作成片');
       return film.setup(entry(k)||db.uploads.find(x=>x.id===k));
     }
@@ -342,8 +374,8 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       bind(k);return;
     }
     if(a==='Copy'){
-      const parent=form.id;
-      edit({...form,id:'',version:'',parent,title:form.title.slice(0,74)+' · 新版',file:'',status:'draft'});
+      const parent=form.shotIndex!=null?form.parent:form.id;
+      edit({...form,id:'',version:'',parent,frames:undefined,title:form.title.slice(0,74)+' · 新版',file:'',status:'draft'});
       dirty=true;draw(true);return;
     }
     if(a==='Idea'){
@@ -351,20 +383,29 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       edit({kind:form.kind,title:k.slice(0,80),note:k.slice(0,600)});dirty=true;draw(true);return;
     }
     if(a==='Shot'){
+      const pick=form.frames?.[k];
       const r=form.scenes[k],secs=+(r.end_sec-r.start_sec).toFixed(3);
-      edit({kind:'video',shotIndex:+k,scriptVersion:form.version,ref:form.subject||'',title:form.title.slice(0,68)+' · 镜头 '+(+k+1),parent:form.id,refs:form.refs,
+      edit({kind:'video',shotIndex:+k,scriptVersion:form.version,ref:pick?pick.start||pick.ref:form.subject||'',endRef:pick?.end||'',keep:form.keep,vary:form.vary,title:form.title.slice(0,68)+' · 镜头 '+(+k+1),parent:form.id,refs:form.refs,
         duration:[5,8,10,15].find(d=>d>=secs)||15,ratio:'9:16',prompt:r.visual+(r.voiceover?'。口播：'+r.voiceover:''),
         note:'原分镜 '+secs+' 秒。'+(r.subtitle?'字幕：'+r.subtitle:'')});
       dirty=true;draw(true);return;
     }
     if(!['Save','Delete','Run'].includes(a))return;
     if(a==='Delete'&&!confirm('删除「'+form.title+'」及其成品？此操作无法撤销。'))return;
+    const resetting=a==='Save'&&form.kind==='script'&&Object.keys(form.frames||{}).length&&
+      ['prompt','subject',...frameKeys].some(k=>(form[k]||'')!==(entry(form.id)[k]||''));
+    if(resetting&&!confirm('修改脚本或主体要求后需重新选择各镜头画面，原有成品会保留。继续保存？'))return;
+    const inputIds=[form.ref,form.ref2,form.ref3,form.endRef].filter(Boolean);
     if(a==='Run'){
       if(spec().input==='required'&&!form.ref)throw Error('请先选择参考图');
       if(!form.prompt.trim())throw Error('请填写生成提示词');
-      const ref=refImage();
-      if(!confirm('确认生成一项'+titles[form.kind]+'？\n'+spec().label+' · '+(form.kind==='video'?form.duration+' 秒 · '+form.resolution:form.size)+
-          '\n预估 '+money(price())+'，以实际账单为准。'+(ref?'\n将把「'+ref.title+'」'+(ref.preview?'客户原图':'')+'发送给媒体模型，请确认已获授权。':'')+
+      const files=inputIds.map((id,i)=>{
+        const x=usable().find(t=>t.id===id);
+        if(!x)throw Error('参考图已移除，请重新选择');
+        return (form.kind==='video'?['首帧','尾帧']:['主体',form.role2,form.role3])[i]+' · '+x.title+(x.preview?'（项目原图）':'');
+      });
+      if(!confirm('确认生成一项'+titles[form.kind]+'？\n'+spec().label+' · '+(form.kind==='video'?form.duration+' 秒 · '+form.resolution:spec().input?'多图编辑':form.size)+
+          '\n预估 '+money(price())+'，以实际账单为准。'+(files.length?'\n将按顺序发送至媒体模型，请确认已获授权。\n'+files.join('\n'):'')+
           (form.status==='failed'?'\n上次请求可能已计费，请先核对账单。':'')))return;
     }
     working=true;clearTimeout(timer);
@@ -378,13 +419,13 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       }else{
         const cost=price();
         if(dirty||!form.id||a==='Save'){
-          const fields=['id','parent','shotIndex','scriptVersion','subject','version','title','prompt','note','pictures','kind','model','refs','ref','negative','duration','ratio','resolution','size'];
-          const result=await request(url,{action:'save',...Object.fromEntries(fields.map(k=>[k,form[k]]))});
+          const fields=[...frameKeys,'frameRole','id','parent','shotIndex','scriptVersion','subject','version','title','prompt','note','pictures','kind','model','refs','ref','negative','duration','ratio','resolution','size'];
+          const result=await request(url,{action:'save',resetFrames:!!resetting,...Object.fromEntries(fields.map(k=>[k,form[k]]))});
           if(n!==seq)return;
           edit(result.item);message='草稿已保存';
         }
         if(a==='Run'){
-          const result=await request(url,{action:'run',id:form.id,version:form.version,confirmedCost:cost,confirmedUpload:refImage()?.preview?form.ref:''});
+          const result=await request(url,{action:'run',id:form.id,version:form.version,confirmedCost:cost,confirmedInputs:inputIds,confirmedUpload:refImage()?.preview?form.ref:''});
           if(n!==seq)return;
           edit(result.item);message='已排队，完成后可在成品中查看。';
         }

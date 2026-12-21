@@ -132,7 +132,9 @@ class Studio(unittest.TestCase):
             g.media_make_image(p,img)
             video = self.post(**dict(self.body,kind='video',ref=ref))
             g.media_make_video(p,video)
-            self.assertEqual(calls[0][1]['image'],calls[1][1]['images'][0]['url'])
+            self.assertNotIn('image',calls[0][1])
+            self.assertNotIn('image_size',calls[0][1])
+            self.assertEqual(calls[0][1]['images'][0]['url'],calls[1][1]['images'][0]['url'])
             self.assertEqual(calls[1][1]['images'][0]['role'],'first_frame')
 
     def test_script(self):

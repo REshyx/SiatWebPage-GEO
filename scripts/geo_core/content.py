@@ -8,7 +8,7 @@ import uuid
 import zipfile
 
 from .study import checked, digest, dump, now
-from . import film
+from . import film, frames
 from .publication import codes
 
 KINDS = {'copy': '图文', 'script': '分镜脚本', 'image': '图片', 'video': '视频'}
@@ -142,11 +142,11 @@ def build(g,p,s,b,data,refs,old=None):
         checked(total<=100*1024*1024,'配图总大小请控制在 100 MB 内')
     if kind=='script':
         row['scenes'] = scenes(prompt)
-        subject = safe_field(b,'subject',120)
-        if subject:
-            hit,path = asset(g,p,s['id'],data,subject)
-            checked(path.suffix.lower() in ('.jpg','.jpeg','.webp','.png'),'参考图请选 JPG、PNG 或 WebP')
-            row['subject'] = subject
+    if kind=='script' or media:
+        choices,titles = frames.normalize(g,p,s['id'],data,b,kind)
+        row.update(choices)
+        if media and frames.instructions(row) and len(frames.instructions(row))+len(prompt)>1999:
+            raise ValueError('提示词与主体要求合计超过 2000 字，请精简')
     if media:
         ref = safe_field(b,'ref',120)
         model = b.get('model') or (g.MEDIA_DEFAULT_INPUT if ref else g.MEDIA_DEFAULT)[kind]
@@ -155,12 +155,24 @@ def build(g,p,s,b,data,refs,old=None):
         g.media_fill_opts(row,spec,b)
         if ref:
             checked(spec.get('input'),'请换用支持参考图的模型')
-            hit,path = asset(g,p,s['id'],data,ref)
-            checked(path.suffix.lower() in ('.jpg','.jpeg','.webp','.png'),'参考图请选 JPG、PNG 或 WebP')
-            if hit.get('preview'):
-                row['upload'] = True
-            row['ref_title'] = hit['title']
+            row['ref_title'] = titles[0]
+            row['inputTitles'] = titles
+            row['upload'] = ref.startswith('u')
+        if kind=='image' and spec.get('input'):
+            row.pop('size',None)
+        if kind=='video':
+            row.pop('negative',None)
     return row
+
+def link_shot(row,parent,b):
+    if row['kind'] in ('image','video') and parent['kind']=='script' and 'shotIndex' in b:
+        idx = b['shotIndex']
+        checked(type(idx) is int and 0<=idx<len(parent['scenes']) and b.get('scriptVersion')==parent['version'],
+                '原分镜有变，请重新选择镜头')
+        row.update(shotIndex=idx,scriptVersion=parent['version'])
+        if row['kind']=='image':
+            row['frameRole']='end' if b.get('frameRole')=='end' else 'start'
+
 
 def public_item(row,refs):
     return dict(row,warnings=audit(row,refs))
@@ -175,6 +187,8 @@ def propose(g,p,s,session,b,model):
         # Asset choices come only from the editor, never from model arguments.
         choices = session.creative if session.creative.get('kind')==b.get('kind') else {}
         draft = dict(b,ref=choices.get('ref',''),pictures=choices.get('pictures',[]),subject=choices.get('subject',''))
+        for key in ('ref2','ref3','role2','role3','endRef','keep','vary'):
+            draft[key] = choices.get(key,'')
         for key in ('model','size','resolution','ratio','duration'):
             if choices.get(key):
                 draft[key] = choices[key]
@@ -182,7 +196,9 @@ def propose(g,p,s,session,b,model):
                 draft.pop(key,None)
         row = build(g,p,s,draft,data,refs)
         if choices.get('parent'):
-            row['parent'] = find(data,s['id'],choices['parent'])['id']
+            parent = find(data,s['id'],choices['parent'])
+            row['parent'] = parent['id']
+            link_shot(row,parent,choices)
         row.update(chat=session.chat_id,author=model)
         data['items'].insert(0,row)
         g.media_save(p,data)
@@ -204,6 +220,10 @@ def mutate(g,p,s,b):
                     for job in data.get('films',[])),'该素材正在制作中')
             checked(old['version']==b.get('version'),'内容已更改，请刷新核对')
             checked(old['status'] not in BUSY,'正在生成，请稍后操作')
+        if action=='frame':
+            checked(old,'请先保存分镜')
+            frames.save_slot(g,p,data,old,b)
+            return dict(ok=True,item=public_item(old,refs))
         if action=='save':
             checked(not old or old['status']!='done','请另存新稿，保留原成品')
             parent = old or (find(data,sid,b['parent']) if b.get('parent') else None)
@@ -215,24 +235,25 @@ def mutate(g,p,s,b):
                     if r['code'] in b.get('refs',[]) and r.get('hash')!=refs.get(r['code'],{}).get('hash'):
                         raise ValueError('原引用已变化，请移除后核对新的资料')
             row = build(g,p,s,b,data,refs,old)
+            if old and row['kind']=='script':
+                if all(row.get(k)==old.get(k) for k in ('prompt','subject','ref2','ref3','role2','role3','keep','vary')):
+                    row['frames']=old.get('frames',{})
+                elif old.get('frames'):
+                    checked(b.get('resetFrames') is True,'改动分镜或主体须确认重选关键帧')
             if old:
-                for key in ('chat','author','parent','attempts','shotIndex','scriptVersion'):
+                for key in ('chat','author','parent','attempts','shotIndex','scriptVersion','frameRole'):
                     if key in old:
                         row[key] = old[key]
                 data['items'].remove(old)
             elif parent:
                 row['parent'] = parent['id']
-                if row['kind']=='video' and parent['kind']=='script' and 'shotIndex' in b:
-                    idx = b['shotIndex']
-                    checked(type(idx) is int and 0<=idx<len(parent['scenes']) and b.get('scriptVersion')==parent['version'],
-                            '原分镜有变，请重新选择镜头')
-                    row.update(shotIndex=idx,scriptVersion=parent['version'])
+                link_shot(row,parent,b)
             data['items'].insert(0,row)
             g.media_save(p,data)
             return dict(ok=True,item=public_item(row,refs))
         checked(old,'请选择已保存的稿件')
         if action=='delete':
-            checked(not any(x.get('ref')==old['id'] or x.get('subject')==old['id'] or old['id'] in x.get('pictures',[]) for x in data['items']),'已有内容使用这张图，请先解除引用')
+            checked(not any(old['id'] in frames.dependencies(x) or old['id'] in x.get('pictures',[]) for x in data['items']),'已有稿件或分镜选用该素材，请先解除引用')
             file = g.media_file_path(p,old['file']) if old.get('file') else None
             data['items'].remove(old)
             if old.get('origin')=='film':
@@ -250,8 +271,12 @@ def mutate(g,p,s,b):
         g.media_fill_opts(old,spec,old)
         checked(type(b.get('confirmedCost')) in (float,int) and b['confirmedCost']==old['cost'],'请重新确认预估费用')
         if old['ref']:
-            _,path = asset(g,p,sid,data,old['ref'])
-            if old.get('upload'):
+            keys = [k for k,_ in frames.inputs(old)]
+            for k in keys:
+                asset(g,p,sid,data,k)
+            if len(keys)>1:
+                checked(b.get('confirmedInputs')==keys,'请重新确认所选图片与顺序')
+            elif old.get('upload'):
                 checked(b.get('confirmedUpload')==old['ref'],'请确认可将客户原图发送给媒体模型')
         g.media_check_input(old)
         old.update(status='queued',version=uuid.uuid4().hex,updated=now(),error='',attempts=old.get('attempts',0)+1)

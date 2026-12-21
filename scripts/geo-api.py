@@ -168,7 +168,7 @@ MEDIA_MODELS = {
         "kind": "image",
         "label": "Qwen-Image-Edit",
         "price": 0.30,
-        "note": "拿一张图改：换背景、改元素、加文字",
+        "note": "按 1–3 张图编辑，输出尺寸由模型决定",
         "sizes": ["1328x1328", "1664x928", "928x1664", "1472x1140", "1140x1472", "1584x1056", "1056x1584"],
         "input": "required",
     },
@@ -4757,6 +4757,7 @@ def media_check_input(item: dict) -> None:
 
 def media_prompt_for_api(item: dict) -> str:
     text = str(item.get("prompt") or "")
+    text = "\n".join(filter(None,[text,studio.frames.instructions(item)]))
     if not item.get("ref"):
         return text
     title = str(item.get("ref_title") or "").strip()
@@ -4783,10 +4784,7 @@ def media_run_job(project: Path, item_id: str) -> None:
         media_patch(project, item_id, status="running")
         started = time.time()
         try:
-            if item["kind"] == "image":
-                blob, ext, extra = media_make_image(project, item)
-            else:
-                blob, ext, extra = media_make_video(project, item)
+            blob, ext, extra = studio.frames.generate(sys.modules[__name__],project,item)
             rel = ("images/" if item["kind"] == "image" else "videos/") + item["id"] + ext
             (media_root(project) / rel).write_bytes(blob)
             media_patch(
@@ -4846,11 +4844,14 @@ def media_download(url: str, limit: int = 80_000_000) -> bytes:
 
 
 def media_make_image(project: Path, item: dict) -> tuple[bytes, str, dict]:
-    body = {"model": item["model"], "prompt": media_prompt_for_api(item), "image_size": item["size"]}
+    body = {"model": item["model"], "prompt": media_prompt_for_api(item)}
     if item.get("negative"):
         body["negative_prompt"] = item["negative"]
     if item.get("ref"):
-        body["image"] = media_image_data_url(project, item)
+        body["images"] = [{"url":media_image_data_url(project,dict(item,ref=k))}
+                          for k,_ in studio.frames.inputs(item)]
+    else:
+        body["image_size"] = item["size"]
     data = media_post("/images/generations", body, timeout=420)
     images = data.get("images") if isinstance(data, dict) else None
     if not images:
@@ -4868,10 +4869,10 @@ def media_make_video(project: Path, item: dict) -> tuple[bytes, str, dict]:
         "resolution": item.get("resolution") or "768p",
         "ratio": item.get("ratio") or "16:9",
     }
-    if item.get("negative"):
-        body["negative_prompt"] = item["negative"]
     if item.get("ref"):
-        body["images"] = [{"url": media_image_data_url(project, item), "role": "first_frame"}]
+        body["images"] = [{"url":media_image_data_url(project,dict(item,ref=k)),
+                           "role":"first_frame" if i==0 else "last_frame"}
+                          for i,(k,_) in enumerate(studio.frames.inputs(item))]
     started = media_post("/video/submit", body, timeout=90)
     request_id = str(started.get("requestId") or "")
     if not request_id:
@@ -5658,10 +5659,10 @@ class Handler(BaseHTTPRequestHandler):
                             (job['config'].get('source') in keys or any(sc.get('asset') in keys for sc in job['config'].get('scenes',[])))
                             for job in media_load(path).get('films',[])):
                         raise ValueError('素材正在制作中')
-                    if keys and any(keys.intersection(x.get('pictures',[])) or x.get('subject') in keys or
-                                    x.get('ref') in keys and x.get('status') in studio.BUSY
+                    if keys and any(keys.intersection(x.get('pictures',[])) or keys.intersection(studio.frames.dependencies(x)) and
+                                    (x.get('kind')=='script' or x.get('status') in studio.BUSY)
                                     for x in media_load(path)['items']):
-                        raise ValueError('图片正在生成任务或图文中使用，请先等待完成或解除配图')
+                        raise ValueError('素材正在生成任务、分镜或图文中使用，请先等待完成或解除引用')
                     delete_source(path,name)
             else:
                 item = save_source(
