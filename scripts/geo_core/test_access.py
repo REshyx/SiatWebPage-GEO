@@ -176,6 +176,42 @@ class AccountTest(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 office.identify(c,session+'another')
 
+    def test_shared_projects(self):
+        a, o, m = map(self.login, ('admin','owner','member'))
+        self.call('projects',o,dict(name='客户'))
+        self.call('membership',m,dict(action='join',project='客户'))
+        self.store.shared = True
+        self.call('projects',status=401)
+        self.call('projects/旧项目',status=401)
+        self.call('projects/未登记',m,status=403)
+        self.call('projects/旧项目',m)
+        self.call('v3/projects/客户/workspace',m)
+        self.call('projects/客户/chats',m,{})
+        self.call('projects',o,dict(name='新项目'))
+        self.call('accounts',a,dict(action='create',name='新人',password='fixture-pass'))
+        new = self.login('新人')
+        for cookie in (m,new):
+            data = self.call('projects',cookie)[0]
+            self.assertTrue(data['shared'])
+            self.assertEqual({p['id'] for p in data['projects']}, {'旧项目','客户','新项目'})
+            self.assertFalse(data['pending'])
+            self.assertFalse(any(p['access']['manage'] for p in data['projects']))
+            self.call('projects/新项目',cookie)
+            self.call('accounts',cookie,status=403)
+        change = dict(action='details',project='客户',owner='owner',group='研发',rev=1)
+        self.call('membership',m,change,403)
+        self.call('membership',o,dict(change,owner='member'),403)
+        self.call('membership',o,dict(change,action='save',members=[]),409)
+        self.call('membership',o,change)
+        self.call('membership',a,change,409)
+        self.call('membership',a,dict(change,project='旧项目',rev=0))
+        self.call('accounts',a,dict(action='disable',name='新人',rev=0))
+        self.call('projects/新项目',new,status=401)
+        self.store.shared = False
+        self.assertEqual(self.call('projects',m)[0]['pending'],['客户'])
+        self.call('projects/客户',m,status=403)
+        self.call('projects/旧项目',o)
+
     def test_membership(self):
         a, o, m = map(self.login, ('admin','owner','member'))
         self.assertEqual(len(self.call('projects',a)[0]['projects']),1)

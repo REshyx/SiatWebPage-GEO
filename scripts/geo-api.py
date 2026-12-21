@@ -5991,7 +5991,8 @@ def main() -> None:
     setup_log()
     PROJECTS.mkdir(parents=True, exist_ok=True)
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
-    httpd.access = access.Access(PROJECTS.parent / "geo-access.sqlite3")
+    httpd.access = access.Access(PROJECTS.parent / "geo-access.sqlite3",
+                                 shared=os.environ.get("GEO_SHARED_PROJECTS", "0") == "1")
     httpd.access.register(list_projects())
     v3.recover(sys.modules[__name__])
     media_recover()

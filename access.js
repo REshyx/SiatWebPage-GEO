@@ -84,7 +84,6 @@
       $('sign-in').hidden = true;
       $('account-menu').textContent = user.name+(user.admin?' · 管理员':'')+' ▾';
       $('account-menu').onclick = account;
-      $('join-project').hidden = user.admin;
       $('manage-accounts').hidden = !user.admin;
       boot();
       window.dispatchEvent(new Event('geo-login'));
@@ -157,7 +156,7 @@
       reset:'保存后，原密码和所有设备上的登录会话立即失效。',
       disable:'该账号将退出所有设备，且无法登录。项目归属和成员关系会保留。',
       enable:'该账号可以重新登录，已有身份、项目归属和成员关系继续生效。',
-      role:target?.admin?'该账号将失去管理权限，只能访问自己负责或加入的项目。需要重新登录。':
+      role:target?.admin?'该账号将失去管理员权限，项目访问按普通成员规则执行。需要重新登录。':
         '该账号将能管理其他账号、访问全部项目并转移项目归属。需要重新登录。'
     };
     if (target?.disabled && op==='role') detail.role += ' 账号将保持禁用。';
@@ -206,6 +205,11 @@
   });
   function footer(p) {
     const a = p.access;
+    if (listing.shared) {
+      const owner = a.owner?'负责人 '+a.owner+(a.ownerDisabled?'（已禁用）':''):'未设负责人';
+      return '<div class="project-access"><div><b>'+esc(owner)+'</b>'+(a.group?' · '+esc(a.group):'')+'</div>'+
+        (a.manage?'<button type="button" data-manage="'+esc(p.id)+'">'+(user.admin?'项目管理':'设置分组')+'</button>':'')+'</div>';
+    }
     const count = a.members.length+(a.owner?1:0);
     const pending = a.pending?.length;
     return '<div class="project-access"><div><b>'+esc(a.owner?'负责人 '+a.owner+(a.ownerDisabled?'（已禁用）':''):'待分配')+
@@ -220,10 +224,11 @@
   function draw() {
     const filters = [
       ['all','全部',()=>true],
-      ['owned','我负责的',a=>a.owner===user.name],
-      ['joined','我加入的',a=>a.members.includes(user.name)]
+      ['owned','我负责的',a=>a.owner===user.name]
     ];
-    if (user.admin) filters.push(['unassigned','待分配',a=>!a.owner]);
+    if (!listing.shared) filters.push(['joined','我加入的',a=>a.members.includes(user.name)]);
+    if (user.admin) filters.push(['unassigned',listing.shared?'未设负责人':'待分配',a=>!a.owner]);
+    if (!filters.some(f=>f[0]===tab)) tab = 'all';
     const select = $('project-group');
     const groups = labels();
     if (!groups.includes(group)) group = '';
@@ -236,12 +241,15 @@
       ' <small>'+rows.filter(p=>test(p.access)).length+'</small></button>').join('');
     const test = filters.find(f => f[0]===tab)[2];
     GeoHome.projects(rows.filter(p=>test(p.access)),listing.projects.length?'此分类下暂无项目。':
-      '还没有项目。可以新建项目，或输入完整项目名申请加入。');
+      listing.shared?'还没有项目，点击「新建项目」开始。':'还没有项目。可以新建项目，或输入完整项目名申请加入。');
     $('join-requests').innerHTML = listing.pending.map(id =>
       '<div>等待审批 · '+esc(id)+' <button type="button" data-cancel="'+esc(id)+'">撤回申请</button></div>').join('');
   }
   function projects(data) {
     listing = data;
+    $('join-project').hidden = user.admin || !!data.shared;
+    $('project-hint').textContent = data.shared?'全员共享 · 所有登录成员都可以查看和编辑已有及新建项目。':
+      '选择一个项目继续研究，或从新的业务问题开始。';
     draw();
   }
   async function change(body, message) {
@@ -262,6 +270,14 @@
     const owner = user.admin ?
       '<label>项目负责人<select required name="owner"><option value="">选择负责人</option>'+choices+'</select></label>' :
       '<div>项目负责人　<strong>'+esc(a.owner)+'</strong></div>';
+    const details = '<strong class="project-id">'+esc(p.id)+'</strong>'+owner+
+      '<label>项目分组<input name="group" list="existing-groups" maxlength="32" value="'+esc(a.group)+'" placeholder="选择已有分组或输入新名称"></label>'+
+      '<datalist id="existing-groups">'+labels().map(g=>'<option value="'+esc(g)+'"></option>').join('')+'</datalist>';
+    if (listing.shared) {
+      return modal('项目管理',details+'<small>所有登录成员都可协作。分组仅用于筛选。</small>', '保存',
+        data => change({action:'details',project:p.id,rev:a.rev,owner:data.get('owner') || a.owner,
+          group:data.get('group').trim()},'项目信息已更新'));
+    }
     const members = [...listing.users,...disabled].filter(n => !a.pending.includes(n)).map(n =>
       '<label><input type="checkbox" name="members" value="'+esc(n)+'" '+
       (a.members.includes(n)?'checked':'')+'>'+esc(n)+(disabled.has(n)?'（已禁用）':'')+'</label>').join('');
@@ -269,10 +285,7 @@
       '<select name="review-'+esc(n)+'"><option value="">暂不处理</option>'+
       (disabled.has(n)?'':'<option value="yes">同意加入</option>')+
       '<option value="no">拒绝</option></select></label>').join('');
-    modal(a.owner?'管理项目':'分配项目',
-      '<strong class="project-id">'+esc(p.id)+'</strong>'+owner+
-      '<label>项目分组<input name="group" list="existing-groups" maxlength="32" value="'+esc(a.group)+'" placeholder="选择已有分组或输入新名称"></label>'+
-      '<datalist id="existing-groups">'+labels().map(g=>'<option value="'+esc(g)+'"></option>').join('')+'</datalist>'+
+    modal(a.owner?'管理项目':'分配项目',details+
       (review?'<fieldset><legend>加入申请</legend>'+review+'</fieldset>':'')+
       '<fieldset><legend>协作成员</legend><div class="member-options">'+members+'</div></fieldset>'+
       '<small>勾选即可加入项目，取消勾选会移除成员。管理员始终可访问全部项目。</small>'+
