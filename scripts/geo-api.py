@@ -5336,6 +5336,9 @@ class Handler(BaseHTTPRequestHandler):
     def _account(self, parts, body):
         store = self.server.access
         try:
+            if parts == ["accounts"]:
+                store.manage_account(self.session, body)
+                return self._json(200, dict(ok=True))
             if parts == ["membership"]:
                 store.update(self.user, body)
                 return self._json(200, dict(ok=True))
@@ -5530,6 +5533,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, dict(ok=True, user=self.server.access.identity(access.cookie(self.headers))))
         if parts != ["health"] and not self._authorize(parts):
             return
+        if parts == ["accounts"]:
+            try:
+                return self._json(200, dict(ok=True, accounts=self.server.access.accounts(self.session)))
+            except access.Denied as err:
+                return self._json(err.status, dict(ok=False, error=str(err)))
         if parts[:1] == ["v3"]:
             return v3.http(self,parts,qs)
         if parts == ["health"]:
@@ -5751,7 +5759,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not isinstance(payload, dict):
             return self._json(400, dict(ok=False, error="命令格式无效"))
-        if parts[:1] == ["auth"] or parts == ["membership"]:
+        if parts[:1] == ["auth"] or parts in (["membership"], ["accounts"]):
             return self._account(parts, payload)
         if parts[:1] == ["office"]:
             context = payload if payload.get("action") == "attach" else payload.get("context")

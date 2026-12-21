@@ -84,6 +84,7 @@
       $('account-menu').textContent = user.name+(user.admin?' · 管理员':'')+' ▾';
       $('account-menu').onclick = account;
       $('join-project').hidden = user.admin;
+      $('manage-accounts').hidden = !user.admin;
       boot();
       window.dispatchEvent(new Event('geo-login'));
     }
@@ -111,11 +112,102 @@
     form.hidden = false;
     form.elements.username.focus();
   }
+  const adminDialog = $('account-admin');
+  let accounts = [], sequence = 0;
+  function renderAccounts() {
+    const q = $('admin-search').value.trim().toLowerCase();
+    const rows = accounts.filter(a=>a.name.toLowerCase().includes(q));
+    const active = accounts.filter(a=>!a.disabled);
+    $('admin-summary').textContent = '共 '+accounts.length+' 人 · 启用 '+active.length+
+      ' · 禁用 '+(accounts.length-active.length)+' · 在用管理员 '+active.filter(a=>a.admin).length;
+    $('admin-list').innerHTML = rows.map(a=>{
+      const me = a.name===user.name;
+      const button = (op,label) => '<button type="button" data-account-op="'+op+'">'+label+'</button>';
+      const actions = me ? button('mine','修改密码') :
+        button('reset','重置密码')+button('role',a.admin?'取消管理员':'设为管理员')+
+        (a.disabled?button('enable','启用'):button('disable','禁用'));
+      return '<article data-account="'+esc(a.name)+'"><div class="admin-user"><strong>'+esc(a.name)+
+        (me?'（我）':'')+'</strong><small>'+(a.admin?'管理员':'普通成员')+' · 负责 '+a.owned+' 个项目</small></div>'+
+        '<span class="admin-state'+(a.disabled?' off':'')+'">'+(a.disabled?'已禁用':'已启用')+'</span>'+
+        '<div class="admin-actions">'+actions+'</div></article>';
+    }).join('') || '<p>没有匹配的账号</p>';
+  }
+  async function loadAccounts() {
+    const id = ++sequence;
+    $('admin-refresh').disabled = true;
+    try {
+      const data = await api('accounts');
+      if (id!==sequence) return;
+      accounts = data.accounts;
+      renderAccounts();
+    } catch (e) {
+      if (id!==sequence) return;
+      accounts = [];
+      $('admin-list').replaceChildren();
+      $('admin-summary').textContent = e.message;
+    } finally { if (sequence===id) $('admin-refresh').disabled = false; }
+  }
+  function editAccount(op, target) {
+    if (op==='mine') return account();
+    const create = op==='create', password = create || op==='reset';
+    const title = {create:'新增账号',reset:'重置密码',role:target?.admin?'取消管理员身份':'设为管理员',
+      disable:'禁用账号',enable:'启用账号'}[op];
+    const detail = {
+      reset:'保存后，原密码和所有设备上的登录会话立即失效。',
+      disable:'该账号将退出所有设备，且无法登录。项目归属和成员关系会保留。',
+      enable:'该账号可以重新登录，已有身份、项目归属和成员关系继续生效。',
+      role:target?.admin?'该账号将失去管理权限，只能访问自己负责或加入的项目。需要重新登录。':
+        '该账号将能管理其他账号、访问全部项目并转移项目归属。需要重新登录。'
+    };
+    if (target?.disabled && op==='role') detail.role += ' 账号将保持禁用。';
+    const name = create ? '<label>账号<input name="name" required maxlength="32" autocomplete="off" autocapitalize="none" placeholder="输入新账号" autofocus></label>'+
+      '<label>身份<select name="role"><option value="member">普通成员</option><option value="admin">管理员</option></select></label>' :
+      '<strong class="project-id">'+esc(target.name)+' · '+(target.admin?'管理员':'普通成员')+
+      ' · 负责 '+target.owned+' 个项目</strong>';
+    const fields = password ? '<label>'+(create?'初始密码':'新密码')+
+      '<input type="password" name="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="至少 8 个字符"></label>'+
+      '<label>确认密码<input type="password" name="confirm" autocomplete="new-password" required maxlength="128"></label>' : '';
+    modal(title, name+fields+(create?'':'<small>'+detail[op]+'</small>'),create?'创建账号':'确认'+title, async data=>{
+      const body = {action:op,name:create?data.get('name').trim():target.name,rev:target?.rev};
+      if (password) {
+        if (data.get('password')!==data.get('confirm')) throw Error('两次输入的密码不一致');
+        body.password = data.get('password');
+      }
+      if (create) body.admin = data.get('role')==='admin';
+      if (op==='role') body.admin = !target.admin;
+      await api('accounts',body);
+      dialog.close();
+      if (create) $('admin-search').value = '';
+      await loadAccounts();
+      if (accounts.length) $('admin-summary').textContent = body.name+' · '+title+'成功';
+      projects(await api('projects'));
+    });
+  }
+  $('manage-accounts').onclick = () => {
+    $('admin-search').value = '';
+    $('admin-summary').textContent = '正在加载账号…';
+    $('admin-list').replaceChildren();
+    adminDialog.showModal();
+    loadAccounts();
+  };
+  $('admin-close').onclick = () => adminDialog.close();
+  $('admin-create').onclick = () => editAccount('create');
+  $('admin-refresh').onclick = loadAccounts;
+  $('admin-search').oninput = renderAccounts;
+  $('admin-list').onclick = e => {
+    const b = e.target.closest('[data-account-op]');
+    if (!b) return;
+    const target = accounts.find(a=>a.name===b.closest('article').dataset.account);
+    if (target) editAccount(b.dataset.accountOp,target);
+  };
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) dialog.replaceChildren();
+  });
   function footer(p) {
     const a = p.access;
     const count = a.members.length+(a.owner?1:0);
     const pending = a.pending?.length;
-    return '<div class="project-access"><div><b>'+esc(a.owner?'负责人 '+a.owner:'待分配')+
+    return '<div class="project-access"><div><b>'+esc(a.owner?'负责人 '+a.owner+(a.ownerDisabled?'（已禁用）':''):'待分配')+
       '</b>'+(a.group?' · '+esc(a.group):'')+'</div>'+
       (a.manage?'<button type="button" data-manage="'+esc(p.id)+'">'+
         (pending?'待审批 '+pending:a.owner?'成员管理 · '+count:'分配项目')+'</button>':
@@ -163,15 +255,18 @@
   }
   function manage(p) {
     const a = p.access;
-    const choices = listing.users.map(n => '<option '+(a.owner===n?'selected':'')+'>'+esc(n)+'</option>').join('');
+    const disabled = new Set(a.disabled || []);
+    const choices = (a.ownerDisabled?'<option selected value="'+esc(a.owner)+'">'+esc(a.owner)+'（已禁用）</option>':'')+
+      listing.users.map(n => '<option '+(a.owner===n?'selected':'')+'>'+esc(n)+'</option>').join('');
     const owner = user.admin ?
       '<label>项目负责人<select required name="owner"><option value="">选择负责人</option>'+choices+'</select></label>' :
       '<div>项目负责人　<strong>'+esc(a.owner)+'</strong></div>';
-    const members = listing.users.filter(n => !a.pending.includes(n)).map(n =>
+    const members = [...listing.users,...disabled].filter(n => !a.pending.includes(n)).map(n =>
       '<label><input type="checkbox" name="members" value="'+esc(n)+'" '+
-      (a.members.includes(n)?'checked':'')+'>'+esc(n)+'</label>').join('');
-    const review = a.pending.map(n => '<label class="review">'+esc(n)+
-      '<select name="review-'+esc(n)+'"><option value="">暂不处理</option><option value="yes">同意加入</option>'+
+      (a.members.includes(n)?'checked':'')+'>'+esc(n)+(disabled.has(n)?'（已禁用）':'')+'</label>').join('');
+    const review = a.pending.map(n => '<label class="review">'+esc(n)+(disabled.has(n)?'（已禁用）':'')+
+      '<select name="review-'+esc(n)+'"><option value="">暂不处理</option>'+
+      (disabled.has(n)?'':'<option value="yes">同意加入</option>')+
       '<option value="no">拒绝</option></select></label>').join('');
     modal(a.owner?'管理项目':'分配项目',
       '<strong class="project-id">'+esc(p.id)+'</strong>'+owner+

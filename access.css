@@ -73,3 +73,39 @@
   .project-access {padding:10px 14px}
   .account-form {padding:20px}
 }
+
+#account-admin {
+  width:min(760px,94vw);max-height:90dvh;overflow:hidden;
+  border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-md);
+  background:var(--paper);padding:24px;color:var(--ink)
+}
+#account-admin[open] {display:flex;flex-direction:column;gap:16px}
+#account-admin::backdrop {background:#102c495c}
+#account-admin header,.admin-filters,.admin-actions {display:flex;align-items:center;gap:8px}
+#account-admin header {justify-content:space-between}
+#admin-title {margin:0;font-size:21px}
+#admin-close {font-size:22px;border:0;padding:0 8px}
+#admin-search {flex:1;min-width:0;font-size:15px}
+#admin-summary,.admin-user small,#admin-list p {color:var(--muted);font-size:13px}
+#admin-summary,.admin-user,.account-form header h2,.member-options label,.account-form .review {overflow-wrap:anywhere}
+#admin-list {overflow:auto;border-top:1px solid var(--line);overscroll-behavior:contain}
+#admin-list article {
+  display:grid;grid-template-columns:minmax(0,1fr) auto 302px;align-items:center;
+  gap:14px;padding:16px 2px;border-bottom:1px solid var(--line)
+}
+.admin-user {display:grid;gap:3px}
+.admin-actions {justify-content:flex-end}
+.admin-actions button {font-size:13px;padding:6px 10px}
+.admin-actions [data-account-op=disable] {color:var(--bad)}
+.admin-state {color:var(--ok);font-size:12px;padding:3px 8px;border-radius:6px;background:#e7f6f1}
+.admin-state.off {color:var(--bad);background:var(--bad-soft)}
+#account-menu {max-width:210px;overflow-wrap:anywhere}
+@media(max-width:700px){
+  #account-admin {padding:16px;gap:12px}
+  #account-menu {max-width:calc(100% - 160px);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #admin-list article {grid-template-columns:minmax(0,1fr) auto;gap:10px}
+  .admin-actions {grid-column:1/-1;justify-content:flex-start;flex-wrap:wrap}
+  .admin-actions button,.admin-filters button {padding:6px 8px;font-size:13px}
+  .admin-filters {flex-wrap:wrap}
+  #admin-search {min-width:90px;font-size:14px}
+}

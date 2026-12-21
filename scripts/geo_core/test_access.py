@@ -59,6 +59,73 @@ class AccountTest(unittest.TestCase):
             self.assertIn(flag,cookie)
         return cookie.split(';')[0]
 
+    def test_account_admin(self):
+        a, m = self.login('admin'), self.login('member')
+        self.call('accounts',status=401)
+        self.call('accounts',m,status=403)
+        create = dict(action='create',name='新人',password='first-pass',admin=False)
+        for action in ('create','reset','role','disable','enable'):
+            self.call('accounts',m,dict(create,action=action),403)
+        self.call('accounts',a,dict(create,name='invalid space'),400)
+        self.call('accounts',a,dict(create,password='bad'),400)
+        self.call('accounts',a,dict(create,admin='false'),400)
+        self.call('accounts',a,create)
+        self.call('accounts',a,create,409)
+        rows = self.call('accounts',a)[0]['accounts']
+        self.assertEqual(len(rows),4)
+        self.assertEqual(set(rows[0]),{'name','admin','disabled','rev','owned'})
+        first = self.login('新人','first-pass')
+        self.call('accounts',a,dict(action='reset',name='新人',password='second-pass',rev=0))
+        self.call('projects',first,status=401)
+        self.call('auth/login',body=dict(name='新人',password='first-pass'),status=401)
+        second = self.login('新人','second-pass')
+        role = dict(action='role',admin=True,name='新人',rev=1)
+        self.call('accounts',a,role)
+        self.call('accounts',a,role,409)
+        self.call('accounts',second,status=401)
+        promoted = self.login('新人','second-pass')
+        self.call('accounts',promoted)
+        self.call('accounts',a,dict(role,admin=False,rev=2))
+        self.call('accounts',promoted,status=401)
+        self.call('accounts',self.login('新人','second-pass'),status=403)
+        for action in ('disable','role','reset'):
+            self.call('accounts',a,dict(create,action=action,name='admin',rev=0),403)
+        with self.store.db() as c:
+            history = list(c.execute("SELECT state FROM history WHERE action LIKE 'account.%'"))
+            self.assertEqual(len(history),4)
+            self.assertFalse(any('pass' in row[0] for row in history))
+
+    def test_account_disable_preserves_projects(self):
+        a, o = self.login('admin'), self.login('owner')
+        self.call('projects',o,dict(name='保留'))
+        cmd = dict(action='disable',name='owner',rev=0)
+        self.call('accounts',a,cmd)
+        self.call('projects',o,status=401)
+        self.call('auth/login',body=dict(name='owner',password='fixture-pass'),status=403)
+        data = self.call('projects',a)[0]
+        self.assertNotIn('owner',data['users'])
+        item = next(p for p in data['projects'] if p['id']=='保留')
+        self.assertTrue(item['access']['ownerDisabled'])
+        change = dict(action='save',project='旧项目',rev=0,owner='owner',members=[])
+        self.call('membership',a,change,409)
+        self.call('membership',a,dict(change,owner='member',members=['owner']),409)
+        self.call('accounts',a,dict(cmd,action='enable',rev=1))
+        self.call('projects',o,status=401)
+        self.call('projects/保留',self.login('owner'))
+        self.call('membership',a,change)
+
+    def test_account_migration(self):
+        import sqlite3
+        path = self.store.path.with_name('legacy.db')
+        with sqlite3.connect(path) as c:
+            c.execute('CREATE TABLE users(name TEXT PRIMARY KEY, admin INTEGER, salt BLOB, verifier BLOB)')
+            c.execute('INSERT INTO users VALUES(?,?,?,?)', ('old',1,b'salt',b'verifier'))
+        c.close()
+        access.Access(path)
+        with access.Access(path).db() as c:
+            self.assertEqual(tuple(c.execute('SELECT * FROM users').fetchone()),
+                             ('old',1,b'salt',b'verifier',0,0))
+
     def test_session(self):
         self.call('projects', status=401)
         self.call('projects', body=dict(name='no'), status=401)

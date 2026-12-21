@@ -1,6 +1,7 @@
 """Workspace identities and project access. Never include this database in project exports."""
 import hashlib
 import json
+import re
 import secrets
 import sqlite3
 import threading
@@ -68,6 +69,11 @@ class Access:
         path.touch(mode=0o600, exist_ok=True)
         with self.db() as c:
             c.executescript(SCHEMA)
+        with self.db(True) as c:
+            columns = {r['name'] for r in c.execute('PRAGMA table_info(users)')}
+            for column in ('disabled', 'rev'):
+                if column not in columns:
+                    c.execute(f'ALTER TABLE users ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0')
 
     @contextmanager
     def db(self, write=False):
@@ -87,7 +93,7 @@ class Access:
         salt = secrets.token_bytes(16)
         hashed = password_hash(password, salt)
         with self.db(True) as c:
-            return c.execute('INSERT OR IGNORE INTO users VALUES(?,?,?,?)',
+            return c.execute('INSERT OR IGNORE INTO users(name,admin,salt,verifier) VALUES(?,?,?,?)',
                              (name, int(admin), salt, hashed)).rowcount
 
     def register(self, projects):
@@ -107,7 +113,7 @@ class Access:
             return None
         with self.db() as c:
             row = c.execute('SELECT name,admin FROM sessions JOIN users USING(name) '
-                            'WHERE token=? AND expires>?', (key, int(time.time()))).fetchone()
+                            'WHERE token=? AND expires>? AND disabled=0', (key, int(time.time()))).fetchone()
             return dict(name=row['name'], admin=bool(row['admin'])) if row else None
 
     def verify(self, name, password):
@@ -127,6 +133,8 @@ class Access:
             raise Denied(400, '请检查密码字符')
         if not row or not secrets.compare_digest(test, row['verifier']):
             raise Denied(401, '账号或密码不正确')
+        if row['disabled']:
+            raise Denied(403, '账号已禁用，请联系管理员')
         return row
 
     def authenticate(self, action, key, user, body):
@@ -148,17 +156,84 @@ class Access:
         token = secrets.token_urlsafe(32)
         now = int(time.time())
         with self.db(True) as c:
-            if not c.execute('SELECT 1 FROM users WHERE name=? AND verifier=?',
-                             (name, row['verifier'])).fetchone():
-                raise Denied(409, '密码已更新，请重新登录')
+            if not c.execute('SELECT 1 FROM users WHERE name=? AND verifier=? AND disabled=0 AND rev=?',
+                             (name, row['verifier'], row['rev'])).fetchone():
+                raise Denied(409, '账号已更新，请重新登录')
             c.execute('DELETE FROM failures WHERE name=?', (name,))
             c.execute('DELETE FROM sessions WHERE expires<=? OR token=?', (now, key))
             if change:
-                c.execute('UPDATE users SET salt=?,verifier=? WHERE name=?', (salt, hashed, name))
+                c.execute('UPDATE users SET salt=?,verifier=?,rev=rev+1 WHERE name=?', (salt, hashed, name))
                 c.execute('DELETE FROM sessions WHERE name=?', (name,))
             c.execute('INSERT INTO sessions VALUES(?,?,?)',
                       (hashlib.sha256(token.encode()).digest(), name, now+TTL))
         return token, dict(name=name, admin=bool(row['admin']))
+
+    @staticmethod
+    def admin_session(c, key):
+        row = c.execute('SELECT name,admin FROM sessions JOIN users USING(name) '
+                        'WHERE token=? AND expires>? AND disabled=0', (key, int(time.time()))).fetchone()
+        if not row:
+            raise Denied(401, '请重新登录')
+        if not row['admin']:
+            raise Denied(403, '仅管理员可以管理账号')
+        return row
+
+    def accounts(self, key):
+        with self.db() as c:
+            self.admin_session(c, key)
+            return [dict(name=r['name'], admin=bool(r['admin']), disabled=bool(r['disabled']),
+                         rev=r['rev'], owned=r['owned'])
+                    for r in c.execute('SELECT u.name,u.admin,u.disabled,u.rev,count(p.name) AS owned '
+                                       'FROM users u LEFT JOIN projects p ON p.owner=u.name '
+                                       'GROUP BY u.name ORDER BY u.disabled,u.admin DESC,u.name')]
+
+    def manage_account(self, key, body):
+        action, name = body.get('action'), body.get('name')
+        with self.db() as c:
+            self.admin_session(c, key)
+        if action not in ('create', 'reset', 'role', 'disable', 'enable'):
+            raise Denied(400, '无效的账号操作')
+        if not isinstance(name, str) or not re.fullmatch(r'[\w.-]{1,32}', name) or name.startswith('.'):
+            raise Denied(400, '账号限 1–32 个中英文字符、数字、下划线、短横线或点，不能以点开头')
+        admin = body.get('admin', False)
+        if action in ('create', 'role') and (type(admin) is not bool or (action=='role' and 'admin' not in body)):
+            raise Denied(400, '请选择账号身份')
+        if action in ('create', 'reset'):
+            password = body.get('password')
+            if not isinstance(password, str) or len(password.strip()) < 8 or len(password) > 128:
+                raise Denied(400, '密码需为 8–128 个字符')
+            salt = secrets.token_bytes(16)
+            try:
+                hashed = password_hash(password, salt)
+            except UnicodeError:
+                raise Denied(400, '请检查密码字符')
+        # Recheck the actor inside the write transaction after expensive password hashing.
+        with self.db(True) as c:
+            actor = self.admin_session(c, key)
+            row = c.execute('SELECT admin,disabled,rev FROM users WHERE name=?', (name,)).fetchone()
+            if action == 'create':
+                if row or c.execute('SELECT 1 FROM users WHERE name=? COLLATE NOCASE', (name,)).fetchone():
+                    raise Denied(409, '该账号已经存在')
+                c.execute('INSERT INTO users(name,admin,salt,verifier) VALUES(?,?,?,?)',
+                          (name, int(admin), salt, hashed))
+            else:
+                if not row:
+                    raise Denied(404, '账号不存在')
+                if name == actor['name']:
+                    raise Denied(403, '不能在此修改自己的账号，请在个人菜单中改密')
+                if type(body.get('rev')) is not int or body['rev'] != row['rev']:
+                    raise Denied(409, '账号已变化，请刷新列表后重试')
+                if action == 'reset':
+                    c.execute('UPDATE users SET salt=?,verifier=? WHERE name=?', (salt, hashed, name))
+                    c.execute('DELETE FROM failures WHERE name=?', (name,))
+                elif action == 'role':
+                    c.execute('UPDATE users SET admin=? WHERE name=?', (int(admin), name))
+                else:
+                    c.execute('UPDATE users SET disabled=? WHERE name=?', (int(action=='disable'), name))
+                c.execute('UPDATE users SET rev=rev+1 WHERE name=?', (name,))
+                c.execute('DELETE FROM sessions WHERE name=?', (name,))
+            result = c.execute('SELECT name,admin,disabled,rev FROM users WHERE name=?', (name,)).fetchone()
+            self.audit(c, actor, '', 'account.'+action, dict(result))
 
     def require(self, user, name):
         with self.db() as c:
@@ -170,13 +245,18 @@ class Access:
         allowed, pending = [], []
         with self.db() as c:
             rows = {r['name']:decode(r) for r in c.execute('SELECT * FROM projects')}
-            users = [r[0] for r in c.execute('SELECT name FROM users ORDER BY name')]
+            accounts = c.execute('SELECT name,disabled FROM users ORDER BY name').fetchall()
+            users = [r['name'] for r in accounts if not r['disabled']]
+            disabled = {r['name'] for r in accounts if r['disabled']}
         for p in projects:
             row = rows.get(p['id'])
             if not row:
                 continue
             if visible(user, row):
                 row['manage'] = manager(user, row)
+                row['ownerDisabled'] = row['owner'] in disabled
+                if row['manage']:
+                    row['disabled'] = sorted(disabled.intersection(row['members']+row['pending']))
                 if not row['manage']:
                     row.pop('pending')
                 allowed.append(dict(p, access=row))
@@ -217,7 +297,9 @@ class Access:
                 owner = body.get('owner')
                 if owner != state['owner'] and not user['admin']:
                     raise Denied(403, '只有管理员可以转移项目归属')
-                users = {r[0] for r in c.execute('SELECT name FROM users')}
+                accounts = c.execute('SELECT name,disabled FROM users').fetchall()
+                users = {r['name'] for r in accounts}
+                disabled = {r['name'] for r in accounts if r['disabled']}
                 group = body.get('group', '')
                 members, reject = body.get('members'), body.get('reject', [])
                 if (not isinstance(owner, str) or owner not in users or
@@ -225,6 +307,9 @@ class Access:
                         not all(isinstance(lst, list) and all(isinstance(v, str) and v in users for v in lst)
                                 for lst in (members, reject))):
                     raise Denied(400, '请核对负责人、分组和成员')
+                if ((owner != state['owner'] and owner in disabled) or
+                        (set(members)-set(state['members'])) & disabled):
+                    raise Denied(409, '不能添加已禁用的账号，请刷新后重试')
                 state.update(owner=owner, members=sorted(set(members)-{owner}), group=group.strip())
                 pending -= set(members) | set(reject) | {owner}
             else:
