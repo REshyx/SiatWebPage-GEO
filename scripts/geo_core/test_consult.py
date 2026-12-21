@@ -94,8 +94,10 @@ class Conversation(TestCase):
                 consult,'review',return_value=('需明确的建议。',50)) as peer:
             p=g.project_dir(g.create_project('模拟对话')['id'])
             cid=g.create_chat(p)['id']
-            g.run_round(p,'请核对',owner,'low',[],cid,lambda *a:None,mode='light')
+            g.run_round(p,'请核对',owner,'low',[],cid,lambda *a:None,mode='light',turn_id='test-turn-12345')
             rows=g.read_chat(p,cid)['messages']
+            self.assertEqual(rows[1]['turnId'],'test-turn-12345')
+            self.assertEqual(g.list_chats(p)[0]['lastTurnId'],'test-turn-12345')
             self.assertEqual(requests,[owner,owner])
             self.assertEqual(peer.call_count,1)
             self.assertEqual(len(rows),2)

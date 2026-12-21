@@ -2763,6 +2763,10 @@ def normalize_messages(raw) -> list[dict]:
                 row["creations"]=item["creations"][:4]
             if isinstance(item.get("chapters"),list):
                 row["chapters"]=[n for n in item["chapters"] if type(n) is int and 0<=n<13][:3]
+            if item.get("turnId"):
+                row["turnId"] = item["turnId"]
+            if item.get("failed") is True:
+                row["failed"] = True
             if content.strip() or think:
                 out.append(row)
     return out
@@ -2806,8 +2810,11 @@ def chat_public(data: dict, full: bool = False) -> dict:
         "parent": data.get("parent") or "",
         "at": data.get("at") if isinstance(data.get("at"), int) else 0,
     }
+    messages = data.get("messages") or []
+    if messages and messages[-1].get("turnId"):
+        item["lastTurnId"] = messages[-1]["turnId"]
     if full:
-        item["messages"] = data.get("messages") or []
+        item["messages"] = messages
     return item
 
 
@@ -2948,7 +2955,7 @@ def list_chats(project: Path) -> list[dict]:
     return rows
 
 
-def append_chat(project: Path, cid: str, message: str, results: list[dict]) -> dict:
+def append_chat(project: Path, cid: str, message: str, results: list[dict], turn_id="") -> dict:
     data = read_chat(project, cid)
     if not data:
         raise FileNotFoundError("没有这场对话")
@@ -2963,6 +2970,10 @@ def append_chat(project: Path, cid: str, message: str, results: list[dict]) -> d
         row = {"role": "assistant", "model": str(item.get("model") or "模型"), "content": text[:20_000]}
         if think:
             row["think"] = think[:8000]
+        if turn_id:
+            row["turnId"] = turn_id
+        if item.get("ok") is False:
+            row["failed"] = True
         if item.get("creations"):
             row["creations"]=item["creations"]
         if item.get("chapters"):
@@ -4952,7 +4963,7 @@ def lock_project(path: Path):
     return handle
 
 
-def run_round(project: Path, message: str, primary: str, effort: str, history: list[dict], chat_id: str, emit, stage_id='', mode='off', creative=None) -> None:
+def run_round(project: Path, message: str, primary: str, effort: str, history: list[dict], chat_id: str, emit, stage_id='', mode='off', creative=None, turn_id='') -> None:
     consult.choice(dict(model=primary,consult=mode),MODEL_CATALOG)
     handle = lock_project(project)
     try:
@@ -4988,7 +4999,7 @@ def run_round(project: Path, message: str, primary: str, effort: str, history: l
             existing=read_chat(project,chat_id)
             existing['stageId']=session.stage_id
             write_chat(project,existing)
-        saved = append_chat(project, chat_id, message, results)
+        saved = append_chat(project, chat_id, message, results, turn_id)
         emit("done", {"models": [r["model"] for r in results], "chat": saved["id"], "title": saved["title"]})
     finally:
         handle.close()
@@ -5838,6 +5849,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(503, {"ok": False, "error": "还没有配置大模型接口"})
                 return
             try:
+                turn_id = payload.get("turnId", "")
+                if not isinstance(turn_id, str) or (turn_id and not re.fullmatch(r"[a-zA-Z0-9-]{12,80}", turn_id)):
+                    raise ValueError("对话轮次编号无效")
                 stage = chat_stage(path,payload.get("stageId"))
                 requested = str(payload.get("chat") or "").strip()
                 if requested:
@@ -5858,7 +5872,7 @@ class Handler(BaseHTTPRequestHandler):
             self._sse_begin()
             try:
                 self._sse("chat", {"id": chat["id"], "title": chat.get("title") or "新对话"})
-                run_round(path, message, primary, effort, history, chat["id"], lambda event, data: self._sse(event, data), stage, mode, payload.get("creative"))
+                run_round(path, message, primary, effort, history, chat["id"], lambda event, data: self._sse(event, data), stage, mode, payload.get("creative"), turn_id)
             except Exception as err:
                 self._sse("error", {"model": primary, "text": "本轮对话未能完成，请重试"})
             self._sse_end()

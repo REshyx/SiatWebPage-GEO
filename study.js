@@ -81,6 +81,8 @@
   }
   async function send(action,args={},target=''){
     if(pending)return;
+    const newStage=action==='create'||action==='missionFork';
+    if(newStage&&!studio.canLeave())return;
     pending=true;
     clearTimeout(timer);
     const pid=project;
@@ -93,7 +95,7 @@
       if(pid!==project)return;
       stage=r.stage;lastError='';detail=null;current='';
       if(target)tab=target;
-      if(action==='create'||action==='missionFork'){draft={};intent=selectionOwner='';addon.reset();editions.reset();methods.reset();}
+      if(newStage){studio.reset();draft={};intent=selectionOwner='';addon.reset();editions.reset();methods.reset();}
       if(action.startsWith('lab')||action.startsWith('ed'))draft={};
       if(['create','edit','preview','candidate','label','questions','start'].includes(action))draft={};
       await refresh(false);

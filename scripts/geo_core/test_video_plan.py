@@ -132,6 +132,50 @@ class ShortFilm(TestCase):
             generate.assert_not_called()
         self.assertEqual(content.find(self.g.media_load(self.p),self.sid,row['id'])['status'],'failed')
 
+    def test_revoke_before_and_during_render(self):
+        a=self.plan()
+        clip=self.launch(self.cfg)['output']
+        def register(record):
+            return vp.mutate(self.g,self.p,self.s,dict(action='reference',record=record),'actor')['record']
+        ref=register(dict(title='标杆',asset=clip,allowed=True,reusable=True))
+        a['shots'][0].update(clip=clip)
+        a=self.save(a)
+        cfg=dict(op='render',planId=a['id'],planRev=a['rev'])
+
+        def queue():
+            quote=film.dispatch(self.g,self.p,self.s,dict(cfg,action='quote'))['quote']
+            with patch.object(film.threading,'Thread'):
+                return film.dispatch(self.g,self.p,self.s,dict(cfg,action='start',
+                    confirm=quote['key'],request=uuid.uuid4().hex))['job']['id']
+
+        def check_blocked(key):
+            data=self.g.media_load(self.p)
+            job=film.job_for(data,self.sid,key)
+            self.assertEqual(job['status'],'failed')
+            self.assertIn('成片使用授权',job['error'])
+            self.assertFalse(vp.locate(data,self.sid,a['id'])['frozen'])
+            self.assertFalse(any(x.get('job')==key for x in data['items']))
+            self.assertFalse((film.job_dir(self.g,self.p,key)/'movie.mp4').exists())
+
+        key=queue()
+        ref=register(dict(ref,reusable=False))
+        with patch.object(film,'render') as render:
+            film.execute(self.g,self.p,self.sid,key)
+            render.assert_not_called()
+        check_blocked(key)
+
+        ref=register(dict(ref,reusable=True))
+        key=queue()
+        def revoke(g,p,sid,cfg,paths,td,progress):
+            register(dict(ref,reusable=False))
+            for name in ('movie.mp4','mix.wav','captions.srt'):
+                (td/name).write_bytes(b'test')
+            return dict(info=dict(duration=1),scenes=[],notes=[],subtitles=False)
+        with patch.object(film,'render',side_effect=revoke) as render:
+            film.execute(self.g,self.p,self.sid,key)
+            render.assert_called_once()
+        check_blocked(key)
+
     def test_reference_and_mapping(self):
         a=self.plan()
         original=self.launch(self.cfg)['output']

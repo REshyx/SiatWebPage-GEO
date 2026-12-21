@@ -35,7 +35,8 @@ window.VideoPlan=({root,db,stage,esc,tag,card,note,action,path,request,src,film,
   }
   reset();
   const setPlan=x=>{plan=x;base=structuredClone(x);idx=Math.min(idx,x.shots.length-1);problem=[];dirty=false;change='';};
-  const canLeave=()=>!(dirty||recordDirty)||confirm('有未保存的短片修改，确认放弃？');
+  const hasChanges=()=>dirty||recordDirty;
+  const canLeave=()=>!hasChanges()||confirm('有未保存的短片修改，确认放弃？');
   const pending=()=>jobs().some(j=>j.config.planId===plan?.id&&plan?.id&&active(j));
   const locked=()=>plan.frozen||pending();
   const matchPlan=x=>x.planId||x.settings?.planId;
@@ -172,10 +173,40 @@ window.VideoPlan=({root,db,stage,esc,tag,card,note,action,path,request,src,film,
         '<span>镜 '+(i+1)+'　'+a+'–'+t+' 秒</span><small>'+esc(x.visual.slice(0,26)||'待编写')+'</small><small>'+flags(x)+'</small></button>';
     }).join('')+'</div>';
   }
+  const shotTitle=()=> '镜头 '+(idx+1)+' / '+plan.shots.length+'　·　'+size()+' 秒';
+  function durationNote(x){
+    const calc=pricing(x);
+    return note(calc.d?'生成档位 '+calc.d+' 秒，剪入 '+x.seconds+' 秒。'+(x.start?'已选首帧。':'可直接选择已有视频。'):'超过模型单段时长，可拆镜或选已有素材。');
+  }
+  function priceNote(x){
+    const calc=pricing(x);
+    return note(calc.d?'新制 '+calc.d+' 秒视频'+(x.start?'':'与一张首帧')+'，预估 '+money(calc.price):'请拆镜或使用已有片段。');
+  }
+  function summary(){
+    let cost=0,count=0,split=0;
+    for(const x of plan.shots)if(!x.start&&!x.clip){
+      const calc=pricing(x);
+      if(calc.d){cost+=calc.price;count++;}else split++;
+    }
+    return row(tag(size()+' 秒'),tag(plan.ratio),tag(plan.shots.filter(x=>x.approved).length+' / '+plan.shots.length+' 镜确认'))+
+      (count?note('空缺 '+count+' 镜若新制首帧和视频，约 '+money(cost)+'，可换用现有素材。'):
+        split?'':note('已选素材不重复生成。'))+
+      (split?note(split+' 镜超过 15 秒，请选已有素材或拆镜。'):'');
+  }
+  // Update only the readouts. Replacing the focused input would interrupt editing.
+  function refreshTiming(){
+    const line=root.querySelector('.vp-timeline');
+    if(!line)return;
+    line.closest('.st-card').querySelector('h3').textContent=shotTitle();
+    line.outerHTML=timeline();
+    root.querySelector('[data-vp-duration]').innerHTML=durationNote(sc());
+    root.querySelector('[data-vp-price]').innerHTML=priceNote(sc());
+    root.querySelector('[data-vp-summary]').innerHTML=summary();
+  }
   function storyboard(){
     const x=sc(),img=options(images(),'未选择'),v=videos().filter(o=>o.id!==source()?.config.source);
-    const calc=pricing(x),ready=x.start||x.clip;
-    return [card('镜头 '+(idx+1)+' / '+plan.shots.length+'　·　'+size()+' 秒',timeline()+
+    const ready=x.start||x.clip;
+    return [card(shotTitle(),timeline()+
       row(button('Add','＋ 镜头'),button('Up','前移'),button('Down','后移'),button('Remove','移除本镜'))+
       slot('visual','画面与动作',1800,'area')+
       pair(slot('seconds','剪入秒数',0,'number'),slot('offset','片段起点（秒）',0,'number'))+
@@ -189,12 +220,12 @@ window.VideoPlan=({root,db,stage,esc,tag,card,note,action,path,request,src,film,
       '<div class="vp-thumbs">'+[x.start,x.end].map(id=>media(id)).join('')+'</div>'+
       (ready?row(button('Redo','仅重做本镜'),tag(x.clip?'已选视频':'使用静图')):'')+
       row(button('Draft','起草首帧','start'),button('Draft','起草尾帧','end'),button('Draft','起草视频片段','clip'))+
-      note(calc.d?'生成档位 '+calc.d+' 秒，剪入 '+x.seconds+' 秒。'+(x.start?'已选首帧。':'可直接选择已有视频。'):'超过模型单段时长，可拆镜或选已有素材。')+
+      '<div data-vp-duration>'+durationNote(x)+'</div>'+
       sel('clip','本镜选片 · 未选时使用首帧',options(v,'使用静图或待制作'))+
       (x.segments.length?compare(x):media(x.clip))+
       (ready?slot('approved','已核对该镜画面、依据及使用授权',0,'check')+row(x.clip?button('Sample','本地抽帧'):'',x.ref?button('Review','主体对照 · 先报价'):'')+reviewInfo(x):note('选择一张首帧或一条视频后确认。'))),
       card('本镜手法与依据',mapping(x))+card('制作预估',note('按默认模型估算，不含配音、分析或重试。最终按每次提交报价。')+
-        note(calc.d?'新制 '+calc.d+' 秒视频'+(x.start?'':'与一张首帧')+'，预估 '+money(calc.price):'请拆镜或使用已有片段。')+tasks(x))];
+        '<div data-vp-price>'+priceNote(x)+'</div>'+tasks(x))];
   }
   function tasks(x){
     return db().items.filter(r=>r.shotId===x.id&&r.planId&&r.planId===plan.id).map(r=>
@@ -243,11 +274,6 @@ window.VideoPlan=({root,db,stage,esc,tag,card,note,action,path,request,src,film,
     if(plan.id&&list().some(x=>x.id===plan.id&&x.frozen))plan.frozen=true;
     const [left,right]=[brief,refScreen,storyboard,results][step]();
     const disabled=locked()||busy;
-    let cost=0,count=0,split=0;
-    for(const x of plan.shots)if(!x.start&&!x.clip){
-      const calc=pricing(x);
-      if(calc.d){cost+=calc.price;count++;}else split++;
-    }
     const links=options(list(),'切换已保存方案');
     return '<section class="vp"><div class="vp-head"><div><h3>'+esc(plan.title||'新建短片方案')+'</h3>'+
       '<small data-vp-state>'+status()+'</small></div>'+row('<select aria-label="切换已保存方案" data-vp-open>'+opt('',links)+'</select>',
@@ -256,9 +282,7 @@ window.VideoPlan=({root,db,stage,esc,tag,card,note,action,path,request,src,film,
       '<div class="vp-steps">'+steps.map((t,i)=>button('Step',t,i,i===step)).join('')+'</div>'+
       (problem.length?note(esc(problem.join(' · '))):'')+
       '<div class="cs-layout"><div>'+left+'</div><aside>'+right+
-      card('当前版本',row(tag(size()+' 秒'),tag(plan.ratio),tag(plan.shots.filter(x=>x.approved).length+' / '+plan.shots.length+' 镜确认'))+
-      note(count?'空缺 '+count+' 镜若新制首帧和视频，约 '+money(cost)+'，可换用现有素材。':'已选素材不重复生成。')+
-      (split?note(split+' 镜超过 15 秒，请选已有素材或拆镜。'):'')+
+      card('当前版本','<div data-vp-summary>'+summary()+'</div>'+
       (change?note(esc(change)):'')+
       (plan.id&&!disabled&&!dirty&&step===0?button('Archive','归档草稿'):'')+
       (step<3?button('Step','下一步 · '+steps[step+1],step+1,true):'')+
@@ -335,6 +359,7 @@ window.VideoPlan=({root,db,stage,esc,tag,card,note,action,path,request,src,film,
         }else if(['product','ratio','vary','keep'].includes(k)||mode==='g')plan.shots.forEach(x=>invalidate(x,'方案要求已变化'));
       }
     }
+    if(mode==='s'&&k==='seconds')refreshTiming();
     if(isChange&&(el.tagName==='SELECT'||el.type==='checkbox'))draw();
   }
   root.addEventListener('input',e=>{if(e.target.tagName!=='SELECT'&&e.target.type!=='checkbox')update(e.target,false);});
@@ -352,7 +377,6 @@ window.VideoPlan=({root,db,stage,esc,tag,card,note,action,path,request,src,film,
     if(el.hasAttribute('data-vp-job')){handle('Job',el.value).catch(err=>message(err.message));return;}
     update(el,true);
   });
-  window.addEventListener('beforeunload',e=>{if(dirty||recordDirty){e.preventDefault();e.returnValue='';}});
   function importScript(x){
     if(!x?.scenes?.length)throw Error('请选择已保存分镜');
     if(x.scenes.length>12||x.scenes.at(-1).end_sec>180)throw Error('请先拆为 12 镜、180 秒以内的脚本。');
@@ -565,5 +589,5 @@ window.VideoPlan=({root,db,stage,esc,tag,card,note,action,path,request,src,film,
     }
     draw(['Step','EditShot','Seed','Import','Map'].includes(a));
   }
-  return {reset,canLeave,screen,bind,handle,open};
+  return {reset,hasChanges,screen,bind,handle,open};
 };

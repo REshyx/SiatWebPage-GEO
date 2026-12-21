@@ -562,6 +562,7 @@
 
 
   function showLobby(){
+    beginChatAction();
     Study.openProject('');
     state.project='';
     $("lobby").hidden=false;$("desk").hidden=true;
@@ -573,12 +574,13 @@
   function enterProject(id){
     return api("projects/"+encodeURIComponent(id)).then(async data=>{
       if(hashId()!==id)return;
+      beginChatAction();
       state.project=id;state.chatId=state.chatParent="";state.messages=[];state.chats=[];
       $("lobby").hidden=true;$("desk").hidden=false;
       $('thread').innerHTML='';$('input').value='';$('chat-list').replaceChildren();
       $('chat-toolbar-title').textContent='';
       $('src-text').value=$('src-name').value='';
-      $('sources').replaceChildren();state.sources=[];srcQueue=[];renderQueue();
+      $('sources').replaceChildren();state.sources=[];renderQueue();
       const name=data.project.name||id;
       $("proj-title").textContent=name;
       $("proj-title").title=name;
@@ -597,12 +599,13 @@
   function goHome(){
     Study.leave();
     if(state.busy)return;
+    beginChatAction();
     state.chatId=state.chatParent="";state.messages=[];
     $("chat-toolbar-title").textContent="";
     renderChatList();renderHistory();
   }
   document.addEventListener("geo-context",function(){
-    if(!state.busy){$("chat-toolbar-title").textContent="";$("input").value="";state.chatId=state.chatParent="";state.messages=[];renderHistory();renderChatList();}
+    if(!state.busy){beginChatAction();$("chat-toolbar-title").textContent="";$("input").value="";state.chatId=state.chatParent="";state.messages=[];renderHistory();renderChatList();}
   });
   $("g-home").addEventListener("click",goHome);
   function renderChatList() {
@@ -635,6 +638,7 @@
         setChatDrawer(false);
         Study.leave();
         if (row.id !== state.chatId) openChat(row.id);
+        else if(state.opening)beginChatAction();
       });
       var del = document.createElement("button");
       del.type = "button";
@@ -665,19 +669,23 @@
   function openChat(id) {
     if (!state.project || !id || state.busy) return Promise.resolve();
     setChatDrawer(false);
+    const epoch=beginChatAction();
+    state.opening=id;
     var pid = state.project;
     return api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(id)).then(function (data) {
-      if (state.project !== pid || (data.chat.stageId||"")!==Study.stageId()) return;
+      if (epoch!==chatEpoch || state.project!==pid || data.chat.id!==id || (data.chat.stageId||"")!==Study.stageId()) return;
       applyChat(data.chat);
-    }).catch(function (err) { toast(err.message, true); });
+    }).catch(function (err) { if(epoch===chatEpoch)toast(err.message, true); })
+      .finally(()=>{if(epoch===chatEpoch)state.opening='';});
   }
 
   function syncChat() {
     if (!state.project || !state.chatId) return Promise.resolve();
+    const epoch=chatEpoch;
     var pid = state.project;
     var cid = state.chatId;
     return api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(cid)).then(function (data) {
-      if (state.project !== pid || state.chatId !== cid) return;
+      if (epoch!==chatEpoch || state.project !== pid || state.chatId !== cid) return;
       // 用户正往上翻着看时，别在收尾这一步把人拽回底部。
       applyChat(data.chat, !follow);
     }).catch(function () {});
@@ -686,16 +694,20 @@
   function startChat() {
     Study.leave();
     if (!state.project || state.busy) return;
+    const epoch=beginChatAction();
     if (state.chatId && !(state.messages || []).length) return;
+    state.opening='new';
     setChatDrawer(false);
     api("projects/" + encodeURIComponent(state.project) + "/chats", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({stageId:Study.stageId()})
     }).then(function (data) {
-      if((data.chat.stageId||"")===Study.stageId())applyChat(data.chat);
+      if(epoch!==chatEpoch)return;
+      applyChat(data.chat);
       $("input").focus();
-    }).catch(function (err) { toast(err.message, true); });
+    }).catch(function (err) { if(epoch===chatEpoch)toast(err.message, true); })
+      .finally(()=>{if(epoch===chatEpoch)state.opening='';});
   }
 
   function branchAt(at) {
@@ -704,12 +716,13 @@
     var prefill = source && source.role === "user" ? (source.content || "") : "";
     var pid = state.project;
     var cid = state.chatId;
+    const epoch=beginChatAction();
     api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(cid) + "/branch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ at: at })
     }).then(function (data) {
-      if (state.project !== pid) return;
+      if (epoch!==chatEpoch || state.project !== pid || (data.chat.stageId||"")!==Study.stageId()) return;
       applyChat(data.chat);
       $("input").value = prefill;
       $("input").focus();
@@ -726,12 +739,13 @@
     if (!confirm(note)) return;
     var pid = state.project;
     var cid = state.chatId;
+    const epoch=beginChatAction();
     api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(cid) + "/rewind", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ at: at })
     }).then(function (data) {
-      if (state.project !== pid) return;
+      if (epoch!==chatEpoch || state.project !== pid || (data.chat.stageId||"")!==Study.stageId()) return;
       applyChat(data.chat);
       if (source && source.role === "user") {
         $("input").value = source.content || "";
@@ -744,6 +758,7 @@
     if (!ensureIdle()) return;
     if (!confirm("删除对话「" + (row.title || "新对话") + "」？删掉就找不回来了，研究结果不受影响。")) return;
     var pid = state.project;
+    if(state.opening===row.id)beginChatAction();
     api("projects/" + encodeURIComponent(pid) + "/chats/" + encodeURIComponent(row.id), { method: "DELETE" }).then(function () {
       if (state.project !== pid) return;
       state.chats = state.chats.filter(function (item) { return item.id !== row.id; });
@@ -755,7 +770,7 @@
       state.chatId = "";
       state.chatParent = "";
       state.messages = [];
-      if (stageChats().length) {
+      if (!state.opening && stageChats().length) {
         renderChatList();
         return openChat(stageChats()[0].id);
       }
@@ -1144,9 +1159,10 @@
   function renderQueue() {
     var box = $("src-queue");
     if (!box) return;
-    box.hidden = !srcQueue.length;
+    const visible=srcQueue.filter(entry=>entry.project===state.project);
+    box.hidden = !visible.length;
     box.innerHTML = "";
-    srcQueue.forEach(function (entry) {
+    visible.forEach(function (entry) {
       var row = document.createElement("div");
       row.className = "src-q is-" + entry.state;
       var name = document.createElement("span");
@@ -1173,10 +1189,17 @@
     });
   }
 
-  function queueSources(files) {
+  window.addEventListener('beforeunload',function(e){
+    if(srcQueue.some(x=>x.state==='wait'||x.state==='up')){
+      e.preventDefault();
+      e.returnValue='';
+    }
+  });
+
+  function queueSources(files, mediaOnly=false) {
     var list = Array.prototype.slice.call(files || []);
     if (!list.length || !state.project) return;
-    list.forEach(function (file) {
+    const tasks=list.map(function (file) {
       var ext = srcExt(file.name);
       var entry = { project:state.project, name: file.name, size: file.size, pct: 0, state: "wait", msg: "排队中" };
       if (!SRC_ACCEPT[ext]) {
@@ -1188,10 +1211,13 @@
       } else {
         entry.file = file;
       }
+      entry.mediaOnly=mediaOnly;
       srcQueue.push(entry);
+      if(mediaOnly)return entry.state==='bad'?entry.msg:new Promise(resolve=>{entry.finish=resolve;});
     });
     renderQueue();
     pumpQueue();
+    if(mediaOnly)return Promise.all(tasks);
   }
 
   function pumpQueue() {
@@ -1213,13 +1239,17 @@
         ? "，同名已存为「" + item.name + "」" : "";
       entry.msg = (item && item.chars ? "已加入 · " + item.chars + " 字" : "已加入") + renamed;
       renderQueue();
-      loadSources();
+      if(entry.project===state.project)loadSources();
+      if(entry.finish)entry.finish('');
+      delete entry.file;
       setTimeout(function () { dropQueueEntry(entry); }, 5000);
       setTimeout(pumpQueue, 80);
     }).catch(function (err) {
       srcBusy = false;
       entry.state = "bad";
       entry.msg = err.message || "上传失败";
+      if(entry.finish)entry.finish(entry.msg);
+      delete entry.file;
       renderQueue();
       setTimeout(pumpQueue, 80);
     });
@@ -1327,20 +1357,15 @@
 
   $('file-refresh').onclick=()=>loadSources();
   window.ProjectFiles={load:loadSources,url:srcFileUrl,async upload(files){
-    const project=state.project;
-    try{
-      for(const file of files){
-        if(state.project!==project)break;
-        if(file.size>SRC_MAX_BYTES||!SRC_ACCEPT[srcExt(file.name)])throw Error("文件格式不支持或超过 20 MB");
-        await uploadSource({project,file,name:file.name,mediaOnly:true});
-      }
-    }finally{if(state.project===project)loadSources();}
+    const errors=(await queueSources(files,true)||[]).filter(Boolean);
+    if(errors.length)throw Error(errors.length+' 个文件上传失败，'+errors[0]);
   }};
   function consume(res, live) {
     var reader = res.body.getReader();
     var dec = new TextDecoder();
     var buf = "";
     var cards = {};
+    let completed=false, serverError='';
     function ensure(model) {
       var key = model || "工作区";
       if (!cards[key]) {
@@ -1375,7 +1400,9 @@
         }
         return;
       }
+      if (event === "error") serverError=data.text||"本轮对话未能完成";
       if (event === "done") {
+        completed=true;
         document.querySelectorAll(".switch-pane.streaming").forEach(function (pane) {
           pane.classList.remove("streaming");
         });
@@ -1432,15 +1459,20 @@
     }
     function pump() {
       return reader.read().then(function (step) {
-        if (step.done) return cards;
+        if (step.done) {
+          if (completed) return cards;
+          if (serverError) throw Object.assign(new Error(serverError),{serverError:true});
+          throw new Error("回答未接收完整");
+        }
         buf += dec.decode(step.value, { stream: true });
+        buf = buf.replace(/\r\n/g,"\n");
         var idx;
         while ((idx = buf.indexOf("\n\n")) >= 0) {
           var raw = buf.slice(0, idx);
           buf = buf.slice(idx + 2);
           if (raw.trim()) handle(raw);
         }
-        return pump();
+        return completed ? cards : pump();
       });
     }
     return pump();
@@ -1460,75 +1492,76 @@
 
   // 上游边缘代理会缓冲 SSE、甚至在一个回合超过 5 分钟时直接掐断连接。
   // 服务端仍会把这一轮跑完；这里轮询对话文件，把结果取回来，避免页面只剩一句「发送失败」。
-  var recoverToken = 0;
+  var chatEpoch = 0;
   var recoverTimer = 0;
 
-  function cancelRecover() {
-    recoverToken += 1;
+  function beginChatAction() {
+    state.opening='';
+    chatEpoch += 1;
     if (recoverTimer) {
       clearTimeout(recoverTimer);
       recoverTimer = 0;
     }
+    return chatEpoch;
   }
 
-  function recoverRound(project, chatsBefore, cardBox) {
-    var token = ++recoverToken;
-    var tries = 0;
-    var sentChat = state.chatId;
-    function finishBad(text) {
-      if (token !== recoverToken) return;
-      if (!cardBox || !cardBox.body) return;
-      cardBox.body.textContent = text;
-    }
-    function tick() {
-      if (token !== recoverToken || state.project !== project) return;
-      tries += 1;
-      loadChats().then(function () {
-        var candidate = sentChat && state.chats.some(function (r) { return r.id === sentChat; }) ? sentChat : "";
-        if (!candidate) {
-          var fresh = state.chats.filter(function (r) { return chatsBefore.indexOf(r.id) < 0; });
-          if (fresh.length) candidate = fresh[0].id;
+  function recoverRound(project, turnId, cardBox) {
+    const epoch=chatEpoch, sentChat=state.chatId;
+    const current=()=>epoch===chatEpoch&&state.project===project;
+    const base="projects/"+encodeURIComponent(project)+"/chats";
+    let tries=0;
+    async function tick(){
+      if(!current())return;
+      tries++;
+      try{
+        // If even the initial chat event was lost, identify this turn in the list.
+        let id=sentChat;
+        if(!id){
+          const data=await api(base);
+          if(!current())return;
+          id=data.chats.find(row=>row.lastTurnId===turnId)?.id;
         }
-        if (!candidate) {
-          if (tries < 60) recoverTimer = setTimeout(tick, 6000);
-          else finishBad("连接中断，服务端没有返回结果。刷新对话看看，或重新发送。");
-          return;
-        }
-        return api("projects/" + encodeURIComponent(project) + "/chats/" + encodeURIComponent(candidate)).then(function (data) {
-          var msgs = (data.chat && data.chat.messages) || [];
-          if (msgs.some(function (m) { return m.role === "assistant"; })) {
-            applyChat(data.chat);
-            if (cardBox && cardBox.el && cardBox.el.parentNode) cardBox.el.parentNode.removeChild(cardBox.el);
-            toast("已取回服务端结果");
+        if(id){
+          const {chat}=await api(base+"/"+encodeURIComponent(id));
+          if(!current())return;
+          const reply=chat.messages.find(m=>m.role==='assistant'&&m.turnId===turnId);
+          if(reply&&chat.id===id){
+            if((chat.stageId||'')!==Study.stageId()){
+              cardBox.body.textContent='本轮已写入另一委托，请切换委托查看。';
+              return;
+            }
+            applyChat(chat);
+            toast(reply.failed?'本轮未完成，请查看对话中的提示':'已取回服务端结果',!!reply.failed);
             return;
           }
-          if (tries < 60) recoverTimer = setTimeout(tick, 6000);
-          else finishBad("连接中断，服务端还没有写回结果。稍后刷新对话看看，或重新发送。");
-        });
-      }).catch(function () {
-        if (tries < 60) recoverTimer = setTimeout(tick, 6000);
-        else finishBad("连接中断，也没能重新读到对话。刷新页面再试。");
-      });
+        }
+      }catch(err){
+        if(!current())return;
+      }
+      if(tries<60)recoverTimer=setTimeout(tick,6000);
+      else cardBox.body.textContent='连接中断，尚未取回本轮回答，请稍后刷新对话。';
     }
-    recoverTimer = setTimeout(tick, 4000);
+    recoverTimer=setTimeout(tick,4000);
   }
 
   $("composer").addEventListener("submit", function (ev) {
     ev.preventDefault();
     if (state.busy || !state.project) return;
+    if(state.opening){toast('正在切换对话，请稍后发送');return;}
     var message = $("input").value.trim();
     const primary=lead.value;
     if (!message) return;
     if (!primary) { toast("请先选择对话主模型", true); return; }
-    cancelRecover();
+    beginChatAction();
     var pid = state.project;
-    var chatsBefore = (state.chats || []).map(function (row) { return row.id; });
+    const turnId=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
     setBusy(true);
     appendUser(message);
     $("input").value = "";
     var live = mountSwitch([primary]);
     var body = {
       message: message,
+      turnId: turnId,
       model:primary,
       consult:mode.value,
       creative:Study.takeCreative(),
@@ -1556,14 +1589,14 @@
       return loadChats().catch(function () {});
     }).catch(function (err) {
       failed = err;
-      if (err.status && err.status >= 400 && err.status < 500) {
+      if (err.serverError || (err.status && err.status >= 400 && err.status < 500)) {
         var bad = card("发送失败");
         bad.body.textContent = err.message;
         return;
       }
       var c = card("连接中断");
       c.body.textContent = (err.message || "连接中断") + "。服务端可能还在生成，正在尝试取回结果…";
-      recoverRound(pid, chatsBefore, c);
+      recoverRound(pid, turnId, c);
     }).then(function () {
       if(live.planStage&&pid===state.project)return Study.refresh(false);
     }).finally(function(){

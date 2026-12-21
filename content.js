@@ -277,6 +277,15 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     input.value=[withoutLast(input.value,lastRequest),text].filter(Boolean).join('\n');lastRequest=text.trim();
     leave();input.focus();input.setSelectionRange(input.value.length,input.value.length);
   }
+  function hasUnsavedContent(){
+    return dirty||frameDesk.pending()||vp.hasChanges();
+  }
+  function canLeave(){
+    return !hasUnsavedContent()||confirm('有未保存的稿件、选图或短片修改，确认放弃并离开？');
+  }
+  window.addEventListener('beforeunload',e=>{
+    if(hasUnsavedContent()){e.preventDefault();e.returnValue='';}
+  });
   function abandon(){return !dirty||confirm('当前内容还没保存，放弃修改并切换？');}
   function bind(id){
     form.ref=id;
@@ -468,5 +477,5 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     e.stopPropagation();
     act(b.dataset.act.slice(2),b.dataset.key).catch(err=>{message=err.message;draw(true);});
   });
-  return {mount,reset,topic:x=>{topic=x;},canLeave:vp.canLeave,take(){const value=transfer;clearTransfer();return value;},open(id){if(owner===path('content')&&!abandon())return false;target=id;return true;}};
+  return {mount,reset,topic:x=>{topic=x;},canLeave,take(){const value=transfer;clearTransfer();return value;},open(id){if(owner===path('content')&&!abandon())return false;target=id;return true;}};
 };

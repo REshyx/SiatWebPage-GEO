@@ -59,6 +59,30 @@ class AccountTest(unittest.TestCase):
             self.assertIn(flag,cookie)
         return cookie.split(';')[0]
 
+    def test_chat_turn_recovery_http(self):
+        import sys
+        cookie=self.login('admin')
+        base='projects/旧项目/'
+        payload=dict(message='测试轮次',turnId='turn-123456789')
+        headers={'Cookie':cookie,'Content-Type':'application/json'}
+        with patch.object(self.g,'llm_available',return_value=True), \
+             patch.dict(sys.modules,{self.g.__name__:self.g}), \
+             patch.object(self.g,'run_model',return_value=dict(model='test',ok=True,reply='本轮回答')) as model:
+            self.call(base+'chat',cookie,dict(payload,turnId='?'),status=400)
+            conn=http.client.HTTPConnection('127.0.0.1',self.port,timeout=10)
+            try:
+                conn.request('POST',quote('/'+base+'chat'),json.dumps(payload),headers)
+                r=conn.getresponse()
+                self.assertEqual(r.status,200)
+                self.assertIn(b'event: done',r.read())
+            finally:
+                conn.close()
+            model.assert_called_once()
+        row=self.call(base+'chats',cookie)[0]['chats'][0]
+        self.assertEqual(row['lastTurnId'],payload['turnId'])
+        msg=self.call(base+'chats/'+row['id'],cookie)[0]['chat']['messages'][-1]
+        self.assertEqual((msg['turnId'],msg['content']),(payload['turnId'],'本轮回答'))
+
     def test_account_admin(self):
         a, m = self.login('admin'), self.login('member')
         self.call('accounts',status=401)

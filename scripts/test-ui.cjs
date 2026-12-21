@@ -1,0 +1,194 @@
+// Run from the repo root with Node 22+ and jsdom 26 (development only).
+// No network, credentials, or deployed data are used.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {JSDOM} = require('jsdom');
+const read = name => readFileSync(name,'utf8');
+const flush = () => new Promise(setImmediate);
+const noop = () => {};
+function page(t){
+  const {window:w} = new JSDOM(read('index.html'), {
+    url:'https://example.test/geo/#/P2',runScripts:'outside-only',pretendToBeVisual:true
+  });
+  t.after(()=>w.close());
+  Object.assign(w,{structuredClone,TextDecoder});
+  return w;
+}
+
+function desk(t){
+  const w=page(t), timers=[], calls=[], alerts=[];
+  w.Study={stageId:()=> 's',leave:noop,openProject:noop,canLeave:()=>true};
+  w.GeoHome={drawer:noop,overview:noop};
+  w.GeoOverview={start:noop};
+  w.setTimeout=(fn,ms)=>{const x={fn,ms};timers.push(x);return x};
+  w.clearTimeout=x=>{const i=timers.indexOf(x);if(i>=0)timers.splice(i,1)};
+  w.mockApi=url=>new Promise(resolve=>calls.push({url,resolve}));
+  w.mockToast=msg=>alerts.push(msg);
+  // Replace transport and unrelated rendering only inside this disposable window.
+  w.eval(read('app.js').replace('GeoAccess.start(boot,toast);', `
+    api=window.mockApi; toast=window.mockToast;
+    renderChatList=renderHistory=loadChats=loadSources=()=>{};
+    uploadSource=entry=>window.fakeUpload(entry);
+    window.desk={state,openChat,consume,recoverRound,goHome,queueSources,enterProject,beginChatAction};
+  `));
+  const d=w.desk;
+  Object.assign(d.state,{project:'P1',chatId:'A',messages:[]});
+  async function fire(ms){
+    const i=timers.findIndex(x=>x.ms===ms);
+    assert.ok(i>=0,'missing timer '+ms);
+    timers.splice(i,1)[0].fn();
+    await flush();
+  }
+  return {...d,w,alerts,calls,timers,fire};
+}
+
+test('Changing projects retains upload destinations, progress and order',async t=>{
+  const d=desk(t), uploaded=[], finish=[];
+  d.w.fakeUpload=e=>new Promise(resolve=>{
+    uploaded.push([e.project,e.name,e.mediaOnly]);finish.push(resolve);
+  });
+  const files=['one.txt','two.txt','three.txt'].map(name=>({name,size:5}));
+  d.queueSources(files);
+  const view=()=>d.w.document.querySelector('#src-queue').textContent;
+  assert.match(view(),/two.txt/);
+  const opening=d.enterProject('P2');
+  d.calls.shift().resolve({project:{name:'P2'}});
+  await opening;
+  assert.equal(view(),'');
+  const media=d.w.ProjectFiles.upload([{name:'clip.mp4',size:8}]);
+  assert.match(view(),/clip.mp4/);
+  assert.doesNotMatch(view(),/one.txt/);
+  for(let i=0;i<3;i++){
+    finish.shift()({});await flush();await d.fire(80);
+  }
+  finish.shift()({});
+  await media;
+  assert.deepEqual(uploaded,[...files.map(x=>['P1',x.name,false]),['P2','clip.mp4',true]]);
+});
+
+const chat=(id,messages=[])=>({id,stageId:'s',messages});
+test('Only the latest selected chat can replace the active thread',async t=>{
+  const d=desk(t);
+  const b=d.openChat('B'),c=d.openChat('C');
+  d.calls[1].resolve({chat:chat('C')});await c;
+  d.calls[0].resolve({chat:chat('B')});await b;
+  assert.equal(d.state.chatId,'C');
+  const late=d.openChat('D');
+  d.goHome();
+  d.calls[2].resolve({chat:chat('D')});await late;
+  assert.equal(d.state.chatId,'');
+});
+
+test('Recovery ignores old answers and other turns, then accepts the matching reply',async t=>{
+  const d=desk(t), old=[{role:'assistant',content:'old'},{role:'assistant',turnId:'other'}];
+  d.recoverRound('P1','wanted',{body:{}});
+  await d.fire(4000);
+  d.calls.shift().resolve({chat:chat('A',old)});await flush();
+  assert.deepEqual(d.alerts,[]);
+  await d.fire(6000);
+  d.calls.shift().resolve({chat:chat('A',[...old,{role:'assistant',turnId:'wanted'}])});await flush();
+  assert.equal(d.state.messages.at(-1).turnId,'wanted');
+  assert.equal(d.alerts.length,1);
+  assert.equal(d.timers.length,0);
+});
+
+test('Missing initial event uses turn ID, switching chats cancels pending recovery',async t=>{
+  const d=desk(t);
+  d.state.chatId='';
+  d.recoverRound('P1','wanted',{body:{}});
+  await d.fire(4000);
+  d.calls.shift().resolve({chats:[{id:'X'},{id:'Y',lastTurnId:'wanted'}]});await flush();
+  const lookup=d.calls.shift();
+  assert.match(lookup.url,/chats\/Y$/);
+  const next=d.openChat('Z');
+  d.calls.shift().resolve({chat:chat('Z')});await next;
+  lookup.resolve({chat:chat('Y',[{role:'assistant',turnId:'wanted'}])});await flush();
+  assert.equal(d.state.chatId,'Z');
+  assert.equal(d.alerts.length,0);
+});
+
+test('An incomplete stream fails, explicit errors and successful completion are distinct',async t=>{
+  const d=desk(t);
+  const stream=(...chunks)=>({body:new ReadableStream({start(c){
+    chunks.forEach(part=>c.enqueue(Buffer.from(part)));c.close();
+  }})});
+  const head='event: chat\ndata: {"id":"X"}\n\n';
+  await assert.rejects(d.consume(stream(head)),/未接收完整/);
+  await assert.rejects(d.consume(stream(head,'event: error\ndata: {"text":"模型错误"}\n\n')),
+    e=>e.serverError===true&&e.message==='模型错误');
+  await d.consume(stream(head,'event: done\r','\ndata: {"chat":"X"}\r\n\r\n'));
+  assert.equal(d.state.chatId,'X');
+});
+
+test('Submitting a message recovers a truncated stream without resending',async t=>{
+  const d=desk(t), {w}=d, doc=w.document;
+  const sent=[];
+  w.Study.takeCreative=noop;
+  w.GeoAccess={request:async (url,opts)=>{
+    sent.push(JSON.parse(opts.body));
+    return new Response('event: chat\ndata: {"id":"A"}\n\n');
+  }};
+  doc.getElementById('lead-model').add(new w.Option('test','test'));
+  doc.getElementById('input').value='新问题';
+  doc.getElementById('composer').dispatchEvent(new w.Event('submit',{cancelable:true}));
+  await flush();
+  assert.equal(sent.length,1);
+  assert.match(sent[0].turnId,/^[a-z0-9-]{12,80}$/i);
+  assert.equal(d.state.busy,false);
+  assert.match(doc.getElementById('thread').textContent,/连接中断/);
+  await d.fire(4000);
+  d.calls.shift().resolve({chat:chat('A',[{role:'assistant',turnId:sent[0].turnId,content:'新回答'}])});
+  await flush();
+  assert.equal(d.state.messages.at(-1).content,'新回答');
+  assert.equal(sent.length,1);
+});
+
+async function content(t){
+  const w=page(t),doc=w.document;
+  for(const name of ['film.js','frames.js','video-plan.js','content.js'])w.eval(read(name));
+  const slot=doc.createElement('div');
+  slot.id='cs-slot';doc.body.append(slot);
+  const db={items:[],uploads:[],sources:{},films:[],videoPlans:true,plans:[],references:[],
+    models:[{kind:'image',default:true,price:.1},{kind:'video',default:true,price:.5,durations:[5,8,10,15]}]};
+  const studio=w.ContentStudio({esc:String,tag:String,note:x=>'<p>'+x+'</p>',opt:String,
+    btn:(a,t,primary,k='')=>'<button data-act="'+a+'" data-key="'+k+'">'+t+'</button>',
+    card:(h,v)=>'<div class="st-card"><h3>'+h+'</h3>'+v+'</div>',
+    stage:()=>({id:'s',brand:'样例',reports:[],gaps:[]}),path:String,request:async()=>db});
+  studio.mount();await flush();
+  const get=s=>slot.querySelector(s);
+  const click=async act=>{get(act).click();await flush()};
+  function input(el,v){el.focus();el.value=v;el.dispatchEvent(new w.Event('input',{bubbles:true}))}
+  return {w,studio,click,get,input};
+}
+test('Cancelling departure retains unsaved text and warns before unloading',async t=>{
+  const {w,studio,get,click,input}=await content(t);
+  w.confirm=()=>false;
+  input(get('[data-cs=prompt]'),'未保存的正文');
+  assert.equal(studio.canLeave(),false);
+  assert.equal(w.dispatchEvent(new w.Event('beforeunload',{cancelable:true})),false);
+  await click('[data-act=csTab][data-key=edit]');
+  assert.equal(get('[data-cs=prompt]').value,'未保存的正文');
+  w.confirm=()=>true;
+  assert.equal(studio.canLeave(),true);
+  studio.reset();
+  w.confirm=()=>false;
+  assert.equal(studio.canLeave(),true);
+});
+test('Editing seconds refreshes price, timeline and total without replacing the input',async t=>{
+  const {w,studio,get,click,input}=await content(t);
+  await click('[data-act=csPNew]');
+  await click('[data-act=csPStep][data-key="2"]');
+  const seconds=get('[data-vp=seconds]');
+  assert.match(get('[data-vp-price]').textContent,/2\.60/);
+  input(seconds,'10');
+  assert.equal(w.document.activeElement,seconds);
+  assert.match(get('[data-vp-duration]').textContent,/生成档位 10 秒/);
+  assert.match(get('[data-vp-price]').textContent,/5\.10/);
+  assert.match(get('[data-vp-summary]').textContent,/5\.10/);
+  assert.match(get('.vp-timeline').textContent,/0–10 秒/);
+  input(seconds,'16');
+  assert.match(get('[data-vp-price]').textContent,/拆镜/);
+  w.confirm=()=>false;
+  assert.equal(studio.canLeave(),false);
+});

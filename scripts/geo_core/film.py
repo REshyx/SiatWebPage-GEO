@@ -502,7 +502,13 @@ def analyze(g,path,origin,cfg,folder,progress):
     return dict(shots=shots,info=origin['info'],notes=notes,recipe=summary)
 
 
-def change(g,p,sid,key,fields,output=None):
+def check_render_rights(data,sid,cfg):
+    from .video_plan import assert_rights
+    for asset in {sc['asset'] for sc in cfg['scenes']}:
+        assert_rights(data,sid,asset,'reusable')
+
+
+def change(g,p,sid,key,fields,output=None,render_dir=None):
     with g.MEDIA_LOCK:
         data = g.media_load(p)
         job = job_for(data,sid,key)
@@ -510,6 +516,8 @@ def change(g,p,sid,key,fields,output=None):
             return
         job.update(fields,updated=now())
         if output:
+            # Re-read under MEDIA_LOCK so revocation and publication cannot race.
+            check_render_rights(data,sid,job['config'])
             if job['config'].get('planId'):
                 from . import video_plan
                 cfg=job['config']
@@ -517,6 +525,9 @@ def change(g,p,sid,key,fields,output=None):
                 plan.update(frozen=True,output=output['id'])
                 output.update(planId=plan['id'],planRev=plan['rev'],
                               refs=[dict(v,code=k) for k,v in plan['evidence'].items()])
+            folder = job_dir(g,p,key)
+            for name in ('movie.mp4','mix.wav','captions.srt'):
+                (render_dir/name).replace(folder/name)
             data['items'].insert(0,output)
         g.media_save(p,data)
 
@@ -532,12 +543,14 @@ def execute(g,p,sid,key,guard=None):
         change(g,p,sid,key,dict(status='running',step=text))
     with SLOTS:
         try:
+            if guard:
+                guard()
             data = g.media_load(p)
             job = job_for(data,sid,key)
             cfg = job['config']
             op = job['op']
-            if guard:
-                guard()
+            if op=='render':
+                check_render_rights(data,sid,cfg)
             if op in ('review','analyze'):
                 from .video_plan import assert_rights
                 assert_rights(data,sid,cfg['source'],'external')
@@ -584,11 +597,9 @@ def execute(g,p,sid,key,guard=None):
                         duration=result['info']['duration'],scenes=result.pop('scenes'),settings=cfg,
                         prompt='\n'.join(sc['voiceover'] or sc['subtitle'] or sc['name'] for sc in cfg['scenes']),
                         cost=job['quote']['cost'],note=' · '.join(result['notes']),refs=parent['refs'] if parent else [])
-                    for f in ('movie.mp4','mix.wav','captions.srt'):
-                        (td/f).replace(folder/f)
                     result['output'] = output['id']
                     result['subtitles'] = bool(result['subtitles'])
-            change(g,p,sid,key,dict(status='done',step='完成',**result),output)
+                change(g,p,sid,key,dict(status='done',step='完成',**result),output,td)
         except Exception as exc:
             g.log.warning('film %s failed %s',key,type(exc).__name__)
             message = str(exc) if type(exc)==ValueError else '制作中断，请检查素材与服务状态'

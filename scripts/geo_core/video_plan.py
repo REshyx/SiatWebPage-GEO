@@ -357,6 +357,11 @@ def mutate(g,p,s,b,actor):
                 ref=locate(data,sid,b['id'],'videoRefs')
                 checked(ref['rev']==b.get('rev'),'登记已改变，请刷新')
                 checked(not ref.get('asset') or not any(ref['asset'] in dependencies(x) for x in data.get('videoPlans',[])),'仍有方案使用该标杆')
+                checked(not ref.get('asset') or not any(
+                    j['stage']==sid and j['status'] in film.ACTIVE and
+                    (j['config'].get('source')==ref['asset'] or
+                     any(sc['asset']==ref['asset'] for sc in j['config'].get('scenes',[])))
+                    for j in data.get('films',[])), '制作中请保留登记，可直接修改授权')
                 data['videoRefs'].remove(ref)
             g.media_save(p,data)
             return dict(ok=True,references=rank_references(data,sid))

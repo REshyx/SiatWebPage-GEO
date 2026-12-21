@@ -133,5 +133,5 @@ window.FrameDesk=({esc,action,note,src,images,rows,uploads,jobs,select,film,save
         prompt:sc.visual+'。绘制这个镜头的'+(field==='end'?'结束':'起始')+'画面，单幅静帧，无字幕。'});
     }
   }
-  return {board,extras,actions,update,handle,reset:()=>temp.clear(),hasChanges:s=>s.scenes?.some((_,i)=>temp.has(key(s,i)))};
+  return {board,extras,actions,update,handle,reset:()=>temp.clear(),pending:()=>temp.size>0,hasChanges:s=>s.scenes?.some((_,i)=>temp.has(key(s,i)))};
 };
