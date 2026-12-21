@@ -1,7 +1,7 @@
 """Consultant-supervised first-report workflow. All changes run in the stage transaction."""
 from datetime import datetime, timezone, timedelta
 import os
-from .study import checked, digest, now, dump
+from .study import checked, digest, now, dump, ark_search
 from . import edition as ed
 
 # The model may propose these capabilities, never execute an arbitrary command.
@@ -172,6 +172,8 @@ def issue(w,c,s,action,params):
     left=m['cap']-sum(bool(j.get('attempt')) or j['state']=='queued' for j in jobs(s))
     before=len(s['cells'])
     checked(action in steps(m) or action=='retry','操作不在本轮授权中')
+    if action=='preview':
+        params=dict(params,arkSearch=ark_search(m))
     w.change(c,None,s,dict(action=action,calls=left,**params))
     if action!='preview':
         group=s['cells'][before:]
@@ -268,7 +270,7 @@ def control(w,c,p,s,b):
         checked(s['models']==list(w.G.DEFAULT_PLATFORMS)==m['models'] and len(s['models'])==3,'模型清单变化，请重新规划')
         checked(all(k in b for k in ('base','diagnostic','web','hold','focus','topics')) and
                 type(b['web'])==type(b['hold'])==bool,'请明确确认范围、渠道和停点')
-        m.update(options(b))
+        m.update(options(b),arkSearch=ark_search(b))
         cap=estimate(s,m)
         checked(b.get('cap')==cap and b.get('models')==m['models'],'请确认当前模型和请求上限')
         used=sum(1 for j in s['cells'] if j.get('attempt') and not j.get('local'))

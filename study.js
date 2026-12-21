@@ -16,7 +16,8 @@
   const addr=()=> 'v3/projects/'+encodeURIComponent(project)+'/';
   const path=(op)=>'/geo/api/'+addr()+op+'?stage='+encodeURIComponent(stage||'');
   const mode=v=>({native:'原问',cite:'索引提问'})[v]||v;
-  const search=v=>({native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
+  const search=v=>({ai_search:'豆包助手 · 有检索轨迹',ai_search_unconfirmed:'豆包助手 · 未确认检索',native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
+  const channel=a=>a.provider==='doubao_app.ai_search'?'豆包助手联网':a.provider==='ark_web_search_options'?'豆包原搜索':short(a.model);
   const names={create:'委托',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',methods:'方法与工具',log:'记录'};
   const tasks={discover:'业务发现',signal:'公开联想',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
   const failText=x=>x==='TimeoutError'?'接口超时，已发费用待核':x;
@@ -182,6 +183,7 @@
       '<details><summary>另加顾问问题</summary>'+field('extra','问题')+field('intent','主意图')+btn('extra','加入候选')+'</details>');
       h+=card('冻结抽样范围 · '+s.pool.length+' 条候选',note('按来源和点名条件分层，层内按意图规模的平方根分配基准题。诊断题独立选，重合题只采一次。')+
         '<div class="st-row">'+field('base','基准题数',m?.rows.filter(x=>x.base).length||6,'number')+field('diag','诊断题数',m?.rows.filter(x=>x.diagnostic).length??2,'number')+field('seed','随机种子',m?.seed||20261216,'number')+'</div>'+
+        '<label>豆包联网方式<select id="st-arkSearch">'+opt('ai_search','豆包助手联网（约 ¥0.20/次）',!m||m.arkSearch==='ai_search')+opt('web_search','原搜索（对照）',m&&m.arkSearch!=='ai_search')+'</select></label>'+
         field('criteria','入选依据',m?.criteria||'')+'<details><summary>逐题调整范围 · 勾选纳入</summary>'+s.pool.map(x=>'<label><input type="checkbox" id="st-sel-'+esc(x.id)+'" '+(m?.excluded.includes(x.id)?'':'checked')+'> '+esc(x.id+'　'+x.text)+'</label>').join('')+'</details>'+
         btn('preview','预演题单 · 不发请求',true));
     }
@@ -196,7 +198,7 @@
 
   function evidence(){
     const r=detail;
-    let h=btn('back','← 全部回答')+'<h2>'+esc(r.question)+'</h2>'+tag(short(r.model))+' '+tag(r.label)+btn('vpTopic','用作视频选题',false,JSON.stringify({goal:r.question,origin:'原答 '+r.id,id:r.id}))+note(r.at+'　'+mode(r.mode)+' / '+search(r.searchMode)+'　'+r.id);
+    let h=btn('back','← 全部回答')+'<h2>'+esc(r.question)+'</h2>'+tag(short(r.model))+' '+(r.provider==='ark_web_search_options'?tag('豆包原搜索')+' ':'')+tag(r.label)+btn('vpTopic','用作视频选题',false,JSON.stringify({goal:r.question,origin:'原答 '+r.id,id:r.id}))+note(r.at+'　'+mode(r.mode)+' / '+search(r.searchMode)+'　'+r.id);
     if(r.parent)h+=btn('detail','查看上轮原答',false,r.parent);
     if(r.next&&s.mode==='live')h+=card('模拟用户 · '+r.action,esc(r.next)+'<div class="st-row">'+btn('follow','沿实际回答追问 · 1 次',false,r.id)+'</div>');
     if(r.action&&!r.next)h+=note('模拟用户决定 · '+r.action);
@@ -234,7 +236,7 @@
     for(const q of lookup.values()){
       const part=all.filter(a=>a.qid===q.id);
       if(!part.length)continue;
-      h+='<div class="obs-block" data-question="'+esc(q.text)+'">'+card(esc(q.id+'　'+q.text),part.map(a=>'<div class="st-line" data-observation="'+esc(a.id)+'"><div class="st-row"><span>'+tag(codes.get(a.id))+' '+esc(short(a.model))+' · '+esc(tasks[a.kind])+' · '+esc(a.label)+'</span>'+btn('detail','查看原答 · '+a.refN+' 条来源',false,a.id)+'</div>'+
+      h+='<div class="obs-block" data-question="'+esc(q.text)+'">'+card(esc(q.id+'　'+q.text),part.map(a=>'<div class="st-line" data-observation="'+esc(a.id)+'"><div class="st-row"><span>'+tag(codes.get(a.id))+' '+esc(channel(a))+' · '+esc(tasks[a.kind])+' · '+esc(a.label)+'</span>'+btn('detail','查看原答 · '+a.refN+' 条来源',false,a.id)+'</div>'+
         (a.quote?'<p class="st-quote">'+esc(a.quote)+'</p>':'')+note(a.reason||'尚未核定')+'</div>').join(''))+'</div>';
     }
     return h;
@@ -250,7 +252,7 @@
   function log(){
     const used=s.cells.filter(x=>x.attempt&&!x.local);
     return card('授权与用量',esc('阶段限额 '+(s.callLimit||240)+' 次　已发 '+used.length+' 次　待发 '+s.cells.filter(x=>x.state==='queued'&&!x.local).length+' 次　已返回用量 '+used.reduce((sum,x)=>sum+(x.usage?.total_tokens||0),0)+' tokens')+note('按外部请求次数授权，包含公开联想和失败尝试。供应商未返回的用量及费用待账单核对。')+
-      used.slice().reverse().map(x=>'<div class="st-line">'+esc([tasks[x.kind],x.qid,short(x.model)||x.channel,status[x.state],x.usage?.total_tokens?x.usage.total_tokens+' tokens':'',x.error].filter(Boolean).join(' · '))+note(x.at+'　'+x.attempt)+'</div>').join(''))+
+      used.slice().reverse().map(x=>'<div class="st-line">'+esc([tasks[x.kind],x.qid,short(x.model)||x.channel,status[x.state],x.usage?.tool_usage_details?.doubao_app?.ai_search?'助手联网 '+x.usage.tool_usage_details.doubao_app.ai_search+' 次':'',x.usage?.total_tokens?x.usage.total_tokens+' tokens':'',x.error].filter(Boolean).join(' · '))+note(x.at+'　'+x.attempt)+'</div>').join(''))+
       card('操作记录',s.events.slice().reverse().map(x=>'<p>'+esc(x.at.slice(11,19)+' UTC　'+x.text)+'</p>').join(''));
   }
   function render(reset=false){
@@ -389,7 +391,8 @@
       return;
     }
     if(a==='extra')return send('candidate',{text:val('extra'),intent:val('intent')});
-    if(a==='preview')return send(a,{base:num('base'),diagnostic:num('diag'),seed:num('seed'),criteria:val('criteria'),excluded:s.pool.filter(x=>!$('st-sel-'+x.id).checked).map(x=>x.id)});
+    if(a==='preview')return send(a,{arkSearch:val('arkSearch'),base:num('base'),diagnostic:num('diag'),seed:num('seed'),criteria:val('criteria'),excluded:s.pool.filter(x=>!$('st-sel-'+x.id).checked).map(x=>x.id)});
+    if(a==='start'&&val('arkSearch')!==(manifest().arkSearch||'web_search'))throw Error('豆包联网方式已调整，请重新预演题单。');
     if(a==='start')return send(a,{manifest:manifest().id,calls:num('calls')},'sample');
     if(a==='prioritize')return send(a,{qid:k});
     if(a==='retry')return send(a,{ids:failures().map(j=>j.id),calls:failures().length});

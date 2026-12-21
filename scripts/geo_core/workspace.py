@@ -195,13 +195,17 @@ def preview(s,b):
         checked(isinstance(keys,list) and keys and set(keys)<=member.keys() and len(set(keys))==len(keys),'题单无效')
         checked({x['id'] for x in rows if x['base']}<=set(keys),'不能单独删减基准题，请调整抽样参数')
         rows=[keep[k] if k in keep else dict(member[k],base=False,diagnostic=True,prob=None,why='顾问指定') for k in keys]
+    ark=f.ark_search(b)
     targets=b.get('models',s['models'])
     batches=plan_batches([r['id'] for r in rows],targets,known_queries=[r['id'] for r in pool],
                          allowed_models=s['models'],max_runs=G.RESEARCH_MAX_RUNS,remaining_calls=180)
     for row in rows:
         row['hash']=digest(row['text'])
-    return dict(id=uid('plan'),at=now(),rows=rows,seed=seed,models=targets,batches=[list(v.query_ids) for v in batches],
-                calls=sum(v.calls for v in batches),mode='native',scope='仅原问 · 原生搜索可用',hash=digest([rows,targets,seed]),
+    scope='仅原问 · 原生搜索可用'
+    if any(model.startswith('ark/') for model in targets):
+        scope+=' · '+('豆包助手联网' if ark=='ai_search' else '豆包原搜索')
+    return dict(id=uid('plan'),at=now(),arkSearch=ark,rows=rows,seed=seed,models=targets,batches=[list(v.query_ids) for v in batches],
+                calls=sum(v.calls for v in batches),mode='native',scope=scope,hash=digest([rows,targets,seed,ark]),
                 revision=s['rev']+1,excluded=exclude,criteria=str(b.get('criteria',''))[:400],version=s['version'],poolHash=digest(pool),stage=s['id'])
 
 
@@ -324,7 +328,10 @@ def change(c,p,s,b):
         m=s['manifests'][-1]
         checked(m['poolHash']==digest([q for q in s['pool'] if q['id'] not in m.get('excluded',[])]) and b['manifest']==m['id'] and not m.get('started'),'请选择当前未启动清单')
         byid={r['id']:r for r in m['rows']}
-        checked(digest([m['rows'],m['models'],m['seed']])==m['hash'],'清单不一致')
+        seal=[m['rows'],m['models'],m['seed']]
+        if 'arkSearch' in m:  # 旧版已预演清单使用三项摘要
+            seal.append(f.ark_search(m))
+        checked(digest(seal)==m['hash'],'清单不一致')
         for n,batch in enumerate(m['batches']):
             for q in batch:
                 jobs.extend(make('collect',model=model,qid=q,text=byid[q]['text'],batch=n,manifest=m['id']) for model in m['models'])

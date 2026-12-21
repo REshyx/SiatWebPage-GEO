@@ -16,6 +16,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
       '<label class="mc-focus">本轮重点<input id="mc-focus" maxlength="240" value="'+esc(m.focus)+'" placeholder="沿用委托目标"></label>'+
       (fresh?'<div class="mc-row">'+number('base','基准题',m.base,1,12)+number('diagnostic','诊断题',m.diagnostic,0,6)+
       '<span>每题同问三家</span></div>'+check('web','向百度、360、必应查询品牌联想',m.web)+
+      '<div class="mc-row">'+check('assistant','豆包助手联网（约 ¥0.20/次，取消勾选用原搜索）',m.arkSearch!=='web_search')+'</div>'+
       check('hold','采集前停下，让我看题单',m.hold):'<p>仅使用本委托已有证据，保留原版。不另行采集。</p>')+
       '<div class="mc-cost" id="mc-cost"></div>'+
       '<small>'+(fresh?'DeepSeek 梳理委托'+(s.attachments.length?'及已选 '+s.attachments.length+' 份资料的摘要':'范围')+'，三家根据业务简述各出 24 题。采集仅发原问，允许平台原生搜索。':'')+
@@ -31,7 +32,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     const on=id=>!!$('mc-'+id)?.checked;
     const base=m.route==='new'?value('base'):m.base,diagnostic=m.route==='new'?value('diagnostic'):m.diagnostic;
     const cap=m.route==='existing'?2:7+3*Number(on('web'))+(base+diagnostic)*4;
-    return {base,diagnostic,web:on('web'),hold:on('hold'),focus:$('mc-focus').value,models:m.models,
+    return {base,diagnostic,arkSearch:on('assistant')?'ai_search':'web_search',web:on('web'),hold:on('hold'),focus:$('mc-focus').value,models:m.models,
        topics:['query',...['find','identity'].filter(on)],cap,confirmed:true};
   }
   function estimate(m){
@@ -80,7 +81,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     }
     return intro+stats+sequence+(m.limit?'<p class="mc-note">'+esc(m.limit)+'</p>':'')+(m.reason?'<p class="mc-note">'+esc(m.reason)+'</p>':'')+output+
        '<details><summary>用量与执行明细</summary><p>'+esc(m.models.join(' · '))+'</p>'+
-       '<p>'+esc(m.route==='existing'?'只使用已有证据':m.base+' 道基准题 · '+m.diagnostic+' 道诊断题 · '+(m.web?'开启':'关闭')+'公开联想')+'</p>'+
+       '<p>'+esc(m.route==='existing'?'只使用已有证据':m.base+' 道基准题 · '+m.diagnostic+' 道诊断题 · '+(m.arkSearch==='ai_search'?'豆包助手联网':'豆包原搜索')+' · '+(m.web?'开启':'关闭')+'公开联想')+'</p>'+
        (m.amendments||[]).map(x=>'<p>补齐任务 · 上限由 '+x.was+' 调整为 '+x.cap+' 次'+(x.trim?'，基准题减少一道':'')+'</p>').join('')+
        s.signals.map(x=>esc(x.channel)+' '+(x.error?'未取得有效结果':x.items.length+' 条联想')+'　').join('')+
        actions(go('pool','题库')+go('answer','原始证据')+go('log','查看记录'))+'</details>';

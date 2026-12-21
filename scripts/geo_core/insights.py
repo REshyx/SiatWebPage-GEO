@@ -1,6 +1,6 @@
 """Second-pass interpretation with addressable, verifiable excerpts."""
 from collections import Counter,defaultdict
-from .study import ask,digest,checked,dump,short,now
+from .study import SEARCH,ask,digest,checked,dump,short,now
 from .protocol import match_quote
 import re
 
@@ -28,7 +28,7 @@ def groups(s,l,d,obs):
     out=[]
     for key,ids in sorted(rows.items()):
         count=Counter(d[k]['choice'] for k in ids)
-        out.append(dict(name=' · '.join(key[:3])+' · '+('有检索轨迹' if key[3]=='native' else '检索未确认'),
+        out.append(dict(name=' · '.join(key[:3])+' · '+SEARCH.get(key[3],'检索未确认'),
               ids=sorted(ids),q=len({obs[k]['qid'] for k in ids}),total=len(ids),valid=len(ids)-count['不明'],
               present=sum(s['brand'] in obs[k]['answer'] for k in ids),choices=dict(count)))
     return out

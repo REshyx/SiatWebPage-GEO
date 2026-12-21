@@ -4365,13 +4365,15 @@ RESEARCH_TOOL_CITE_HINT = (
 )
 
 
-def provider_post(url: str, key: str, payload: dict, timeout: float = 300.0) -> dict:
+def provider_post(url: str, key: str, payload: dict, timeout: float = 300.0, *, doubao_app=False) -> dict:
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         method="POST",
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
     )
+    if doubao_app:
+        req.add_header("ark-beta-doubao-app", "true")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -4413,6 +4415,53 @@ def _native_calls(server_tool_calls) -> list[dict]:
                 "summary": ("%s %s" % (action.get("type") or "", action.get("queries") or action.get("url") or ""))[:160],
             })
     return calls
+
+
+_assistant_gate = threading.Lock()
+_assistant_last = 0.0
+
+
+def _wait_for_ark_assistant():
+    # 方舟助手默认每账号 2 QPS。只错开请求起点，不串行等待整个回答。
+    global _assistant_last
+    with _assistant_gate:
+        wait = 0.52 - (time.monotonic() - _assistant_last)
+        if wait > 0:
+            time.sleep(wait)
+        _assistant_last = time.monotonic()
+
+
+def parse_doubao_search(data: dict) -> dict:
+    """助手检索卡是候选资料，不绑定到回答中的具体主张。"""
+    texts, trace, sources = [], [], []
+    seen = set()
+    for item in data.get("output") or []:
+        if item.get("type") != "doubao_app_call" or item.get("feature") != "ai_search":
+            continue
+        if item.get("status") != "completed":
+            raise RuntimeError("豆包助手联网调用未完成，请核对调用记录")
+        for block in item.get("blocks") or []:
+            if block.get("type") == "output_text" and block.get("text"):
+                texts.append(block["text"])
+            elif block.get("type") == "search":
+                results = block.get("results") or []
+                trace.append(dict(name="doubao_app.ai_search", ok=True, ms=0,
+                                  args=dict(queries=block.get("queries") or [], results=len(results)),
+                                  summary=str(block.get("summary") or "")[:200]))
+                for row in results:
+                    card = row.get("text_card") or {}
+                    url = str(card.get("url") or "").strip()
+                    if not url.startswith(("https://", "http://")) or url in seen:
+                        continue
+                    seen.add(url)
+                    sources.append(dict(url=url, title=str(card.get("title") or "")[:180],
+                                        start=-1, depth="retrieved"))
+    answer = "\n".join(texts).strip()
+    if not answer or data.get("status") not in ("completed", "incomplete"):
+        raise RuntimeError("豆包助手未返回有效的 ai_search 回答，未切换搜索渠道")
+    return dict(answer=answer, trace=trace, toolCalls=len(trace), nativeCitations=sources,
+                usage=data.get("usage") or {}, truncated=data["status"] == "incomplete",
+                numbers={}, searched=[], fetched=[], reads=[], native="doubao_app.ai_search")
 
 
 def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
@@ -4487,6 +4536,18 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
             "truncated": data.get("status")=="incomplete",
             "native": "dashscope_responses_web_search",
         }
+    if kind == "ark_plugin" and scope.get("arkSearch") == "ai_search":
+        payload = {"model": route["model"], "input": ask, "stream": False,
+                   "tools": [{"type": "doubao_app", "feature": {"ai_search": {"type": "enabled"}}}]}
+        _wait_for_ark_assistant()
+        try:
+            data = provider_post(route["base"] + "/responses", route["key"], payload,
+                                 timeout=150, doubao_app=True)
+        except RuntimeError as err:
+            if "ToolNotOpen" in str(err):
+                raise RuntimeError("请在火山方舟开通 Managed Agents（豆包助手）或另选原搜索") from err
+            raise
+        return parse_doubao_search(data)
     if kind == "ark_plugin":
         payload = {
             "model": route["model"],
@@ -4568,7 +4629,9 @@ def research_citations(answer: str, result: dict) -> list[dict]:
         rows.append(row)
         by_url[url] = row
 
-    for row in (result.get("nativeCitations") or [])[:40]:
+    # 助手的一次检索就可能超过 40 条，按 URL 合并全部候选。
+    limit = None if result.get("native") == "doubao_app.ai_search" else 40
+    for row in (result.get("nativeCitations") or [])[:limit]:
         add(row.get("url"), row.get("start", -1), "native", row.get("depth") or "cited", None, row.get("title"))
     for num, info in numbers.items():
         pos = answer.find("[%s]" % num)

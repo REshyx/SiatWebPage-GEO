@@ -77,13 +77,15 @@ class MissionTests(unittest.TestCase):
     def test_stop_points_and_publish(self):
         self.plan(hold=True)
         mid=self.load()['mission']['id']
-        self.approve(hold=True)
+        self.approve(hold=True,arkSearch='ai_search')
         s=self.work()
         self.assertEqual(s['mission']['state'],'sample')
+        self.assertEqual(s['manifests'][-1]['arkSearch'],'ai_search')
         with self.assertRaises(ValueError):
             self.cmd('start',manifest=s['mission']['manifest'],calls=50)
         removed=s['manifests'][-1]['rows'][0]['id']
         self.cmd('missionResample',mission=mid,removed=[removed])
+        self.assertEqual(self.load()['manifests'][-1]['arkSearch'],'ai_search')
         with self.assertRaises(ValueError):
             self.cmd('missionContinue',mission=mid,confirmed=True,manifest=s['mission']['manifest'])
         self.assertNotIn(removed,[r['id'] for r in self.load()['manifests'][-1]['rows']])

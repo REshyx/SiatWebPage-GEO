@@ -16,6 +16,39 @@ function page(t){
   return w;
 }
 
+test('Doubao search choice reaches both approval and manual preview',async t=>{
+  const w=page(t), sent=[];
+  w.HTMLElement.prototype.scrollIntoView=noop;
+  w.HTMLDialogElement.prototype.show=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  const m={id:'M',state:'plan',route:'new',focus:'',web:false,hold:false,
+    models:['a','b','c'],base:1,diagnostic:0,topics:[]};
+  const stage={id:'S',brand:'甲',rev:1,goal:'测试',mission:m,cells:[],events:[],answers:{},
+    editions:[],attachments:[],pool:[{id:'P',text:'原题'}],manifests:[],signals:[]};
+  w.GeoAccess={request:async (url,init)=>{
+    if(init.body)sent.push(JSON.parse(init.body));
+    return {ok:true,json:async()=>({ok:true,stage:init.body?'S':stage})};
+  }};
+  w.GeoOverview={filterAnswers:noop,offline:noop};
+  w.GeoHome={draw:noop,active:noop};
+  w.Guide={title:()=>''};
+  w.SpecialStudy=w.EditionStudy=w.MethodStudy=w.ContentStudio=()=>({reset:noop,canLeave:()=>true});
+  w.eval(read('mission.js'));
+  w.eval(read('study.js'));
+  await w.Study.openProject('P');
+  const el=id=>w.document.getElementById(id);
+  assert.ok(el('mc-assistant').checked);
+  el('mc-assistant').click();
+  w.document.querySelector('[data-mission=approve]').click();
+  await flush();
+  assert.equal(sent[0].arkSearch,'web_search');
+  await w.Study.open('sample');
+  assert.equal(el('st-arkSearch').value,'ai_search');
+  w.document.querySelector('[data-act=preview]').click();
+  await flush();
+  assert.equal(sent[1].arkSearch,'ai_search');
+});
+
 function desk(t){
   const w=page(t), timers=[], calls=[], alerts=[];
   w.Study={stageId:()=> 's',leave:noop,openProject:noop,canLeave:()=>true};

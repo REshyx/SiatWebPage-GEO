@@ -1,13 +1,13 @@
 """Compose one or several phase-two briefs. No requests or model-written totals."""
 from collections import Counter,defaultdict
 from . import papers
-from .study import checked,digest,short,now
+from .study import checked,digest,short,now,SEARCH
 from .specialist import PRODUCTS,indexed,summary,fingerprint
 from .insights import compact,groups,checksum
 
 
 def search(v):
-    return '有检索轨迹' if v=='native' else '检索未确认'
+    return SEARCH.get(v,'检索未确认')
 
 
 def compose(s,l,products):

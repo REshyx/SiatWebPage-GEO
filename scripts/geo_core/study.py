@@ -203,19 +203,36 @@ def sample(pool,n,d,seed):
     return list(picked.values())
 
 
+SEARCH = {'native':'有检索轨迹', 'unconfirmed':'检索未确认', 'none':'无检索', 'tools':'工具检索',
+          'ai_search':'豆包助手 · 有检索轨迹', 'ai_search_unconfirmed':'豆包助手 · 检索未确认'}
+
+
+def ark_search(params):
+    value=params.get('arkSearch','web_search')
+    checked(value in ('web_search','ai_search'),'未知豆包搜索方式')
+    return value
+
+
 def answer(g,s,cell,log):
     query=cell['text']
     if cell['kind']=='follow':
         parent=s['answers'][cell['parent']]
         query='同一用户的上一问\n'+parent['question']+'\n上一轮实际答复\n'+parent['answer']+'\n请只回答这次追问\n'+query
     log['config']=dict(nativeThinking=False,allowUncited=True,lightQuery=True)
+    # 题单启动即冻结，后续追问、失败重试、专项和原题复测沿用同一渠道。
+    if cell['model'].startswith('ark/'):
+        log['config']['arkSearch']=ark_search((s.get('manifests') or [{}])[-1])
     r=g.research_native(cell['model'],query,'native',log['config'])
     log['usage']=r.get('usage')
     log['truncated']=bool(r.get('truncated'))
     text=checked(r['answer'],'未返回回答')
     refs=g.research_citations(text,r)
+    confirmed=any(c.get('ok') for c in r['trace'])
+    search_mode='native' if confirmed else 'unconfirmed'
+    if r['native']=='doubao_app.ai_search':
+        search_mode='ai_search' if confirmed else 'ai_search_unconfirmed'
     return dict(id=cell['id'],question=cell['text'],qid=cell['qid'],kind=cell['kind'],model=cell['model'],
-                at=now(),mode='native',searchMode='native' if any(c.get('ok') for c in r['trace']) else 'unconfirmed',
+                at=now(),mode='native',searchMode=search_mode,
                 provider=r['native'],truncated=log['truncated'],trace=r['trace'],parent=cell.get('parent'),answer=text,sha=digest(text),refs=refs,
                 reviewed=False,label='待复核',quote='',other=[])
 

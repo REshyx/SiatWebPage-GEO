@@ -1,14 +1,13 @@
 """Build finding-level evidence from one engagement. No requests or global counters."""
 from collections import Counter, defaultdict
 from . import specialist as lab, publication
-from .study import digest, checked, short
+from .study import digest, checked, short, SEARCH
 from .insights import compact
 
 TOPICS={'query':'提问与需求','find':'未点名发现','identity':'主体与业务','mind':'定位与认知',
         'market':'推荐与竞品','source':'主张与原页','repeat':'同题复测','pair':'单因素实验','path':'用户路径'}
 MODES={'first':'用户提问洞察与初步发现','full':'综合诊断','brief':'发现简报'}
 CHARTS={'bars':'分组条形','list':'数据清单','compare':'对照表'}
-SEARCH={'native':'有检索轨迹','unconfirmed':'检索未确认','none':'无检索','tools':'工具检索'}
 BOUND={
  'query':'模拟问句与公开联想分开观察。题库中的频次不能代表消费者需求占比。',
  'find':'只查未点名首答中的品牌全名。字面出现不代表推荐，未出现也不能推出市场表现。',

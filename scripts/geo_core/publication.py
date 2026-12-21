@@ -2,7 +2,7 @@
 from collections import Counter,defaultdict
 import re
 from . import papers
-from .study import ask,digest,dump,short,now,named
+from .study import SEARCH,ask,digest,dump,short,now,named
 
 def codes(s):
     # Append-only attempt IDs preserve report references after a follow-up or a retry.
@@ -106,7 +106,7 @@ def compose(s,ai,cached=None):
         if discovery:
             add('未点名基准题中的品牌全名出现次数','head')
             for g0 in discovery[:3]:
-                add(g0['key'][1]+' · '+('有检索轨迹' if g0['key'][4]=='native' else '检索未确认')+
+                add(g0['key'][1]+' · '+SEARCH.get(g0['key'][4],'检索未确认')+
                     '　%d 题，%d / %d 答出现品牌全名'%(g0['q'],g0['literal'],g0['n']),'quote')
         add('值得注意的现象','head')
         for card in titles[:3]:
@@ -121,7 +121,7 @@ def compose(s,ai,cached=None):
             page('01    /    SAMPLE','分组观察（续）')
         a,b,c,d,e=r['key']
         label=r['labels']
-        add(' · '.join([a,b,c])+'　 %d 题 / %d 答　 %s'%(r['q'],r['n'],('有检索轨迹' if e=='native' else '检索未确认') if d=='native' else d+' / '+e),'quote')
+        add(' · '.join([a,b,c])+'　 %d 题 / %d 答　 %s'%(r['q'],r['n'],SEARCH.get(e,'检索未确认') if d=='native' else d+' / '+e),'quote')
         add('字面出现 %d/%d　可判 %d/%d　候选 %d　明确推荐 %d　劝退 %d　待核 %d'%(r['literal'],r['n'],r['valid'],r['n'],label.get('候选',0),label.get('明确推荐',0),label.get('劝退',0),r['n']-r['valid']))
     if m and not titles:
         add('本轮如何选题','head')
@@ -176,7 +176,7 @@ def compose(s,ai,cached=None):
                     if group['key'][2]!='未点名':
                         continue
                     group_names=Counter(x for key in group['ids'] for x in set(ev[key]['other']))
-                    add(' · '.join(group['key'][:2])+' · '+('有检索轨迹' if group['key'][4]=='native' else '检索未确认')+
+                    add(' · '.join(group['key'][:2])+' · '+SEARCH.get(group['key'][4],'检索未确认')+
                         '　目标字面出现 %d / %d'%(group['literal'],group['n']),'quote')
                     if group_names:
                         add('同批原答中另有 '+ '、'.join(x+'（'+str(n)+' 答）' for x,n in group_names.most_common(4))+'。这些为字面出现，未核实其经营状况或推荐顺位。')

@@ -148,6 +148,21 @@ class TestStage(TestCase):
         with self.assertRaises(ValueError):
             f.groups(dict(raw=[dict(id='Q01')]),[[1,'主题','Q01','了解',3,'原因']])
 
+    def test_search_choice_sealed_and_legacy(self):
+        m=self.plan()
+        self.assertEqual(m['arkSearch'],'web_search')
+        s=self.load()
+        with self.assertRaises(ValueError):
+            w.preview(s,dict(arkSearch='bogus'))
+        plan=s['manifests'][-1]
+        plan['arkSearch']='ai_search'
+        with self.assertRaisesRegex(ValueError,'清单不一致'):
+            w.change(None,self.p,s,dict(action='start',manifest=m['id'],calls=m['calls']))
+        del plan['arkSearch']
+        plan['hash']=f.digest([plan['rows'],plan['models'],plan['seed']])
+        w.change(None,self.p,s,dict(action='start',manifest=m['id'],calls=m['calls']))
+        self.assertEqual(len(s['cells']),m['calls'])
+
     def test_no_private_context(self):
         m=self.plan()
         self.g.research_native=lambda model,q,mode,config:dict(answer=q,trace=[],native='mock')
