@@ -2890,7 +2890,8 @@ def delete_project(pid: str) -> None:
         raise FileNotFoundError("没有这个项目")
     v3.protect(path)
     with MEDIA_LOCK:
-        if any(x.get('status') in studio.BUSY for x in media_load(path)['items']):
+        data = media_load(path)
+        if any(x.get('status') in studio.BUSY for x in data['items']+data.get('films',[])):
             raise ValueError('媒体仍在生成，请稍后操作')
         shutil.rmtree(path)
 
@@ -4915,6 +4916,10 @@ def media_recover() -> None:
         except (OSError, ValueError):
             continue
         changed = False
+        for item in data.get("films", []):
+            if item.get("status") in ("queued","running"):
+                item.update(status="failed",step="制作中断",error="服务重启，请先核对本次费用")
+                changed = True
         for item in data.get("items") or []:
             if item.get("status") in ("queued", "running"):
                 item["status"] = "failed"
@@ -5649,7 +5654,11 @@ class Handler(BaseHTTPRequestHandler):
                 name = str(payload.get("name") or "")
                 with MEDIA_LOCK:
                     keys = {k for k,x in studio.uploads(sys.modules[__name__],path).items() if x['title']==name}
-                    if keys and any(keys.intersection(x.get('pictures',[])) or
+                    if keys and any(job['status'] in studio.film.ACTIVE and
+                            (job['config'].get('source') in keys or any(sc.get('asset') in keys for sc in job['config'].get('scenes',[])))
+                            for job in media_load(path).get('films',[])):
+                        raise ValueError('素材正在制作中')
+                    if keys and any(keys.intersection(x.get('pictures',[])) or x.get('subject') in keys or
                                     x.get('ref') in keys and x.get('status') in studio.BUSY
                                     for x in media_load(path)['items']):
                         raise ValueError('图片正在生成任务或图文中使用，请先等待完成或解除配图')

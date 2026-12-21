@@ -1,0 +1,28 @@
+.cs .fm-brief{border:1px solid #cbdff0;background:linear-gradient(125deg,#f2f8ff,#fbfdff);margin:14px 0;padding:14px!important}
+.fm-brief summary{font-size:14px;color:var(--accent)}
+.fm-brief summary:first-child{list-style-position:inside}
+.fm-group,.fm-pills,.fm-ref{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:9px 0}
+.fm-group>b:first-child{margin-right:auto}
+.fm-ref select{flex:1;min-width:145px!important;text-overflow:ellipsis}
+.fm-pair{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.fm-pills{gap:6px}
+.cs .fm-pills label.fm-pill{font-size:12px;font-weight:500;padding:6px 8px;margin:0;gap:5px;border-radius:7px;border:1px solid var(--line);background:var(--paper);cursor:pointer}
+.cs .fm-pills label.fm-pill:has(:checked){color:var(--accent);background:#e3f0ff;border-color:#8ab5e1}
+.cs .fm-pills label.fm-pill input{width:13px;height:13px}
+.cs .fm-brief textarea{min-height:54px}
+.fm-layout{display:grid;gap:16px;grid-template-columns:minmax(0,1.65fr) minmax(284px,1fr)}
+.fm-layout:has(aside:first-child){grid-template-columns:minmax(284px,1fr) minmax(0,1.75fr)}
+.fm-layout>*{min-width:0}
+.fm-layout aside>.st-card{position:relative}
+.fm-layout audio{width:100%;height:42px}
+.fm-layout video{max-height:365px}
+.fm-scene{display:grid;gap:16px;grid-template-columns:minmax(142px,.7fr) minmax(0,1.3fr)}
+.fm-scene>*{min-width:0}
+.fm-scene img,.fm-scene video{width:100%;display:block;max-height:200px;object-fit:contain;border-radius:8px;background:#152331}
+.fm-scene .fm-group label:has(input[type=number]){display:flex;gap:8px;align-items:center;margin:0}
+.fm-scene input[type=number]{max-width:78px}
+.fm-strip{width:100%;display:block;margin:10px 0;border-radius:6px;max-height:330px;object-fit:contain;background:#111}
+.fm-track{padding:10px 12px;margin:12px 0;background:var(--accent-soft);border-radius:7px;line-height:1.8}
+.cs .fm-ref button{white-space:nowrap}
+@media(max-width:1100px){.fm-layout,.fm-layout:has(aside:first-child){grid-template-columns:minmax(0,1fr);gap:0}.fm-layout aside{display:block}.fm-layout video{max-height:300px}}
+@media(max-width:640px){.cs .fm-brief{padding:10px!important}.fm-pair,.fm-scene{display:block}.cs .cs-bar{gap:5px}.cs .cs-bar button{padding:7px 6px;font-size:12px}.cs .fm-scene video,.cs .fm-scene img{max-height:145px}.cs .fm-pills label.fm-pill{padding:5px 6px}.cs .fm-group{gap:5px}}

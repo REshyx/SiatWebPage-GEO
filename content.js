@@ -12,8 +12,12 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   const chip=document.createElement('button');
   chip.type='button';chip.className='cs-bind';chip.hidden=true;
   $('input').before(chip);
-  let transfer=null;
-  function clearTransfer(){transfer=null;chip.hidden=true;}
+  let transfer=null,lastRequest='';
+  function withoutLast(value,last){
+    const content=value.trim();
+    return last&&(content===last||content.endsWith('\n'+last))?content.slice(0,-last.length).trimEnd():content;
+  }
+  function clearTransfer(){transfer=null;lastRequest='';chip.hidden=true;}
   chip.onclick=clearTransfer;
   $('input').addEventListener('input',()=>{if(!$('input').value.trim())clearTransfer();});
   document.addEventListener('geo-context',clearTransfer);
@@ -37,7 +41,19 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   const action=(a,label,k='',primary=false)=>btn('cs'+a,label,primary,k);
   const select=(label,key,choices,disabled=false)=>'<label>'+esc(label)+'<select data-cs="'+key+'" '+(disabled?'disabled':'')+'>'+
     choices.map(v=>{const [id,title]=Array.isArray(v)?v:[v,v];return opt(id,title,String(form[key])===String(id));}).join('')+'</select></label>';
+  const film=window.FilmDesk({esc,tag,note,card,action,db:()=>db,stage,path,src,media:usable,request,upload,ask,
+    redraw:()=>draw(),refresh:()=>load(true),changeTab:k=>{
+      if(k==='edit'&&form.origin==='film')edit({kind:'script'});
+      tab=k;draw(true);
+    },
+    insert(text){
+      if(busy(form)||form.status==='done')throw Error('请先另存为新稿');
+      const val=[withoutLast(form.prompt,form.addition),text].filter(Boolean).join('\n');
+      if(val.length>(media(form.kind)?2000:16000))throw Error('内容较长，请精简要求或交给工作台起草');
+      form.addition=text;form.prompt=val;dirty=true;draw();
+    }});
   function reset(){
+    film.reset();
     clearTransfer();clearTimeout(timer);seq++;owner='';db=null;form={};dirty=working=false;tab='edit';target=message='';root.replaceChildren();
   }
   function defaults(){
@@ -81,7 +97,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
         target='';
       }else if(tab==='edit'&&form.id&&!dirty&&entry(form.id))edit(entry(form.id));
       if(changed)draw();
-      if(visible()&&rows().some(busy))timer=setTimeout(load,3000);
+      if(visible()&&(rows().some(busy)||film.live()))timer=setTimeout(load,2500);
     }catch(e){
       if(id!==seq)return;
       message=e.message;
@@ -92,11 +108,12 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     return '<div class="cs-grid">'+list.map(x=>'<article class="st-card">'+
       (x.file?(x.kind==='image'?'<a class="cs-preview" href="'+file(x.id)+'" target="_blank" rel="noopener"><img loading="lazy" src="'+file(x.id)+'" alt="'+esc(x.title)+'"></a>':
         '<video controls playsinline preload="metadata" src="'+file(x.id)+'"></video>'):'')+
-      '<div class="st-row">'+tag(titles[x.kind])+'<small>'+state[x.status]+(media(x.kind)?' · 预估 '+money(x.cost):'')+'</small></div>'+
+      '<div class="st-row">'+tag(x.origin==='film'?'合成短片':titles[x.kind])+'<small>'+state[x.status]+(media(x.kind)?' · 预估 '+money(x.cost):'')+'</small></div>'+
       '<h3>'+esc(x.title)+'</h3><p class="cs-excerpt">'+esc(x.prompt)+'</p>'+
       (x.error?'<p class="st-note">'+esc(x.error)+'</p>':'')+
       '<div class="st-row">'+action('Open',x.file?'制作详情':'打开草稿',x.id)+pack(x.id)+
       (x.file?'<a download href="'+file(x.id)+'">下载'+titles[x.kind]+'</a>':'')+'</div>'+
+      (x.origin==='film'?film.downloads(x):['script','copy'].includes(x.kind)||x.file?action('Make','用于成片',x.id):'')+
       (x.kind==='image'&&x.file?'<div class="st-row">'+action('Image','图生图',x.id)+action('Video','用作视频首帧',x.id)+'</div>':'')+
       '</article>').join('')+'</div>';
   }
@@ -118,7 +135,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       (db.uploads.length?'<div class="cs-grid">'+db.uploads.map(x=>'<article class="st-card">'+
         (x.kind==='video'?'<video controls preload="metadata" playsinline src="'+src(x)+'"></video>':'<img loading="lazy" src="'+src(x)+'" alt="">')+
         '<p>'+esc(x.title)+'</p><div class="st-row"><a download href="'+src(x)+'">下载</a>'+
-        (usable().some(i=>i.id===x.id)?action('Image','图生图',x.id)+action('Video','用作首帧',x.id):'')+'</div></article>').join('')+'</div>':
+        action('Make','用于成片',x.id)+(usable().some(i=>i.id===x.id)?action('Image','图生图',x.id)+action('Video','用作首帧',x.id):'')+'</div></article>').join('')+'</div>':
         card('还没有项目素材',note('可从这里或业务与资料上传现场照片、产品图片和短视频。')));
   }
   function illustrations(){
@@ -152,8 +169,12 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   }
   function editor(){
     const k=form.kind,x=entry(form.id),locked=busy(x)||x?.status==='done';
+    if(x?.origin==='film')return card(x.title,'<video controls playsinline src="'+file(x.id)+'"></video>'+
+      note(x.duration+' 秒 · '+x.ratio+' · '+(x.note||'已合成'))+film.downloads(x)+
+      '<div class="st-row">'+pack(x.id)+action('Delete','删除')+'</div>');
     const out=x?.file?(k==='video'?'<video controls playsinline src="'+file(x.id)+'"></video>':'<img class="cs-output" alt="'+esc(x.title)+'" src="'+file(x.id)+'">'):'';
     return '<div class="cs-layout"><div>'+card('', '<div class="cs-kinds">'+Object.entries(titles).map(([id,t])=>action('New',t,id,id===k)).join('')+'</div>'+
+      film.briefBox(k,!!x,form.subject)+
       (x?'<div class="st-row">'+tag(state[x.status])+'<small>'+esc(x.author?'工作台 · '+x.author.split('/').at(-1):'手动编辑')+'</small></div>':'')+out+
       '<fieldset '+(locked?'disabled':'')+'><label>标题<input data-cs="title" maxlength="80" placeholder="便于查找这份内容" value="'+esc(form.title)+'"></label>'+
       '<label>'+(media(k)?'生成提示词':k==='script'?'分镜 · 每行按「秒数｜画面｜口播｜字幕」填写':'文案正文')+
@@ -168,10 +189,9 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       (x?.file?'<a download href="'+file(x.id)+'">下载成品</a>':'')+'</div>'+
       (x?.scenes?.length&&!dirty?x.scenes.map((r,i)=>'<div class="st-line"><b>镜头 '+(i+1)+' · '+r.start_sec+'–'+r.end_sec+' 秒</b><p>'+esc(r.visual)+'</p>'+action('Shot','转成视频提示词',i)+'</div>').join(''):'')+
       (x?.file&&entry(x.parent)?.kind==='copy'?action('Use','选用此图并返回原稿','',true):'')+
+      (x&&['copy','script'].includes(k)?action('Make','配音与成片',x.id,true):'')+
       (k==='copy'&&x?action('Adapt','改编为分镜脚本'):'')
-      )+'</div><aside>'+card('主模型协作',note('用当前委托资料和已选来源起草，或补查公开网页。返回工作台后可编辑要求再发送。')+
-      '<label><input data-cs="web" type="checkbox" '+(form.web?'checked':'')+'> 允许检索公开网页</label>'+action('Ask','交给工作台起草 →','',true))+
-      sources()+ideas()+'</aside></div>';
+      )+'</div><aside>'+      sources()+ideas()+'</aside></div>';
   }
 
   function draw(top=false){
@@ -180,9 +200,10 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     const cursor=focused?.selectionStart, end=focused?.selectionEnd;
     const drafts=rows().filter(x=>!x.file),done=rows().filter(x=>x.file);
     const list=tab==='library'?drafts:done;
-    root.innerHTML='<div class="cs-bar">'+[['edit','创作'],['library','稿件与任务 '+drafts.length],['gallery','成品 '+done.length],['assets','项目素材']].map(([v,t])=>action('Tab',t,v,v===tab)).join('')+
+    root.innerHTML='<div class="cs-bar">'+[['edit','创作'],['board','标杆拆解'],['film','简单成片'],['library','稿件与任务 '+drafts.length],['gallery','成品 '+done.length],['assets','项目素材']].map(([v,t])=>action('Tab',t,v,v===tab)).join('')+
       action('Reload','刷新')+'</div><div role="status" class="cs-message">'+esc(message)+'</div>'+
-      (tab==='edit'?editor():tab==='assets'?assets():list.length?gallery(list):card(tab==='gallery'?'还没有图片或视频成品':'还没有稿件',note('可以自己填写，或让工作台根据资料起草。')+action('Tab','开始创作','edit',true)));
+      (tab==='film'?film.editor():tab==='board'?film.board():tab==='edit'?editor():tab==='assets'?assets():list.length?gallery(list):card(tab==='gallery'?'还没有图片或视频成品':'还没有稿件',note('可以自己填写，或让工作台根据资料起草。')+action('Tab','开始创作','edit',true)));
+    film.showBrief(root,form.web);
     if(working)root.querySelectorAll('input,textarea,select,button').forEach(b=>b.disabled=true);
     if(tab==='edit'&&(busy(form)||form.status==='done'))root.querySelectorAll('[data-cite]').forEach(b=>b.disabled=true);
     if(top&&visible())$('st-scroll').scrollTop=0;
@@ -195,7 +216,9 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   function ask(kind){
     if($('btn-send').disabled)throw Error('请等当前对话结束');
     const input=$('input');
-    const info=[form.title,form.prompt,form.note].filter(Boolean).join('\n');
+    const extra=film.prompt();
+    const body=withoutLast(form.prompt,form.addition);
+    const info=[form.title,body,form.note,body.includes(extra)?'':extra].filter(Boolean).join('\n');
     const source=form.refs.map(k=>db.sources[k]?k+' '+db.sources[k].title:(entry(form.id||form.parent)?.refs||[]).find(r=>r.code===k)?.url).filter(Boolean);
     const text='根据当前委托起草'+titles[kind]+(media(kind)?'提示词':'')+'，在内容生产中另存一份可编辑草稿。'+
       (kind==='video'?'时长 '+form.duration+' 秒，画幅 '+form.ratio+'。':'')+
@@ -204,13 +227,14 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       (info?'\n创作要求或原稿：\n'+info:'\n创作要求：');
     transfer={stage:stage().id,kind,web:!!form.web,parent:form.id||form.parent};
     if(kind===form.kind){
+      if(kind==='script')transfer.subject=form.subject||'';
       if(kind==='copy')transfer.pictures=[...form.pictures];
       if(media(kind))for(const k of ['ref','model','duration','ratio','resolution','size'])transfer[k]=form[k];
     }
-    chip.textContent=titles[kind]+' · '+(form.web?'可检索':'不联网')+(transfer.ref?' · 已选参考图':transfer.pictures?.length?' · 配图 '+transfer.pictures.length+' 张':'')+'  ×';
+    chip.textContent=titles[kind]+' · '+(form.web?'可检索':'不联网')+(transfer.ref||transfer.subject?' · 已选参考图':transfer.pictures?.length?' · 配图 '+transfer.pictures.length+' 张':'')+'  ×';
     chip.title='取消本次创作参数，保留输入的文字';
     chip.hidden=false;
-    input.value=[input.value.trim(),text].filter(Boolean).join('\n');
+    input.value=[withoutLast(input.value,lastRequest),text].filter(Boolean).join('\n');lastRequest=text.trim();
     leave();input.focus();input.setSelectionRange(input.value.length,input.value.length);
   }
   function abandon(){return !dirty||confirm('当前内容还没保存，放弃修改并切换？');}
@@ -221,6 +245,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   }
   root.addEventListener('input',e=>{
     const el=e.target,key=el.dataset.cs;
+    if(el.dataset.f&&el.tagName!=='SELECT'&&el.type!=='checkbox')return film.onInput(el,form);
     if(!key||el.tagName==='SELECT')return;
     form[key]=el.type==='checkbox'?el.checked:el.value;
     if(key!=='web')dirty=true;
@@ -235,6 +260,10 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   });
   root.addEventListener('change',async e=>{
     const el0=e.target;
+    if(el0.dataset.f&&(el0.tagName==='SELECT'||el0.type==='checkbox')){
+      if(el0.dataset.f==='subject')dirty=true;
+      return film.onInput(el0,form);
+    }
     if(el0.hasAttribute('data-upload')){
       const url=owner,files=[...el0.files];
       if(!files.length||working)return;
@@ -266,6 +295,11 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   async function act(a,k){
     if(working)return;
     message='';
+    if(a.startsWith('F'))return film.handle(a.slice(1),k,form);
+    if(a==='Make'){
+      if(form.id===k&&dirty)throw Error('请先保存稿件再制作成片');
+      return film.setup(entry(k)||db.uploads.find(x=>x.id===k));
+    }
     if(a==='Reload'){if(dirty&&form.id){if(!abandon())return;dirty=false;}return load(true);}
     if(a==='Tab'){
       tab=k;
@@ -317,8 +351,8 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       edit({kind:form.kind,title:k.slice(0,80),note:k.slice(0,600)});dirty=true;draw(true);return;
     }
     if(a==='Shot'){
-      const r=form.scenes[k],secs=r.end_sec-r.start_sec;
-      edit({kind:'video',title:form.title.slice(0,68)+' · 镜头 '+(+k+1),parent:form.id,refs:form.refs,
+      const r=form.scenes[k],secs=+(r.end_sec-r.start_sec).toFixed(3);
+      edit({kind:'video',shotIndex:+k,scriptVersion:form.version,ref:form.subject||'',title:form.title.slice(0,68)+' · 镜头 '+(+k+1),parent:form.id,refs:form.refs,
         duration:[5,8,10,15].find(d=>d>=secs)||15,ratio:'9:16',prompt:r.visual+(r.voiceover?'。口播：'+r.voiceover:''),
         note:'原分镜 '+secs+' 秒。'+(r.subtitle?'字幕：'+r.subtitle:'')});
       dirty=true;draw(true);return;
@@ -344,7 +378,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       }else{
         const cost=price();
         if(dirty||!form.id||a==='Save'){
-          const fields=['id','parent','version','title','prompt','note','pictures','kind','model','refs','ref','negative','duration','ratio','resolution','size'];
+          const fields=['id','parent','shotIndex','scriptVersion','subject','version','title','prompt','note','pictures','kind','model','refs','ref','negative','duration','ratio','resolution','size'];
           const result=await request(url,{action:'save',...Object.fromEntries(fields.map(k=>[k,form[k]]))});
           if(n!==seq)return;
           edit(result.item);message='草稿已保存';
