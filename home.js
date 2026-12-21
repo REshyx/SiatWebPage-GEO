@@ -48,12 +48,12 @@
     const b=e.target.closest('[data-inquiry]');
     if(b){$('input').value=b.dataset.inquiry;$('input').focus();}
   });
-  function projects(list){
+  function projects(list,empty){
     list.sort((a,b)=>(b.research?.reports||0)-(a.research?.reports||0));
     $('proj-list').innerHTML=list.length?list.map(p=>{
       const r=p.research;
-      return '<a href="#/'+encodeURIComponent(p.id)+'"><small>'+esc(r?p.name:'待建立研究委托')+'</small><h2>'+esc(r?.brand||p.name)+' <span>↗</span></h2><p>'+esc(r?.goal||'添加业务信息和项目资料，开始研究。')+'</p><footer>'+(r?r.answers+' 份主研究回答　·　'+r.reports+' 个报告版本':'进入项目 →')+'</footer></a>';
-    }).join(''):'<p>还没有项目。新建项目后，可以从一个品牌或一份资料开始。</p>';
+      return '<article><a href="#/'+encodeURIComponent(p.id)+'"><small>'+esc(r?p.name:'待建立研究委托')+'</small><h2>'+esc(r?.brand||p.name)+' <span>↗</span></h2><p>'+esc(r?.goal||'添加业务信息和项目资料，开始研究。')+'</p><footer>'+(r?r.answers+' 份主研究回答　·　'+r.reports+' 个报告版本':'进入项目 →')+'</footer></a>'+GeoAccess.footer(p)+'</article>';
+    }).join(''):'<p class="access-empty">'+esc(empty)+'</p>';
   }
   function panel(s){
     if(s.mission&&!s.labs?.length&&s.mission.state!=='released'){

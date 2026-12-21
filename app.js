@@ -139,7 +139,7 @@
   }
 
   function api(path, opt) {
-    return fetch("/geo/api/" + path, opt).then(function (res) {
+    return GeoAccess.request("/geo/api/" + path, opt).then(function (res) {
       return res.json().then(function (data) {
         if (!res.ok || data.ok === false) throw new Error(data.error || ("HTTP " + res.status));
         return data;
@@ -568,7 +568,7 @@
     $("create-form").hidden=true;
     $("proj-list").replaceChildren();
     document.title="GEO 研究工作台";
-    return api("projects").then(data=>GeoHome.projects(data.projects||[])).catch(e=>toast(e.message,true));
+    return api("projects").then(data=>GeoAccess.projects(data)).catch(e=>toast(e.message,true));
   }
   function enterProject(id){
     return api("projects/"+encodeURIComponent(id)).then(async data=>{
@@ -762,10 +762,12 @@
   }
 
   function route() {
+    if (!GeoAccess.ready()) return;
     var id = hashId();
     if (!id) return showLobby();
     if (state.project === id && !$("desk").hidden) return Promise.resolve();
-    return enterProject(id).catch(function () {
+    return enterProject(id).catch(function (err) {
+      toast(err.message,true);
       location.hash = "";
     });
   }
@@ -1240,6 +1242,7 @@
         };
         xhr.onerror = function () { reject(new Error("上传失败，检查网络")); };
         xhr.onload = function () {
+          GeoAccess.check(xhr);
           var data = null;
           try { data = JSON.parse(xhr.responseText); } catch (err) { data = null; }
           if (xhr.status >= 200 && xhr.status < 300 && data && data.ok !== false) {
@@ -1533,7 +1536,7 @@
     if(mode.value==="all"){mode.value=defaultMode();updateComposerSum();}
     if(!composerMore.hidden)composerToggle.click();
     var failed = null;
-    fetch("/geo/api/projects/" + encodeURIComponent(state.project) + "/chat", {
+    GeoAccess.request("/geo/api/projects/" + encodeURIComponent(state.project) + "/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
@@ -1579,5 +1582,5 @@
     }
   });
 
-  boot();
+  GeoAccess.start(boot,toast);
 })();

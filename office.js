@@ -21,7 +21,7 @@
  const tabs={team:'行业课题',add:'新建课题',library:'行业库',leads:'商机与售前',budget:'授权与记录'};
  let page='team',data=null,busy=false,error='',draft={},seq=0,timer,ctx;
  async function api(action,args={}){
-   const r=await fetch('/geo/api/office',{method:'POST',credentials:'same-origin',cache:'no-store',
+   const r=await GeoAccess.request('/geo/api/office',{method:'POST',credentials:'same-origin',cache:'no-store',
      headers:{'X-GEO-Office':'1','Content-Type':'application/json'},body:JSON.stringify({action,...args})});
    const d=await r.json();
    if(!d.ok){if(r.status===403)data=null;throw Error(d.error);}
@@ -189,6 +189,6 @@
  const m=location.hash.match(/^#office=([\w-]{54})$/);
  if(m){
    history.replaceState(null,'',location.pathname);
-   window.addEventListener('DOMContentLoaded',()=>open('team',m[1]));
+   window.addEventListener('geo-login',()=>open('team',m[1]),{once:true});
  }
 })();

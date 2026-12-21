@@ -16,7 +16,7 @@ import shutil
 import socket
 import sys
 import uuid
-from geo_core import observations as obs, workspace as v3, office, consult, content as studio
+from geo_core import access, observations as obs, workspace as v3, office, consult, content as studio
 import threading
 import time
 import urllib.error
@@ -5307,30 +5307,70 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         log.info("%s - %s", self.address_string(), fmt % args)
 
-    def _cors(self, extra=None):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+    def _authorize(self, parts):
+        store = self.server.access
+        self.session = access.cookie(self.headers)
+        self.user = store.identity(self.session)
+        try:
+            if self.command != "GET":
+                if self.headers.get("Origin") not in (None, office.ORIGIN) or self.headers.get("Sec-Fetch-Site") == "cross-site":
+                    raise access.Denied(403, "请从工作台操作")
+                if self.command == "POST" and self.headers.get_content_type() != "application/json":
+                    raise access.Denied(400, "请提交 JSON")
+            if self.command == "POST" and parts in (["auth", "login"], ["auth", "logout"]):
+                return True
+            if not self.user:
+                raise access.Denied(401, "请先登录")
+            if parts[:1] == ["projects"] and len(parts) >= 2:
+                store.require(self.user, parts[1])
+            elif parts[:2] == ["v3", "projects"] and len(parts) >= 3:
+                store.require(self.user, parts[2])
+            return True
+        except access.Denied as err:
+            if self.command == "POST":
+                self._drain(int(self.headers.get("Content-Length") or 0), cap=SOURCE_MAX_POST+8*1024*1024)
+                self.close_connection = True
+            self._json(err.status, dict(ok=False, error=str(err)))
+            return False
+
+    def _account(self, parts, body):
+        store = self.server.access
+        try:
+            if parts == ["membership"]:
+                store.update(self.user, body)
+                return self._json(200, dict(ok=True))
+            if len(parts) != 2:
+                raise access.Denied(404, "没有这个接口")
+            token, user = store.authenticate(parts[1], self.session, self.user, body)
+            return self._json(200, dict(ok=True, user=user), access.session_cookie(token))
+        except access.Denied as err:
+            return self._json(err.status, dict(ok=False, error=str(err)))
+
+    def _headers(self, extra=None):
+        if not extra or "Cache-Control" not in extra:
+            self.send_header("Cache-Control", "private, no-store")
         if extra:
             for key, val in extra.items():
                 self.send_header(key, val)
 
     def do_OPTIONS(self):
         self.send_response(204)
-        self._cors()
+        self._headers()
         self.end_headers()
 
-    def _json(self, status, payload):
+    def _json(self, status, payload, cookie=None):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
-        self._cors({"Content-Type": "application/json; charset=utf-8", "Content-Length": str(len(body))})
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self._headers({"Content-Type": "application/json; charset=utf-8", "Content-Length": str(len(body))})
         self.end_headers()
         self.wfile.write(body)
 
     def _send_bytes(self, body: bytes, ctype: str, filename: str):
         quoted = urllib.parse.quote(filename)
         self.send_response(200)
-        self._cors({
+        self._headers({
             "Content-Type": ctype,
             "Content-Length": str(len(body)),
             "Content-Disposition": "attachment; filename=\"geo-bundle.zip\"; filename*=UTF-8''" + quoted,
@@ -5359,7 +5399,7 @@ class Handler(BaseHTTPRequestHandler):
                 start = max(0, size - int(match.group(2)))
             if start > end or start >= size:
                 self.send_response(416)
-                self._cors({"Content-Range": f"bytes */{size}", "Content-Length": "0"})
+                self._headers({"Content-Range": f"bytes */{size}", "Content-Length": "0"})
                 self.end_headers()
                 return
             partial = True
@@ -5368,7 +5408,7 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Type": ctype,
             "Content-Length": str(length),
             "Accept-Ranges": "bytes",
-            "Cache-Control": "private, max-age=600",
+            "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
         }
         if disposition:
@@ -5376,7 +5416,7 @@ class Handler(BaseHTTPRequestHandler):
         if partial:
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
         self.send_response(206 if partial else 200)
-        self._cors(headers)
+        self._headers(headers)
         self.end_headers()
         try:
             with path.open("rb") as fh:
@@ -5428,7 +5468,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
         self.send_response(200)
-        self._cors({
+        self._headers({
             "Content-Type": "text/event-stream; charset=utf-8",
             "Cache-Control": "no-cache, no-store",
             "Connection": "close",
@@ -5486,6 +5526,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parts, qs = self._parts()
+        if parts == ["auth", "me"]:
+            return self._json(200, dict(ok=True, user=self.server.access.identity(access.cookie(self.headers))))
+        if parts != ["health"] and not self._authorize(parts):
+            return
         if parts[:1] == ["v3"]:
             return v3.http(self,parts,qs)
         if parts == ["health"]:
@@ -5514,7 +5558,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "models": model_ids(), "catalog":consult.catalog(MODEL_CATALOG), "default_model":consult.DEFAULT, "efforts": list(EFFORTS), "default_effort": "high"})
             return
         if parts == ["projects"]:
-            projects=list_projects()
+            listing = self.server.access.listing(self.user, list_projects())
+            projects = listing["projects"]
             with v3.db() as c:
                 for item in projects:
                     marker=v3.marker(project_dir(item["id"]))
@@ -5525,7 +5570,7 @@ class Handler(BaseHTTPRequestHandler):
                         s=json.loads(row[0])
                         item["research"]=dict(brand=s['brand'],goal=s['goal'],answers=len(s['answers']),
                             reports=len(s['reports'])+sum(len(x['reports']) for x in s.get('labs',[]))+sum(bool(x['report']) for x in s.get('editions',[])))
-            self._json(200, {"ok": True, "projects": projects})
+            self._json(200, dict(ok=True, **listing))
             return
         if len(parts) == 2 and parts[0] == "projects":
             try:
@@ -5688,6 +5733,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parts, _qs = self._parts()
+        if not self._authorize(parts):
+            return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "sources":
             self._post_sources(parts[1])
             return
@@ -5702,15 +5749,25 @@ class Handler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, json.JSONDecodeError):
             self._json(400, {"ok": False, "error": "JSON 无效"})
             return
+        if not isinstance(payload, dict):
+            return self._json(400, dict(ok=False, error="命令格式无效"))
+        if parts[:1] == ["auth"] or parts == ["membership"]:
+            return self._account(parts, payload)
         if parts[:1] == ["office"]:
+            context = payload if payload.get("action") == "attach" else payload.get("context")
+            if context:
+                try:
+                    if not isinstance(context, dict):
+                        raise access.Denied(400, "无效的项目范围")
+                    self.server.access.require(self.user, str(context.get("project", "")).strip())
+                except access.Denied as err:
+                    return self._json(err.status, dict(ok=False, error=str(err)))
             return office.http(self,parts,payload)
         if parts[:1] == ["v3"]:
-            if not isinstance(payload,dict):
-                return self._json(400,{"ok":False,"error":"命令格式无效"})
             return v3.http(self,parts,_qs,payload)
         if parts == ["projects"]:
             try:
-                meta = create_project(str(payload.get("name") or ""))
+                meta = self.server.access.create(self.user, create_project, str(payload.get("name") or ""))
             except FileExistsError as err:
                 self._json(409, {"ok": False, "error": str(err)})
                 return
@@ -5810,6 +5867,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         parts, _qs = self._parts()
+        if not self._authorize(parts):
+            return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "chats":
             try:
                 path = project_dir(parts[1])
@@ -5834,6 +5893,8 @@ def main() -> None:
     setup_log()
     PROJECTS.mkdir(parents=True, exist_ok=True)
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
+    httpd.access = access.Access(PROJECTS.parent / "geo-access.sqlite3")
+    httpd.access.register(list_projects())
     v3.recover(sys.modules[__name__])
     media_recover()
     office.recover()

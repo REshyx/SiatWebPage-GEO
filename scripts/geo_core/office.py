@@ -72,11 +72,11 @@ def identify(c,secret,kind='session'):
     return dict(id=row[0],name=row[1],**json.loads(row[2]))
 
 
-def exchange(c,ticket):
+def exchange(c,ticket,binding=""):
     user=identify(c,ticket,'ticket')
     c.execute('DELETE FROM team_sessions WHERE token=?',(key(ticket),))
     sid=token()
-    c.execute('INSERT INTO team_sessions VALUES(?,?,?,?)',(key(sid),user['id'],'session',int(time.time())+28800))
+    c.execute('INSERT INTO team_sessions VALUES(?,?,?,?)',(key(sid+binding),user['id'],'session',int(time.time())+28800))
     return sid
 
 
@@ -487,13 +487,14 @@ def http(h,parts,body=None):
         if body is None or not isinstance(body,dict) or parts!=['office'] or h.headers.get('Origin')!=ORIGIN or h.headers.get('X-GEO-Office')!='1':
             raise PermissionError('请通过工作台登录')
         jar=SimpleCookie(h.headers.get('Cookie',''))
-        secret=jar[COOKIE].value if COOKIE in jar else ''
+        binding=h.session.hex()
+        secret=jar[COOKIE].value+binding if COOKIE in jar else ''
         op=body['action']
         cookie=None
         data={}
         with w.db(op!='read') as c:
             if op=='login':
-                cookie=exchange(c,text(body['ticket'],100))
+                cookie=exchange(c,text(body['ticket'],100),binding)
             elif op=='logout':
                 c.execute('DELETE FROM team_sessions WHERE token=?',(key(secret),))
                 cookie=''

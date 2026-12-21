@@ -32,7 +32,7 @@
   const links=r=>'<div class="st-row"><a target="_blank" rel="noopener" href="'+path('reports/'+r.id+'/html')+'">审阅 HTML</a>'+(r.pdf?'<a class="primary" href="'+path('reports/'+r.id+'/pdf')+'">下载 PDF</a>':'可打印 HTML')+'</div>';
   const stats=()=>[['模拟问句',s.raw.length],['候选题',s.pool.length],['有效首答',answers().filter(a=>a.kind==='collect').length]].map(([k,n])=>'<div class="st-stat">'+k+'<b>'+n+'</b></div>').join('');
   const request=async(url,body)=>{
-    const res=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json','X-Geo-Action':'consultant'},body:JSON.stringify(body)}:{cache:'no-store'});
+    const res=await GeoAccess.request(url,body?{method:'POST',headers:{'Content-Type':'application/json','X-Geo-Action':'consultant'},body:JSON.stringify(body)}:{cache:'no-store'});
     const j=await res.json();
     if(!res.ok||!j.ok)throw new Error(j.error||'请求未成功');
     return j;
