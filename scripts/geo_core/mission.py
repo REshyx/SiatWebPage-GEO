@@ -2,7 +2,7 @@
 from datetime import datetime, timezone, timedelta
 import os
 from .study import checked, digest, now, dump, ark_search
-from . import edition as ed
+from . import edition as ed, question_skill as qs
 
 # The model may propose these capabilities, never execute an arbitrary command.
 TOOLS = {
@@ -13,7 +13,7 @@ TOOLS = {
 LIVE = ('running','paused','sample','risk','blocked')
 TOPICS = ('query','find','identity')
 INSTRUCTION = """
-当顾问明确委托做用户提问洞察、要求重做首报或调整未授权的研究计划时，务必调用 plan_insight。对象必须与当前委托相同，没建委托时只能提取用户消息中明确的对象。选用已有证据或重新研究，按目标选重点、题量和停点。默认基准9题、诊断3题，每家生成24条，公开品牌联想开启。仅问方法、其他类型报告、禁止生成或对象不清时不要拟计划。查询研究任务和用量可用 research_status。工具返回后只写两三句中文，概括研究重点和下一步。不重复卡片参数，不输出内部英文状态。每家生成的24条是模拟问句，实际采集份数按样本去重后题数乘三计算。等待顾问在计划卡明确授权。不能用对话替顾问批准，不声称研究已开始或报告已完成。"""
+当顾问明确委托做用户提问洞察、要求重做首报或调整未授权的研究计划时，务必调用 plan_insight。对象必须与当前委托相同，没建委托时只能提取用户消息中明确的对象。选用已有证据或重新研究，按目标选重点、题量和停点。默认基准9题、诊断3题，每家生成24条，公开品牌联想开启。用户明确需要提问研究、需求推演或查漏补题时，可在新首报计划中选 questionMode=research-v1，额外3次请求；原版natural-v1不变。若只要出题，不要拟整份报告，引导到用户与提问单独运行。仅问方法、其他类型报告、禁止生成或对象不清时不要拟计划。查询研究任务和用量可用 research_status。工具返回后只写两三句中文，概括研究重点和下一步。不重复卡片参数，不输出内部英文状态。每家生成的24条是模拟问句，实际采集份数按样本去重后题数乘三计算。等待顾问在计划卡明确授权。不能用对话替顾问批准，不声称研究已开始或报告已完成。"""
 def tools():
     def tool(name,desc,props,required):
         return dict(type='function',function=dict(name=name,description=desc,
@@ -23,6 +23,7 @@ def tools():
             dict(brand=dict(type='string',description='当前品牌原名'),focus=dict(type='string',description='本轮关注的问题，沿用委托范围，不得添加未提供的事实'),
                  strategy=dict(type='string',enum=['auto','refresh','existing'],description='默认auto优先已有成果，明确重做才refresh，只用已有证据则existing'),
                  base=dict(type='integer',minimum=1,maximum=12),diagnostic=dict(type='integer',minimum=0,maximum=6),
+                 questionMode=dict(type='string',enum=[qs.OLD,qs.MODE],description='只影响本轮出题到诊断选题，默认原版'),
                  web=dict(type='boolean',description='公开品牌联想'),hold=dict(type='boolean',description='是否要求采集前看题单'),
                  topics=dict(type='array',items=dict(type='string',enum=list(TOPICS)),description='一般均含query需求、find未点名发现、identity主体角色')),
             ['brand','focus','strategy'])]
@@ -60,7 +61,7 @@ def sources(s):
 def states(s):
     m=s.get('mission',{})
     return dict(brand=s['brand'],goal=s['goal'],stage=s['id'],status=s['status'],pool=len(s['pool']),
-        plan={k:m[k] for k in ('focus','base','diagnostic','web','hold','topics','route') if k in m},
+        plan={k:m[k] for k in ('focus','base','diagnostic','web','hold','topics','route','questionMode') if k in m},
         answers=len(s['answers']),existing=len(sources(s)),task=m.get('state'),step=m.get('step'),
         reason=m.get('reason'),cap=m.get('cap'),used=sum(1 for j in jobs(s) if j.get('attempt')))
 
@@ -75,7 +76,7 @@ def options(b):
     checked(type(base)==type(d)==int and 1<=base<=12 and 0<=d<=6,'基准 1–12 题，诊断 0–6 题')
     topics=b.get('topics',list(TOPICS))
     checked(isinstance(topics,list) and all(k in TOPICS for k in topics),'主题超出首报范围')
-    return dict(base=base,diagnostic=d,web=b.get('web',True) is True,hold=b.get('hold') is True,
+    return dict(questionMode=qs.mode(b),base=base,diagnostic=d,web=b.get('web',True) is True,hold=b.get('hold') is True,
                 focus=str(b.get('focus') or '').strip()[:240],topics=list(dict.fromkeys(['query']+topics)))
 
 
@@ -95,7 +96,7 @@ def estimate(s,m):
         return 0
     if m['route']=='existing':
         return 2
-    return 1+3*int(m['web'])+4+4*(m['base']+m['diagnostic'])+2
+    return 1+3*int(m['web'])+4+(qs.EXTRA if qs.mode(m)==qs.MODE else 0)+4*(m['base']+m['diagnostic'])+2
 
 
 def propose(w,p,s,args,chat,model,message):
@@ -157,7 +158,7 @@ def retry_terms(s):
     failed=[j for j in jobs(s) if j.get('grant')==s.get('taskId') and j['state'] in ('failed','blocked') and not j.get('replaced')]
     if not failed or any(j['kind']=='signal' or 'Timeout' in j.get('error','') for j in failed):
         return
-    rest={'discover':4+4*(m['base']+m['diagnostic'])+2,'questions':4*(m['base']+m['diagnostic'])+2,
+    rest={'discover':4+(qs.EXTRA if qs.mode(m)==qs.MODE else 0)+4*(m['base']+m['diagnostic'])+2,'questions':4*(m['base']+m['diagnostic'])+2,
           'start':(s['manifests'][-1]['calls']+2)//3 if s['manifests'] else 0,'review':0}[m['step']]
     if m['step'] in ('start','review'):
         rest+=2
@@ -220,9 +221,9 @@ def advance(w,c,s):
             m['topics']=[t for t in m['topics'] if t!='find']
             m['limit']='没有未点名首答，已略去品牌发现章节。'
     if nxt=='preview':
-        excluded=[r['id'] for r in s['pool'] if not r['score']]
+        excluded=sorted(qs.excluded(s)) if s.get('questionSkill') else [r['id'] for r in s['pool'] if not r['score']]
         params=dict(base=m['base'],diagnostic=m['diagnostic'],excluded=excluded,
-                    seed=m['seed'],criteria='自动排除归纳时标为范围外的零分题')
+                    seed=m['seed'],criteria=('提问研究，排除零分与复核剔除题' if s.get('questionSkill') else '自动排除归纳时标为范围外的零分题'))
         issue(w,c,s,nxt,params)
         plan=s['manifests'][-1]
         m['manifest']=plan['id']
@@ -230,7 +231,7 @@ def advance(w,c,s):
             m.update(state='sample',reason='请检查抽样结果，再决定是否采集。')
             return
         nxt='start'
-    params={'discover':dict(web=m['web']),'questions':dict(count=24),
+    params={'discover':dict(web=m['web']),'questions':dict(count=24,questionMode=qs.mode(m)),
             'start':dict(manifest=m.get('manifest')),'review':{},
             'edNew':dict(mode='first',topics=m['topics'],focus=m['focus'] or s['goal'])}
     issue(w,c,s,nxt,params[nxt])
@@ -348,6 +349,6 @@ def present(s):
              finished=sum(j['state']=='done' for j in jobs(s)),
              inFlight=sum(j['state']=='running' for j in jobs(s)),
              reserved=sum(j['state']=='queued' for j in jobs(s)),
-             steps=[dict(action=k,label=TOOLS[k]) for k in steps(m)])
+             steps=[dict(action=k,label=('提问研究与复核' if k=='questions' and qs.mode(m)==qs.MODE else TOOLS[k])) for k in steps(m)])
     if m['route']=='reuse':
         m['report']=(sources(s) or [None])[-1]

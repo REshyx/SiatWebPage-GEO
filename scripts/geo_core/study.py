@@ -122,6 +122,8 @@ def classify(g,s,log):
 仅同一对象、任务、具体约束、地域、时间、品类和点名条件都等价时合并。代表取最早原编号，非重复或不确定时填自身编号。诊断价值衡量问题对研究目标的鉴别力，不能预设答案。超范围用0分。
 直接返回一个对象如 {"D01":["门店查找","D01","发现",2,"核验覆盖"]}。禁止外层键和额外行。
 背景 """+dump(dict(goal=s['goal'],exclude=s['exclude'],brand=s['brand']))+"\\n题单 "+json.dumps({r['id']:r['text'] for r in a},ensure_ascii=False)
+    if s.get('questionSkill'):
+        prompt=s['questionSkill']['prompts']['classify'].strip()+'\n'+prompt
     data=ask(g,g.DEFAULT_PLATFORMS[0],prompt,11000,.1,log)
     rows=[[k]+v for k,v in data.items() if isinstance(v,list)]
     return groups(s,rows)

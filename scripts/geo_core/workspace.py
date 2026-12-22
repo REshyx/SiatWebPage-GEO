@@ -14,6 +14,7 @@ from urllib.parse import urlsplit,quote
 from . import study as f, specialist as lab, edition as ed, methods
 from .study import dump,digest,checked,now
 from .planning import plan_batches
+from . import question_skill as qs
 
 G=None
 workers=ThreadPoolExecutor(max_workers=4,thread_name_prefix='study')
@@ -185,9 +186,18 @@ def authorize(s,b,jobs):
 def preview(s,b):
     exclude=b.get('excluded',[])
     checked(isinstance(exclude,list) and set(exclude)<={r['id'] for r in s['pool']},'未知排除题号')
+    skill=s.get('questionSkill')
+    if skill:
+        restore=b.get('restore',[])
+        barred=qs.excluded(s)
+        checked(isinstance(restore,list) and all(isinstance(k,str) and k in barred for k in restore)
+                and not set(restore).intersection(exclude),'请检查恢复题号与排除范围')
+        exclude=sorted(set(exclude)|(barred-set(restore)))
+        spread=b.get('spread') is True
     pool=[r for r in s['pool'] if r['id'] not in exclude]
     seed=int(b.get('seed',20261216))
-    rows=f.sample(pool,int(b.get('base',6)),int(b.get('diagnostic',2)),seed)
+    n,d=int(b.get('base',6)),int(b.get('diagnostic',2))
+    rows=qs.select(s,pool,n,d,seed,spread) if skill else f.sample(pool,n,d,seed)
     if 'selected' in b:
         member={x['id']:x for x in pool}
         keep={x['id']:x for x in rows}
@@ -204,7 +214,8 @@ def preview(s,b):
     scope='仅原问 · 原生搜索可用'
     if any(model.startswith('ark/') for model in targets):
         scope+=' · '+('豆包助手联网' if ark=='ai_search' else '豆包原搜索')
-    return dict(id=uid('plan'),at=now(),arkSearch=ark,rows=rows,seed=seed,models=targets,batches=[list(v.query_ids) for v in batches],
+    extra=dict(coverage=qs.coverage(s,pool,rows),skillHash=skill['hash'],restore=sorted(set(restore)),spread=spread) if skill else {}
+    return dict(**extra,id=uid('plan'),at=now(),arkSearch=ark,rows=rows,seed=seed,models=targets,batches=[list(v.query_ids) for v in batches],
                 calls=sum(v.calls for v in batches),mode='native',scope=scope,hash=digest([rows,targets,seed,ark]),
                 revision=s['rev']+1,excluded=exclude,criteria=str(b.get('criteria',''))[:400],version=s['version'],poolHash=digest(pool),stage=s['id'])
 
@@ -250,6 +261,8 @@ def change(c,p,s,b):
         checked(not s['raw'] and not s['answers'] and not s['manifests'] and not s['cells'],'委托已开始执行，请保留快照并另建委托')
         s.update(documents(p,b))
         return
+    if s.get('questionSkill') and a in ('edit','discover','questions','candidate') and not s['questionSkill'].get('review'):
+        raise ValueError('本轮提问研究尚未完成，请在记录中补齐或另建委托')
     if a=='edit':
         checked(str(b.get('brief',s['brief'])).strip(),'简述不能为空')
         checked(not s['raw'] and not s['answers'],'问句已冻结，请另建委托')
@@ -307,6 +320,9 @@ def change(c,p,s,b):
         checked(5<=s['count']<=40,'每家 5 至 40 条')
         checked(not any(j['kind']=='generate' and j['state']=='failed' for j in s['cells']),'请在失败列表单独重试')
         jobs=[make('generate',model=m) for m in s['models']]+[make('classify')]
+        if qs.mode(b)==qs.MODE:
+            qs.begin(s)
+            jobs=[make('qScope')]+jobs+[make('qAudit',model=s['models'][1]),make('qReview')]
     elif a=='candidate':
         checked(s['pool'] and not s['answers'],'需已完成归纳且尚未启动采集')
         text=checked(str(b.get('text','')).strip(),'请填写问题')
@@ -464,6 +480,12 @@ def drain(sid):
                     s['mission'].update(state='paused',reason='授权已到期或范围有变，请转人工核对。')
                     save(c,s,'自动派发暂停')
                     return
+                if s.get('questionSkill'):
+                    required=dict(generate='scope',qReview='audit').get(j['kind'])
+                    if (required and required not in s['questionSkill']) or (j['kind']=='qAudit' and not s['pool']):
+                        j.update(state='blocked',error='待上一步完成后补齐提问研究')
+                        save(c,s,j['error'])
+                        continue
                 if j['kind']=='classify' and len(s['raw'])!=s['count']*len(s['models']):
                     j.update(state='blocked',error='三家未收齐，补齐后重新归纳')
                     save(c,s,j['error'])
@@ -554,6 +576,8 @@ def execute(s,j,log):
         return f.discover(G,s,log)
     if k=='signal':
         return f.signal(j['channel'],s['brand'])
+    if s.get('questionSkill') and k in ('qScope','generate','classify','qAudit','qReview'):
+        return qs.run(G,s,j,log)
     if k=='generate':
         return f.generate(G,s,j['model'],log)
     if k=='classify':
@@ -576,7 +600,9 @@ def merge(c,s,j,r):
         return ed.merge(s,j,r)
     if kind in lab.TYPES:
         return lab.merge(s,j,r)
-    if kind=='discover':
+    if kind in ('qScope','qAudit','qReview'):
+        qs.merge(s,kind,r)
+    elif kind=='discover':
         s.update(r)
     elif kind=='signal':
         s['signals'].append(r)
@@ -619,6 +645,9 @@ def view(p,sid,after=0):
         if not s['attachments'] and s.get('source'):
             s['attachments']=[dict(name=s['source'],chars=len(s['material']),hash=s['sourceHash'])]
         s.pop('material')
+        if s.get('questionSkill'):
+            s['questionSkill'].pop('prompts',None)
+            s['questionSkill']['excluded']=sorted(qs.excluded(s))
         s['canReuse']=any(j['kind']=='report' and j.get('inputHash')==digest(s['answers']) and j['state']=='done' for j in s['cells'])
         s['events']=event_list(c,s['id'],after)
         if not after and len(s['events'])==200:

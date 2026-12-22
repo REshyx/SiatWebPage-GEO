@@ -17,6 +17,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
       (fresh?'<div class="mc-row">'+number('base','基准题',m.base,1,12)+number('diagnostic','诊断题',m.diagnostic,0,6)+
       '<span>每题同问三家</span></div>'+check('web','向百度、360、必应查询品牌联想',m.web)+
       '<div class="mc-row">'+check('assistant','豆包助手联网（约 ¥0.20/次，取消勾选用原搜索）',m.arkSearch!=='web_search')+'</div>'+
+      '<div class="mc-row">'+check('research','提问研究 · 推演需求、查漏补题、复核选题（多 3 次）',m.questionMode==='research-v1')+'</div>'+
       check('hold','采集前停下，让我看题单',m.hold):'<p>仅使用本委托已有证据，保留原版。不另行采集。</p>')+
       '<div class="mc-cost" id="mc-cost"></div>'+
       '<small>'+(fresh?'DeepSeek 梳理委托'+(s.attachments.length?'及已选 '+s.attachments.length+' 份资料的摘要':'范围')+'，三家根据业务简述各出 24 题。采集仅发原问，允许平台原生搜索。':'')+
@@ -31,13 +32,13 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     const value=id=>Number($('mc-'+id)?.value||0);
     const on=id=>!!$('mc-'+id)?.checked;
     const base=m.route==='new'?value('base'):m.base,diagnostic=m.route==='new'?value('diagnostic'):m.diagnostic;
-    const cap=m.route==='existing'?2:7+3*Number(on('web'))+(base+diagnostic)*4;
-    return {base,diagnostic,arkSearch:on('assistant')?'ai_search':'web_search',web:on('web'),hold:on('hold'),focus:$('mc-focus').value,models:m.models,
+    const cap=m.route==='existing'?2:7+3*Number(on('web'))+3*Number(on('research'))+(base+diagnostic)*4;
+    return {base,diagnostic,questionMode:on('research')?'research-v1':'natural-v1',arkSearch:on('assistant')?'ai_search':'web_search',web:on('web'),hold:on('hold'),focus:$('mc-focus').value,models:m.models,
        topics:['query',...['find','identity'].filter(on)],cap,confirmed:true};
   }
   function estimate(m){
     const r=read(m),n=r.base+r.diagnostic;
-    $('mc-cost').textContent=m.route==='new'?'准备 '+(r.web?8:5)+' 次　首答 ≤ '+n*3+' 次　评审 ≤ '+n+' 次　出稿 2 次':'已有证据 · 写作与审读共 2 次';
+    $('mc-cost').textContent=m.route==='new'?'准备 '+((r.web?8:5)+(r.questionMode==='research-v1'?3:0))+' 次　首答 ≤ '+n*3+' 次　评审 ≤ '+n+' 次　出稿 2 次':'已有证据 · 写作与审读共 2 次';
     const b=$('mission-card').querySelector('[data-mission=approve]');
     b.textContent='授权并开始 · 最多 '+r.cap+' 次';
     b.disabled=!!$('mission-card').querySelector(':invalid');
@@ -57,7 +58,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     const release=btn('release','停止并转人工');
     if(m.state==='sample'){
       const plan=s.manifests.at(-1);
-      output='<div class="mc-sample">'+plan.rows.map(r=>'<label><input type="checkbox" name="mc-remove" value="'+esc(r.id)+'"> <b>'+[r.base?'基准':'',r.diagnostic?'诊断':''].filter(Boolean).join('/')+'</b> '+esc(r.text)+'</label>').join('')+'</div>'+
+      output=(plan.coverage?'<p>'+esc('题单覆盖 '+plan.coverage.filter(c=>c.selected.length).length+' / '+plan.coverage.length+' 项研究目标')+' '+go('pool','查看提问研究')+go('sample','查看覆盖明细')+'</p>':'')+'<div class="mc-sample">'+plan.rows.map(r=>'<label><input type="checkbox" name="mc-remove" value="'+esc(r.id)+'"> <b>'+[r.base?'基准':'',r.diagnostic?'诊断':''].filter(Boolean).join('/')+'</b> '+esc(r.text)+'</label>').join('')+'</div>'+
         actions(btn('proceed','确认采集 · '+plan.calls+' 次',true)+btn('resample','排除勾选题并重新抽样')+release);
     }else if(m.state==='risk'){
       output='<div class="mc-row">'+Object.values(s.answers).filter(a=>a.label==='待复核'||a.label==='主体待核').map(a=>go('ref:'+s.id+':answer:'+a.id,a.code+' · '+short(a.model))).join('')+'</div>'+actions(go('answer','查看首答')+btn('proceed','保留待核，继续出稿',true)+release);

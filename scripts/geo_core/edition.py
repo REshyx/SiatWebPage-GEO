@@ -454,6 +454,8 @@ def render(s,e):
                 add('如何选题','head')
                 add('基准题 '+str(sum(bool(x.get('base')) for x in rows))+' 道，诊断题 '+str(sum(bool(x.get('diagnostic')) for x in rows))+
                     ' 道，重合 '+str(sum(bool(x.get('base') and x.get('diagnostic')) for x in rows))+' 道。去重后共 '+str(len(rows))+' 道原问。')
+                if plan.get('skillHash'):
+                    add('提问研究先推演需求并复核候选，模拟补题只用于诊断。诊断优先采用模型建议，不足时按原评分补足。','note')
                 add('基准题按来源和点名情况分层，层内按意图规模的平方根分配。诊断题用来检查疑点。同一道题可以用于两组比较，只采集一次。','note')
                 if s.get('signals') and any(c['topic']=='query' for c in p['charts'].values()):
                     add('公开联想的使用范围','head')
