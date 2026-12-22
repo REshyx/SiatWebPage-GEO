@@ -56,7 +56,7 @@ def manager(user, row):
 
 def decode(row):
     return dict(owner=row['owner'] or '', group=row['label'], members=json.loads(row['members']),
-                pending=json.loads(row['pending']), rev=row['rev'],restricted=bool(row['restricted']))
+                pending=json.loads(row['pending']), rev=row['rev'])
 
 
 class Access:
@@ -68,8 +68,6 @@ class Access:
             c.executescript(SCHEMA)
         with self.db(True) as c:
             columns = {r['name'] for r in c.execute('PRAGMA table_info(users)')}
-            if 'restricted' not in {r['name'] for r in c.execute('pragma table_info(projects)')}:
-                c.execute("ALTER TABLE projects ADD COLUMN restricted INTEGER NOT NULL DEFAULT 0")
             for column in ('disabled', 'rev'):
                 if column not in columns:
                     c.execute(f'ALTER TABLE users ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0')
@@ -235,7 +233,7 @@ class Access:
             self.audit(c, actor, '', 'account.'+action, dict(result))
 
     def visible(self, user, row):
-        return bool(user) and ((self.shared and not row.get("restricted")) or manager(user, row) or user['name'] in row['members'])
+        return bool(user) and (self.shared or manager(user, row) or user['name'] in row['members'])
 
     def require(self, user, name):
         with self.db() as c:
@@ -259,8 +257,7 @@ class Access:
             if self.visible(user, row):
                 row['manage'] = manager(user, row)
                 row['ownerDisabled'] = row['owner'] in disabled
-                row["shared"]=self.shared and not row["restricted"]
-                if row["shared"]:
+                if self.shared:
                     row.update(members=[], pending=[])
                 if row['manage']:
                     row['disabled'] = sorted(disabled.intersection(row['members']+row['pending']))
@@ -269,7 +266,7 @@ class Access:
                 allowed.append(dict(p, access=row))
             elif user['name'] in row['pending']:
                 pending.append(p['id'])
-        return dict(projects=allowed, pending=pending, shared=self.shared, canApply=not self.shared or any(x["restricted"] for x in rows.values()),
+        return dict(projects=allowed, pending=pending, shared=self.shared,
                     users=users if user['admin'] or any(p['access']['manage'] for p in allowed) else [])
 
     @staticmethod
@@ -281,23 +278,13 @@ class Access:
         name, op, who = body.get('project'), body.get('action'), user['name']
         if not isinstance(name, str) or not name:
             raise Denied(400, '请输入项目名称')
+        if self.shared and op != 'details':
+            raise Denied(409, '当前为全员共享，请刷新项目列表')
         with self.db(True) as c:
             row = c.execute('SELECT * FROM projects WHERE name=?', (name,)).fetchone()
             if not row:
                 raise Denied(404, '未找到项目，请核对完整项目名')
             state = decode(row)
-            shared=self.shared and not state['restricted']
-            if op=='visibility':
-                if not self.shared or not manager(user,state):
-                    raise Denied(403,'请由负责人或管理员设置共享范围')
-                if state['rev']!=body.get('rev') or type(body.get('restricted')) is not bool:
-                    raise Denied(409,'共享设置已更新，请刷新')
-                owner=state['owner'] or user['name']
-                c.execute('update projects set owner=?,restricted=?,rev=rev+1 where name=?',(owner,int(body['restricted']),name))
-                self.audit(c,user,name,op,dict(restricted=body['restricted'],owner=owner))
-                return
-            if shared and op!='details':
-                raise Denied(409,'请先将该项目改为受限共享')
             pending = set(state['pending'])
             if op in ('join', 'cancel'):
                 if self.visible(user, state):
@@ -308,7 +295,7 @@ class Access:
                     pending.add(who)
                 else:
                     pending.discard(who)
-            elif op == ('details' if shared else 'save'):
+            elif op == ('details' if self.shared else 'save'):
                 if not manager(user, state):
                     raise Denied(403, '只有负责人和管理员可以管理项目')
                 if body.get('rev') != state['rev']:
@@ -325,7 +312,7 @@ class Access:
                     raise Denied(400, '请核对负责人和分组')
                 if owner != state['owner'] and owner in disabled:
                     raise Denied(409, '不能指定已禁用的负责人')
-                if shared:
+                if self.shared:
                     # Only metadata can change. Leave the per-project access lists intact.
                     c.execute('UPDATE projects SET owner=?,label=?,rev=rev+1 WHERE name=?',
                               (owner, group.strip(), name))

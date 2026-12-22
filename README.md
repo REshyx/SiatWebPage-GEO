@@ -1,0 +1,64 @@
+# GEO 工作区
+
+面向生成式引擎优化（GEO）的多模型研究工作区。可以整理用户提问、对比模型回答和引用、分析推荐情况，并根据证据生成报告、图文和视频方案。
+
+本仓库发布经过脱敏的源码快照。仓库包含前端、Python 服务、测试和设计文档。生产环境的配置、用户账号、项目、采集记录、上传资料和媒体文件均不随源码分发。
+
+## 运行前准备
+
+建议使用 Linux 和 Python 3.10。前端是静态 HTML、CSS 和 JavaScript，后端使用 Python 标准库与 SQLite。部分视频功能依赖 FFmpeg。隔离计算功能需要 Bubblewrap，具体系统路径见 `scripts/geo_core/isolation.py`。模型和联网服务需自行配置，可能产生费用。
+
+在仓库根目录执行以下命令，准备 Markdown 渲染依赖和本地配置。前端测试使用 Node.js 22 或更高版本。
+
+```bash
+npm install --no-save --no-package-lock --ignore-scripts marked@15.0.7 jsdom@26
+mkdir -p vendor
+cp node_modules/marked/marked.min.js vendor/
+test -e scripts/.env || install -m 600 scripts/.env.example scripts/.env
+```
+
+编辑 `scripts/.env`，只填入可信的 shell 变量赋值。启动脚本会通过 Bash 加载这个文件。
+
+| 变量 | 用途 |
+| --- | --- |
+| `GEO_ORIGIN` | 浏览器访问的 HTTPS 源，包含非默认端口，省略路径。例如 `https://geo.example.org` |
+| `GEO_HOST`、`GEO_PORT` | 后端默认监听 `127.0.0.1:8097` |
+| `GEO_PROJECTS` | 默认使用服务账户主目录下的 `.local/share/geo/projects`。将其及其父目录放在网站和 Git 仓库之外 |
+| `GEO_SHARED_PROJECTS` | 默认按项目授权。设置为 1 会让所有登录成员共享项目 |
+| `GEO_DEEPSEEK_KEY`、`DASHSCOPE_API_KEY`、`ARK_API_KEY` | 模型服务凭据，按需配置 |
+
+## 启动和登录
+
+用专用的普通系统账户运行服务。在同一账户下初始化首个管理员，密码通过终端输入。已存在的同名账号不会被覆盖。
+
+```bash
+bash scripts/geo-svc.sh start
+curl -fsS http://127.0.0.1:8097/health
+(
+  cd scripts
+  python3 - <<'PY'
+from getpass import getpass
+from importlib import import_module
+geo = import_module('geo-api')
+password = getpass('管理员密码: ')
+if not 8 <= len(password.strip()) <= 128 or len(password) > 128 or password != getpass('确认密码: '):
+    raise SystemExit('密码长度应为 8–128 个字符且两次输入须一致')
+store = geo.access.Access(geo.PROJECTS.parent / 'geo-access.sqlite3')
+print('已创建' if store.enroll('admin', password, admin=True) else '账号已存在')
+PY
+)
+```
+
+将根目录的 HTML、CSS、JS、SVG、PNG 和 `vendor/marked.min.js` 部署到 HTTPS 站点的 `/geo/`。将 `/geo/api/` 反向代理到后端根路径，保留请求头并关闭流式响应缓冲。仅发布前端静态文件，避免暴露服务代码、隐藏文件、日志和数据库。页面使用安全 Cookie，打开 HTTPS 站点后以 `admin` 登录。
+
+## 回归测试
+
+在单独的开发环境运行测试，使用空白配置和临时数据目录。
+
+```bash
+python3 scripts/geo-api.py --self-test
+(cd scripts && python3 -m unittest discover -s geo_core -t .)
+node --test scripts/test-ui.cjs
+```
+
+`docs/` 中保留了各阶段的设计与实施记录。部分历史接口和页面布局已变化，以当前源码为准。

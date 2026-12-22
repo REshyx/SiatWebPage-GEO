@@ -44,59 +44,6 @@ class TestStage(TestCase):
         self.cmd('preview',seed=19,base=15,diagnostic=0,excluded=['22','23'])
         return self.load()['manifests'][-1]
 
-    def test_fork_revision_preserves_original(self):
-        self.g.list_sources=lambda p:[dict(name='范围')]
-        self.g.source_text=lambda p,n:'存档摘录'
-        self.cmd('documents',files=['范围'])
-        self.plan()
-        before=self.load()
-        child=self.cmd('suite',op='batch',taskName='复采批次',taskDate='2026-12-22')
-        with w.db() as c:
-            copy=w.get(c,child['stage'])
-        self.assertEqual(copy['engagement'],before['engagement'])
-        self.assertEqual(copy['material'],before['material'])
-        self.assertEqual(copy['pool'],before['pool'])
-        self.assertFalse(copy['manifests'])
-        child=self.cmd('suite',op='fork',taskName='修订',copies=[],region='郑州')
-        with w.db() as c:
-            v=w.get(c,child['stage'])
-        self.assertFalse(v['material'])
-        self.assertFalse(v['pool'])
-        self.assertEqual(before,self.load())
-
-    def test_pool_import_is_atomic_and_local(self):
-        row=dict(date='2026-12-23',text='真实原问',count='2',source='到访记录')
-        with self.assertRaises(ValueError):
-            self.cmd('suite',op='bank',rows=[row,row])
-        self.assertNotIn('ledger',self.load())
-        self.cmd('suite',op='bank',rows=[row])
-        key=self.load()['ledger'][0]['id']
-        self.cmd('suite',op='reuse',source=self.sid,keys=[key])
-        self.assertEqual(self.load()['pool'][0]['text'],row['text'])
-        with self.assertRaises(FileNotFoundError):
-            self.cmd('suite',op='reuse',source='unknown',keys=[key])
-        with self.assertRaises(ValueError):
-            self.cmd('suite',op='external',rows=[dict(row,client='App',model='M',auth='',qid='P1')])
-
-    def test_monitor_explicit_consent_once(self):
-        s=self.load()
-        s['answers']={'a':dict(id='a',qid='q',kind='collect',model=s['models'][0],question='原问')}
-        s['journal']=[dict(kind='plan',id='p',qid='q')]
-        with w.db(True) as c:
-            w.save(c,s,'test')
-        day=str(w.research5.day(w.now()))
-        b=dict(op='schedule',target='p',text='监测',answer='a',date=day,end=day,limit=1,interval=1,status='自动')
-        with self.assertRaises(ValueError):
-            self.cmd('suite',**dict(b,answer='missing',armed=True))
-        self.cmd('suite',**dict(b,answer='',status='停用'))
-        with self.assertRaises(ValueError):
-            self.cmd('suite',**b)
-        self.cmd('suite',armed=True,**b)
-        w.suite.tick(w)
-        w.suite.tick(w)
-        self.assertEqual(len(self.load()['cells']),1)
-        self.assertEqual(self.load()['schedules']['p']['status'],'结束')
-
     def test_documents_are_scoped_and_frozen(self):
         raw={'甲':'甲业务\n电话 12345678','乙':'乙服务','丙':'未授权'}
         self.g.list_sources=lambda p:[dict(name=n) for n in raw]

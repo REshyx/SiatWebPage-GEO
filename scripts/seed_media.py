@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """把 GeoReference 里的媒体种子（92 家）抽成一份共享只读 JSON。
 
-源：/srv/geo/data/reference/seed_data.py
-出：/srv/geo/data/media/seed.json（页面、排期共用，不随项目复制）
+源：当前目录的 seed_data.py 或 --src 指定的可信脚本
+出：~/.local/share/geo/media/seed.json（页面、排期共用，不随项目复制）
 
-    python3 scripts/seed_media.py                 # 默认从 GeoReference 抽，写共享库
+    python3 scripts/seed_media.py                 # 默认从 seed_data.py 抽，写共享库
     python3 scripts/seed_media.py --src a.py --out b.json
 
 抽一次就够；源包更新后重跑这条命令，页面和 geo_plan 都读新文件。
@@ -16,11 +16,8 @@ import json
 import time
 from pathlib import Path
 
-DEFAULT_SRC = Path(
-    "/srv/geo/data/reference/"
-    "seed_data.py"
-)
-DEFAULT_OUT = Path("/srv/geo/data/media/seed.json")
+DEFAULT_SRC = Path("seed_data.py")
+DEFAULT_OUT = Path.home() / ".local/share/geo/media/seed.json"
 KEEP = (
     "name", "category", "tier", "grade", "url", "price_min", "price_max",
     "draft_fee", "inclusion", "scenarios", "geo_value", "authority_score", "ai_credibility",

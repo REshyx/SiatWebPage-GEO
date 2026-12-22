@@ -80,7 +80,7 @@ def run(g,s,j,log):
     if kind=='classify':
         log.update(skill=MODE,step='classify',skillHash=q['hash'])
         return f.classify(g,s,log)
-    context={k:s.get(k) for k in ('brand','goal','exclude','region','store','matter','counter','aliases')}
+    context=dict(brand=s['brand'],goal=s['goal'],exclude=s['exclude'])
     if j.get('mission'):
         context.update(focus=s['mission']['focus'])
     if kind=='qScope':

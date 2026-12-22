@@ -28,11 +28,7 @@ def active_facts(s):
 
 def context(s):
     latest=[x for x in s.get('journal',[]) if x['kind'] in ('signal','audit','plan','action','shot','link')]
-    tasks=[]
-    for item in s.get('ledger',[]):
-        if item['op'] in ('task','work','budget','entity','binding','online','schedule'):
-            tasks.append({k:item[k] for k in ('id','op','title','steps','budget','target','owner','status','reason','text','work','version','scene','name','aliases','date','end') if k in item})
-    return dict(facts=list(active_facts(s).values())[-12:],notes=latest[-8:],actions=tasks[-10:])
+    return dict(facts=list(active_facts(s).values())[-12:],notes=latest[-8:])
 
 
 def comparable(a,b):
@@ -98,12 +94,8 @@ def record(s,b,media):
     if kind=='plan':
         checked(any(x['kind']=='collect' and x['qid']==entry['qid'] for x in s['answers'].values()),'仅可监测已采集的原问')
     if kind=='fact':
-        for k in ('region','store','aliases','matter','conflict','needle','wrong','start','end'):
-            if b.get(k):
-                entry[k]=checked(isinstance(b[k],str) and len(b[k])<=300 and b[k].strip(),'请检查事实范围')
-        checked(date.fromisoformat(entry.get('start','0001-01-01'))<=date.fromisoformat(entry.get('end','9999-12-31')),'日期倒置')
         old=active_facts(s).get(entry['name'])
-        entry.update(code='V'+str(max([int(x['code'][1:]) for x in rows if x['kind']=='fact']+[len(rows)])+1),previous=old['code'] if old else '')
+        entry.update(code='V'+str(len(rows)+1),previous=old['code'] if old else '')
     elif kind=='shot':
         checked(1<=entry['scene']<=len(w.get('scenes',[])),'镜号超出分镜范围')
         entry['snapshot']=w['scenes'][entry['scene']-1]
@@ -118,7 +110,6 @@ def record(s,b,media):
         evidence=[answer]
         if entry['counter']:
             checked(entry['counter']!=answer['id'],'反例需与主证据不同')
-            checked(s['answers'].get(entry['counter'],{}).get('question')==answer['question'],'请选择同一研究问题的另一份反例')
             evidence.append(checked(s['answers'].get(entry['counter']),'反例不存在'))
         entry['evidence']=[{k:x.get(k) for k in ('id','question','model','at','label','quote','sha')} for x in evidence]
         relevant=[x for x in s['answers'].values() if start<=day(x['at'])<=end and x['kind']=='collect']

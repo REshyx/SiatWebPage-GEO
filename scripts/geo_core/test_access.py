@@ -37,21 +37,6 @@ class AccountTest(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
-    def test_individual_project_can_be_private(self):
-        self.store.shared=True
-        admin=dict(name='admin',admin=True)
-        user=dict(name='member',admin=False)
-        body=dict(project='旧项目',action='visibility',rev=0,restricted=True)
-        with self.assertRaises(access.Denied):
-            self.store.update(user,body)
-        self.store.update(admin,body)
-        with self.assertRaises(access.Denied):
-            self.store.require(user,'旧项目')
-        with self.assertRaises(access.Denied):
-            self.store.update(admin,body)
-        self.store.update(admin,dict(body,rev=1,restricted=False))
-        self.store.require(user,'旧项目')
-
     def call(self, path, cookie='', body=None, status=200, method=None, origin=None):
         conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
         try:

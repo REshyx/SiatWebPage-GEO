@@ -86,13 +86,13 @@
   }
   function home(s,project){return Geo5.home(s,project);}
   function draw(s,project,data){
-    Geo5.draw(s,project);Suite.draw(s,project,data);
+    Geo5.draw(s,project);
     GeoOverview.draw(s,project);
     const side=$('study-side'),picker=$('st-switch');
     picker.hidden=!s;
     $('composer').querySelector('.ed-brief').hidden=!s;
     $('proj-title').textContent=s?.brand||project;
-    picker.replaceChildren(...data.stages.map(x=>new Option((x.name||x.brand)+' · '+x.goal,x.id,false,x.id===s?.id)));
+    picker.replaceChildren(...data.stages.map(x=>new Option(x.brand+' · '+x.goal,x.id,false,x.id===s?.id)));
     picker.title=s?.goal||'';
     const holder=$('thread').querySelector(':scope > .g-start');
     if(holder)holder.innerHTML=home(s,project);

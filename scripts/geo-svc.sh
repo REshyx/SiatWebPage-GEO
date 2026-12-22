@@ -2,6 +2,7 @@
 # GEO 项目工作区 API
 #   bash geo-svc.sh start|stop|restart|status
 set -euo pipefail
+umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 RUN_DIR="${SCRIPT_DIR}/run"
@@ -19,7 +20,7 @@ fi
 PYTHON="${GEO_PYTHON:-/usr/bin/python3}"
 PORT="${GEO_PORT:-8097}"
 
-mkdir -p "$RUN_DIR" "$(dirname "$LOGFILE")" /srv/geo/data/projects
+mkdir -p "$RUN_DIR" "$(dirname "$LOGFILE")" "${GEO_PROJECTS:-$HOME/.local/share/geo/projects}"
 
 is_running() {
     [[ -f "$PIDFILE" ]] || return 1

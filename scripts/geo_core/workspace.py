@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import mission, content, research5, suite
+from . import mission, content, research5
 import json
 import os
 from pathlib import Path
@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlsplit,quote
+from urllib.parse import quote
 from . import study as f, specialist as lab, edition as ed, methods
 from .study import dump,digest,checked,now
 from .planning import plan_batches
@@ -151,7 +151,7 @@ def new(p,project,b):
     brand=checked(str(b.get('brand') or '').strip(),'输入研究对象')
     checked(len(brand)<=50,'研究对象过长')
     return dict(project=project,id=uid('stage'),engagement=uid('eng'),product='用户提问洞察 v1',rev=0,
-                at=now(),brand=brand,region=suite.line(b,'region',80),taskName=suite.line(b,'taskName',100),goal=str(b.get('goal') or '用户如何发现、判断和选择'+brand)[:500],
+                at=now(),brand=brand,goal=str(b.get('goal') or '用户如何发现、判断和选择'+brand)[:500],
                 exclude=str(b.get('exclude') or '')[:300],**documents(p,b),
                 brief='',lines=[],gaps=[],signals=[],raw=[],pool=[],manifests=[],answers={},reports=[],cells=[],
                 models=list(G.DEFAULT_PLATFORMS),status='ready',history=[],grants=[],count=24,mode='live',version='natural-v1')
@@ -291,8 +291,8 @@ def change(c,p,s,b):
         checked((b['label'] in ('未提及','待复核') and not excerpt) or (excerpt and excerpt in r['answer']),'摘录必须为原答连续原文')
         checked(b['label'] not in ('候选','明确推荐','提及','劝退') or f.named(s,excerpt),'摘录需含目标品牌')
         checked(b['label']!='未提及' or not f.named(s,r['answer']),'出现目标字面，需核定提及或主体待核')
-        r.setdefault('previous',[]).append({k:r.get(k) for k in ('label','quote','reason','reviewed','offset','judgedAt')})
-        r.update(judgedAt=now(),label=b['label'],quote=excerpt,offset=r['answer'].find(excerpt) if excerpt else -1,
+        r.setdefault('previous',[]).append({k:r.get(k) for k in ('label','quote','reason','reviewed','offset')})
+        r.update(label=b['label'],quote=excerpt,offset=r['answer'].find(excerpt) if excerpt else -1,
                  reason='工作台复核',reviewed=b['label']!='待复核')
         return
     if a=='report':
@@ -308,7 +308,7 @@ def change(c,p,s,b):
             from . import publication
             return publish(c,s,publication.compose(s,None))
         checked(s['mode']=='live','历史回放只提供离线报告')
-        return authorize(s,b,[make('report',model=s.get('writer'),inputHash=digest(s['answers']))])
+        return authorize(s,b,[make('report',inputHash=digest(s['answers']))])
     checked(s['mode']=='live','回放模式禁用付费执行')
     jobs=[]
     if a=='discover':
@@ -332,8 +332,6 @@ def change(c,p,s,b):
         checked(len(text)<=200 and len(intent)<=22 and not any(text==r['text'] for r in s['pool']),'问题重复或过长')
         origin='顾问'
         if b.get('channel'):
-            decision=next((x for x in reversed(s.get('ledger',[])) if x['op']=='decision' and x['source']==b['channel'] and x['text']==text),{})
-            checked(decision.get('status') not in ('噪声','排除'),'请在联想去噪中先恢复该信号')
             checked(any(text in r['items'] and r['channel']==b['channel'] for r in s['signals']),'公开证据不存在')
             origin='联想'
         k='P'+str(1+len(s['pool']))
@@ -402,7 +400,7 @@ def change(c,p,s,b):
                 r['kind']=='collect' and r['qid']==j['qid'] and r['model']==j['model'] for r in s['answers'].values()
             )),'题单过期或已采集')
             checked(j['kind'] not in ('follow','repeat') or sum(r['kind']==j['kind'] and r.get('parent')==j.get('parent') for r in s['answers'].values())==j.get('previous',0),'已执行该补充观察')
-            item=make(j['kind'],**{k:j[k] for k in ('qid','ids','model','channel','text','parent','batch','manifest','previous','target','url','needle') if k in j})
+            item=make(j['kind'],**{k:j[k] for k in ('qid','ids','model','channel','text','parent','batch','manifest','previous') if k in j})
             j['replaced']=item['id']
             jobs.append(item)
     else:
@@ -434,9 +432,7 @@ def command(p,b):
                 s=get(c,b['stage'],project)
                 if b.get('rev')!=s['rev']:
                     raise Conflict('计划已变更，请刷新后操作')
-                if b['action']=='suite':
-                    s=suite.change(sys.modules[__name__],c,p,s,b)
-                elif b['action'].startswith('mission'):
+                if b['action'].startswith('mission'):
                     s=mission.control(sys.modules[__name__],c,p,s,b)
                 else:
                     mission.manual(sys.modules[__name__],c,p,s,b)
@@ -573,12 +569,6 @@ def settle(sid,s,j):
 
 def execute(s,j,log):
     k=j['kind']
-    if k=='pageCheck':
-        page=lab.read_page(G,j)
-        body=page.pop('text','')
-        i=body.find(j['needle'])
-        return dict(op='page',id=j['id'],target=j['target'],needle=j['needle'],match=i>=0 if body else None,
-                    excerpt=body[max(0,i-80):i+160] if i>=0 else '',**page)
     if k in methods.JOBS:
         return methods.execute(G,s,j,log)
     if k in ed.JOBS:
@@ -607,9 +597,6 @@ def execute(s,j,log):
 
 def merge(c,s,j,r):
     kind=j['kind']
-    if kind=='pageCheck':
-        s.setdefault('ledger',[]).append(r)
-        return
     if kind in methods.JOBS:
         return methods.merge(s,j,r)
     if kind in ed.JOBS:
@@ -652,8 +639,8 @@ def view(p,sid,after=0):
     if not project:
         return response
     with db() as c:
-        for i,brand,at,goal,name in c.execute("SELECT id,json_extract(body,'$.brand'),json_extract(body,'$.at'),json_extract(body,'$.goal'),json_extract(body,'$.taskName') FROM stages WHERE project=? ORDER BY rowid DESC",(project,)):
-            response['stages'].append(dict(id=i,brand=brand,at=at,goal=goal,name=name))
+        for i,brand,at,goal in c.execute("SELECT id,json_extract(body,'$.brand'),json_extract(body,'$.at'),json_extract(body,'$.goal') FROM stages WHERE project=? ORDER BY rowid DESC",(project,)):
+            response['stages'].append(dict(id=i,brand=brand,at=at,goal=goal))
         if not response['stages']:
             return response
         s=get(c,sid or response['stages'][0]['id'],project)
@@ -684,7 +671,6 @@ def view(p,sid,after=0):
         for r in s['signals']:
             r.pop('raw',None)
         research5.present(s)
-        suite.present(s)
         for r in s['answers'].values():
             r['refN']=len(r.pop('refs'))
             r.pop('answer')
@@ -712,7 +698,7 @@ def chat(p,stage_id='',question=''):
                         matches=summary['matches'],reports=len(latest['reports']))
         reports=[dict(type=ed.MODES[e['spec']['mode']],focus=e['spec']['focus'],version=e['number'],frozen=bool(e['report']),
                       chapters=[r['title'] for r in e['chapters']],changed=ed.changed(s,e)) for e in s.get('editions',[])[-3:]]
-        return dump(dict(scope={k:s.get(k) for k in ('region','store','counter','aliases','matter','taskName')},workspaceNotes=research5.context(s),background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
+        return dump(dict(workspaceNotes=research5.context(s),background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
             mission=mission.states(s) if s.get('mission') else None,brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
             gaps=s['gaps'],reports=len(s['reports'])))
 
@@ -725,7 +711,7 @@ def http(h,parts,qs,body=None):
             raise FileNotFoundError
         op=parts[3]
         origin=h.headers.get('Origin')
-        if origin and urlsplit(origin).hostname not in ('geo.example.org','localhost','127.0.0.1','192.0.2.10'):
+        if origin and origin != G.office.ORIGIN:
             return h._json(403,dict(ok=False,error='仅限内部工作区'))
         if op=='content':
             return content.http(sys.modules[__name__],h,p,parts,qs,body)
@@ -741,10 +727,6 @@ def http(h,parts,qs,body=None):
             return h._json(200,view(p,sid,after))
         with db() as c:
             s=get(c,sid,marker(p) or 'missing')
-            if op=='suite':
-                if len(parts)==5:
-                    return suite.download(sys.modules[__name__],h,c,s,parts[4],qs)
-                return h._json(200,suite.project(c,s))
             if op=='events':
                 return h._json(200,dict(ok=True,events=event_list(c,sid,after),status=s['status'],rev=s['rev']))
             if op=='special' and len(parts)==6:

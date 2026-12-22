@@ -309,15 +309,13 @@ def change(w,c,s,b):
         return
     if act in ('edNew','edWrite','edWeave','edReview'):
         jobs=[]
-        writer=s.get('writer') or s['models'][0]
-        judge=s.get('judge') or s['models'][1]
         if act in ('edNew','edWrite'):
             checked(any(not r['locked'] for r in e['chapters']),'请保留至少一个未锁定章节')
-            jobs.append(w.make('edWrite',edition=e['id'],model=writer))
+            jobs.append(w.make('edWrite',edition=e['id'],model=s['models'][0]))
         if act=='edWeave' or (jobs and e['spec']['mode']=='full' and len(e['chapters'])>1):
             checked(len(e['chapters'])>1,'跨章研判需要不同章节')
-            jobs.append(w.make('edWeave',edition=e['id'],model=writer,afterWrite=jobs[0]['id'] if jobs else ''))
-        jobs.append(w.make('edReview',edition=e['id'],model=judge,afterWrite=jobs[-1]['id'] if jobs else ''))
+            jobs.append(w.make('edWeave',edition=e['id'],model=s['models'][0],afterWrite=jobs[0]['id'] if jobs else ''))
+        jobs.append(w.make('edReview',edition=e['id'],model=s['models'][1],afterWrite=jobs[-1]['id'] if jobs else ''))
         return w.authorize(s,b,jobs)
     if act=='edPublish':
         checked(b.get('confirmed') is True and b.get('signature')==signature(e),'请核对当前版本再冻结')

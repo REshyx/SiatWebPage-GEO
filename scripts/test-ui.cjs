@@ -35,7 +35,6 @@ test('Doubao search choice reaches both approval and manual preview',async t=>{
   w.Guide={title:()=>''};
   w.SpecialStudy=w.EditionStudy=w.MethodStudy=w.ContentStudio=()=>({reset:noop,canLeave:()=>true});
   w.eval(read('mission.js'));
-  w.eval(read('suite.js'));
   w.eval(read('study.js'));
   await w.Study.openProject('P');
   const el=id=>w.document.getElementById(id);
@@ -294,7 +293,7 @@ test('Model text cannot inject UI actions or load external media',t=>{
 
 test('Marked renders lists, code, links and horizontally scrollable tables',t=>{
   const w=page(t),d=w.document.createElement('div');
-  const path=process.env.MARKED_JS||'../example_app/vendor/marked.min.js';
+  const path=process.env.MARKED_JS||'vendor/marked.min.js';
   if(!require('node:fs').existsSync(path))return t.skip('Set MARKED_JS to the deployed marked.min.js');
   w.eval(read(path));
   d.innerHTML=w.GeoText.evidence('## 对照\n\n- **测试**\n- [引用](https://example.org)\n\n| 问 | 答 |\n|---|---|\n|一|二|\n\n    hello');

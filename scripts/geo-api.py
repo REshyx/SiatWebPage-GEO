@@ -65,18 +65,17 @@ def load_dotenv(path: Path) -> None:
 
 
 load_dotenv(SCRIPT_DIR / ".env")
+office.ORIGIN = os.environ.get("GEO_ORIGIN", "https://localhost").rstrip("/")
 
-
-PROJECTS = Path(os.environ.get("GEO_PROJECTS", "/srv/geo/data/projects")).resolve()
+PROJECTS = Path(os.environ.get("GEO_PROJECTS", Path.home() / ".local/share/geo/projects")).resolve()
 LLM_BASE = (
     os.environ.get("GEO_LLM_BASE")
-    or os.environ.get("EXAMPLE_APP_LLM_BASE")
     or os.environ.get("OPENAI_API_BASE")
     or os.environ.get("OPENAI_BASE_URL")
     or ""
 ).rstrip("/")
-LLM_KEY = os.environ.get("GEO_LLM_KEY") or os.environ.get("EXAMPLE_APP_LLM_KEY") or os.environ.get("OPENAI_API_KEY") or ""
-DEFAULT_MODEL = os.environ.get("GEO_LLM_MODEL") or os.environ.get("EXAMPLE_APP_LLM_MODEL") or os.environ.get("OPENAI_MODEL") or ""
+LLM_KEY = os.environ.get("GEO_LLM_KEY") or os.environ.get("OPENAI_API_KEY") or ""
+DEFAULT_MODEL = os.environ.get("GEO_LLM_MODEL") or os.environ.get("OPENAI_MODEL") or ""
 
 # ---- 三家官方入口：模型 → provider 路由 ----
 # 硅基流动只保留给媒体生成；对话/采集按各家官方接口走。
@@ -2998,7 +2997,7 @@ def urls_of(text: str) -> list[str]:
 
 
 def media_seed() -> list[dict]:
-    """共享只读媒体种子库，抽一次放 data/media/seed.json，页面和排期都读它。"""
+    """共享只读媒体种子库，抽一次放 项目父目录下的 media/seed.json，页面和排期都读它。"""
     try:
         mtime = SEED_FILE.stat().st_mtime
     except OSError:
@@ -5314,14 +5313,14 @@ def self_test() -> None:
     assert is_junk({"title": "", "snippet": ""})
     assert not is_junk({"title": "生成引擎优化 - 百度百科", "snippet": "一种面向生成式引擎的优化方法"})
     # 检索结果相关性闸门：反爬降级页（只命中第一个字）要被丢掉
-    assert "血流动力学" in query_terms("示例学者 血流动力学 site:example.org")
+    assert "血流动力学" in query_terms("示例研究员 血流动力学 site:example.org")
     junk_rows = [
         {"title": "血（汉语文字）_百度百科", "snippet": "血（拼音：xuè、xiě）"},
         {"title": "血流动力学仿真 - 知乎", "snippet": "血流动力学仿真在临床的应用"},
     ]
     kept_rows, dropped_rows = filter_relevant(junk_rows, "血流动力学 仿真 医院")
     assert len(kept_rows) == 1 and dropped_rows == 1, (kept_rows, dropped_rows)
-    assert filter_relevant(junk_rows, "示例学者 血流动力学")[0], "只命中血流动力学也应保留"
+    assert filter_relevant(junk_rows, "示例研究员 血流动力学")[0], "只命中血流动力学也应保留"
     assert "中科院" in brand_aliases("中国科学院示例研究所 · 示例课题组")
 
     bank = SourceBank(path)
@@ -5995,7 +5994,6 @@ def main() -> None:
                                  shared=os.environ.get("GEO_SHARED_PROJECTS", "0") == "1")
     httpd.access.register(list_projects())
     v3.recover(sys.modules[__name__])
-    v3.suite.start(v3)
     media_recover()
     office.recover()
     log.info("geo workspace %s:%s projects=%s llm=%s", HOST, PORT, PROJECTS, llm_available())

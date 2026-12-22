@@ -8,6 +8,8 @@
 *.pfx
 *.jks
 *.keystore
+node_modules/
+vendor/marked.min.js
 
 # Runtime state, logs and database sidecars
 logs/

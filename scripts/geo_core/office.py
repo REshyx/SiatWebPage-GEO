@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS team_audit (at TEXT,actor TEXT,action TEXT,ref TEXT);
 """
 ROLES=('admin','research','sales','reader')
 CHANNELS=('百度','360')
-ORIGIN='https://geo.example.org'
+ORIGIN=os.environ.get('GEO_ORIGIN','https://localhost').rstrip('/')
 COOKIE='__Secure-geoTeam'
 wake=threading.Event()
 
