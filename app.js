@@ -587,7 +587,7 @@
       document.title=name+" · GEO 研究工作台";
       const opening=Study.openProject(id);
       GeoOverview.start(id);
-      GeoHome.overview();
+      Study.leave();
       await Promise.all([opening,loadChats(),loadSources()]);
       if(state.project!==id)return;
       renderHistory();renderChatList();

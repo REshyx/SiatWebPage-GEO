@@ -149,7 +149,7 @@ def excluded(s):
     return set(s.get('questionSkill',{}).get('review',{}).get('reject',[]))|{x['id'] for x in s['pool'] if x['score']==0}
 
 
-def select(s,pool,n,d,seed,spread=False):
+def select(s,pool,n,d,seed,spread=False,fill=False):
     review=f.checked(s['questionSkill'].get('review'),'提问复核未完成，请先补齐任务')
     primary=[x for x in pool if not x.get('supplement')]
     f.checked(n<=len(primary),'可抽基准题不足，补题仅用于诊断')
@@ -157,7 +157,7 @@ def select(s,pool,n,d,seed,spread=False):
     chosen={x['id']:x for x in f.sample(primary,n,0,seed)}
     by={x['id']:x for x in pool}
     ranking={x['id']:x['why'] for x in review['priority'] if x['id'] in by}
-    if spread:
+    if spread and not fill:
         # Preserve model order within each pass. Only use model-defined targets.
         first={}
         seen=set()
@@ -170,6 +170,21 @@ def select(s,pool,n,d,seed,spread=False):
     for x in f.sample(pool,1,d,seed):
         if x['diagnostic']:
             ranking.setdefault(x['id'],x['why'])
+    if fill:
+        for x in pool:
+            ranking.setdefault(x['id'],x['why'])
+        coverage={i:{c['target'] for c in review['checks'] if i in c['ids']} for i in by}
+        seen=set().union(*(coverage[i] for i in chosen))
+        remaining=[i for i in ranking if i not in chosen]
+        f.checked(d<=len(remaining),'补缺模式要求基准题与诊断题不重复，请减少题数')
+        for _ in range(d):
+            i=max(remaining,key=lambda k:len(coverage[k]-seen))
+            remaining.remove(i)
+            extra=sorted(coverage[i]-seen)
+            seen.update(extra)
+            why=('补足 '+'、'.join(extra)+' · ' if extra else '顺位补足 · ')+ranking[i]
+            chosen[i]=dict(by[i],base=False,prob=None,diagnostic=True,why=why)
+        return list(chosen.values())
     for i,why in list(ranking.items())[:d]:
         chosen.setdefault(i,dict(by[i],base=False,prob=None)).update(diagnostic=True,why=why)
     return list(chosen.values())

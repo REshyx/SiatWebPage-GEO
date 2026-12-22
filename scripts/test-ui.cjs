@@ -225,3 +225,40 @@ test('Editing seconds refreshes price, timeline and total without replacing the 
   w.confirm=()=>false;
   assert.equal(studio.canLeave(),false);
 });
+
+test('V5 keeps mobile sessions visible when More closes asynchronously',async t=>{
+  const w=page(t),d=w.document;
+  w.HTMLElement.prototype.scrollIntoView=noop;
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){
+    this.open=false;
+    setImmediate(()=>this.dispatchEvent(new w.Event('close')));
+  };
+  w.eval(read('v5.js'));
+  w.Geo5.init({});
+  assert.equal(d.querySelectorAll('#quick-nav button').length,6);
+  d.querySelector('#quick-nav [data-go5="more"]').click();
+  d.querySelector('#more5 [data-go5="sessions"]').click();
+  await flush();
+  assert.ok(d.querySelector('#more5 #chat-list'));
+  d.getElementById('more5').close();
+  await flush();
+  assert.ok(d.querySelector('#sub5 #chat-list'));
+  w.Geo5.active('special');
+  assert.equal(d.querySelector('#sub5 [aria-current]').textContent.trim(),'专项研究');
+  assert.equal(d.querySelector('#quick-nav [aria-current]').textContent.trim(),'研究');
+});
+
+test('V5 excludes pending judgments and repeats from first-answer rates',t=>{
+  const w=page(t);
+  w.HTMLElement.prototype.scrollIntoView=noop;
+  w.eval(read('v5.js'));
+  w.Geo5.init({tasks:{},status:{}});
+  const base={kind:'collect',model:'m',label:'提及',reviewed:true};
+  const s={id:'s',goal:'<unsafe>',models:['m'],answers:{a:base,b:{...base,label:'未提及'},c:{...base,kind:'repeat'},d:{...base,reviewed:false}}};
+  w.Geo5.draw(s,'project');
+  const html=w.Geo5.home(s,'project');
+  assert.match(html,/提及率<strong>50%/);
+  assert.match(html,/已核 2 \/ 3 份/);
+  assert.ok(!html.includes('<unsafe>'));
+});

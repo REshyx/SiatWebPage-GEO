@@ -335,5 +335,12 @@
     const id = e.target.dataset.cancel;
     if (id) change({action:'cancel',project:id},'申请已撤回').catch(e=>toast(e.message,true));
   };
-  window.GeoAccess = {start,ready:()=>!!user,request,check,projects,footer};
+  async function members(id){
+    const data=await api('projects');
+    const target=data.projects.find(p=>p.id===id);
+    if(!target?.access.manage)return toast(data.shared?'共享工作区，项目由管理员维护':'无成员管理权限',true);
+    listing=data;
+    manage(target);
+  }
+  window.GeoAccess = {start,members,ready:()=>!!user,request,check,projects,footer};
 })();

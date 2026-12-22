@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import mission, content
+from . import mission, content, research5
 import json
 import os
 from pathlib import Path
@@ -197,7 +197,7 @@ def preview(s,b):
     pool=[r for r in s['pool'] if r['id'] not in exclude]
     seed=int(b.get('seed',20261216))
     n,d=int(b.get('base',6)),int(b.get('diagnostic',2))
-    rows=qs.select(s,pool,n,d,seed,spread) if skill else f.sample(pool,n,d,seed)
+    rows=qs.select(s,pool,n,d,seed,spread,b.get('fill') is True) if skill else f.sample(pool,n,d,seed)
     if 'selected' in b:
         member={x['id']:x for x in pool}
         keep={x['id']:x for x in rows}
@@ -214,7 +214,7 @@ def preview(s,b):
     scope='仅原问 · 原生搜索可用'
     if any(model.startswith('ark/') for model in targets):
         scope+=' · '+('豆包助手联网' if ark=='ai_search' else '豆包原搜索')
-    extra=dict(coverage=qs.coverage(s,pool,rows),skillHash=skill['hash'],restore=sorted(set(restore)),spread=spread) if skill else {}
+    extra=dict(coverage=qs.coverage(s,pool,rows),skillHash=skill['hash'],restore=sorted(set(restore)),spread=spread,fill=b.get('fill') is True) if skill else {}
     return dict(**extra,id=uid('plan'),at=now(),arkSearch=ark,rows=rows,seed=seed,models=targets,batches=[list(v.query_ids) for v in batches],
                 calls=sum(v.calls for v in batches),mode='native',scope=scope,hash=digest([rows,targets,seed,ark]),
                 revision=s['rev']+1,excluded=exclude,criteria=str(b.get('criteria',''))[:400],version=s['version'],poolHash=digest(pool),stage=s['id'])
@@ -245,6 +245,8 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a=='record5':
+        return research5.record(s,b,G.media_load(p))
     if a.startswith('method'):
         import sys
         return methods.change(sys.modules[__name__],c,s,b)
@@ -363,8 +365,9 @@ def change(c,p,s,b):
         r=s['answers'][b['id']]
         checked(r['kind']=='collect' or a=='follow','仅可复测首答')
         text=checked(r.get('next'),'没有可用自然追问') if a=='follow' else r['question']
-        checked(not any(x.get('parent')==r['id'] and x['kind']==a for x in s['answers'].values()),'已执行')
-        jobs=[make(a,model=r['model'],text=text,qid=r['qid'],parent=r['id'])]
+        previous=[x for x in s['answers'].values() if x.get('parent')==r['id'] and x['kind']==a]
+        checked(not previous or a=='repeat' and b.get('previous')==len(previous),'已执行，请刷新后确认新的复测轮次')
+        jobs=[make(a,model=r['model'],text=text,qid=r['qid'],parent=r['id'],previous=len(previous))]
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
@@ -396,8 +399,8 @@ def change(c,p,s,b):
             checked(j['kind']!='collect' or (j.get('manifest')==s['manifests'][-1]['id'] and not any(
                 r['kind']=='collect' and r['qid']==j['qid'] and r['model']==j['model'] for r in s['answers'].values()
             )),'题单过期或已采集')
-            checked(j['kind'] not in ('follow','repeat') or not any(r['kind']==j['kind'] and r.get('parent')==j.get('parent') for r in s['answers'].values()),'已执行该补充观察')
-            item=make(j['kind'],**{k:j[k] for k in ('qid','ids','model','channel','text','parent','batch','manifest') if k in j})
+            checked(j['kind'] not in ('follow','repeat') or sum(r['kind']==j['kind'] and r.get('parent')==j.get('parent') for r in s['answers'].values())==j.get('previous',0),'已执行该补充观察')
+            item=make(j['kind'],**{k:j[k] for k in ('qid','ids','model','channel','text','parent','batch','manifest','previous') if k in j})
             j['replaced']=item['id']
             jobs.append(item)
     else:
@@ -667,6 +670,7 @@ def view(p,sid,after=0):
             report['stale']=report['hash']!=fingerprint
         for r in s['signals']:
             r.pop('raw',None)
+        research5.present(s)
         for r in s['answers'].values():
             r['refN']=len(r.pop('refs'))
             r.pop('answer')
@@ -694,7 +698,7 @@ def chat(p,stage_id='',question=''):
                         matches=summary['matches'],reports=len(latest['reports']))
         reports=[dict(type=ed.MODES[e['spec']['mode']],focus=e['spec']['focus'],version=e['number'],frozen=bool(e['report']),
                       chapters=[r['title'] for r in e['chapters']],changed=ed.changed(s,e)) for e in s.get('editions',[])[-3:]]
-        return dump(dict(background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
+        return dump(dict(workspaceNotes=research5.context(s),background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
             mission=mission.states(s) if s.get('mission') else None,brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
             gaps=s['gaps'],reports=len(s['reports'])))
 

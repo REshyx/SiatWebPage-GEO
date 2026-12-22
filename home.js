@@ -40,6 +40,7 @@
   mobile.addEventListener('change',hideOverlay);
   function active(k){
     hideOverlay();
+    window.Geo5?.active(k);
     $('desk').dataset.view=k;
     $('overview').hidden=k!=='overview';
     $('g-space').hidden=k!=='chat'||$('chat-view').hidden;
@@ -83,11 +84,9 @@
       compare+'<div class="g-ask"><small>继续问研究助手</small><div class="g-btns">'+
       (s.mission?'<button data-mission="locate">查看首报任务</button>':ask('帮我做一份'+s.brand+'的用户提问洞察报告。'))+(unresolved?ask('为什么有 '+unresolved+' 对不可比？'):'')+ask(n?'哪些判断仍缺证据？':'这次应该先研究哪些需求？')+ask('下一轮最值得核对什么？')+'</div></div></div>';
   }
-  function home(s,project){
-    if(!s)return '<div class="g-intro"><div class="g-label">GEO　/　研究助手</div><h1>从一个研究问题开始</h1><p>'+esc(project)+' · 可以说“帮我做一份某品牌的用户提问洞察报告”，也可以先建立委托，选用客户资料。</p><div class="g-btns">'+open('create','建立研究委托')+ask('帮我从现有资料里梳理业务和研究空白')+'</div></div>';
-    return panel(s);
-  }
+  function home(s,project){return Geo5.home(s,project);}
   function draw(s,project,data){
+    Geo5.draw(s,project);
     GeoOverview.draw(s,project);
     const side=$('study-side'),picker=$('st-switch');
     picker.hidden=!s;

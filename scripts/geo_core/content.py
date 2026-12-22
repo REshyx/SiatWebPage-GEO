@@ -31,10 +31,13 @@ def tools():
         parameters=dict(type='object',properties=props,required=['kind','title','prompt','refs'],additionalProperties=False)))]
 
 def sources(s):
+    from .research5 import active_facts
     out = {}
     docs = s.get('sourceCopies') or ([dict(name=s['source'],text=s['material'])] if s.get('source') else [])
     for i,doc in enumerate(docs,1):
         out['D'+str(i)] = dict(type='用户提供',title=doc['name'],excerpt=doc['text'][:420],hash=digest(doc['text']))
+    for x in active_facts(s).values():
+        out[x['code']]=dict(type='核验事实',title=x['name'],excerpt=x['text']+' · '+x['source'],hash=digest(x))
     for k,code in codes(s).items():
         a = s['answers'][k]
         out[code] = dict(type='模型原答',title=a['question'],excerpt=(a.get('quote') or a['answer'])[:420],
@@ -69,12 +72,12 @@ def audit(item,refs):
     bound = {r['code']:r for r in item['refs']}
     if not bound:
         warnings.append('未关联来源，请核实对外陈述')
-    elif not any(r['type'] in ('用户提供','网页正文') for r in bound.values()):
+    elif not any(r['type'] in ('用户提供','网页正文','核验事实') for r in bound.values()):
         warnings.append('仅有原答或检索摘要，请补充可核实的事实来源')
     for key,r in bound.items():
-        if key.startswith(('D','E')) and refs.get(key,{}).get('hash')!=r['hash']:
+        if key.startswith(('D','E','V')) and refs.get(key,{}).get('hash')!=r['hash']:
             warnings.append(key+' 已变化或不在本次范围，请重新选择')
-    unknown = sorted(set(re.findall(r'\[([DESF]\d+)\]',text))-bound.keys())
+    unknown = sorted(set(re.findall(r'\[([DESFV]\d+)\]',text))-bound.keys())
     if unknown:
         warnings.append('正文编号未关联：'+'、'.join(unknown))
     if re.search(r'全网第一|唯一|绝对|百分之百|100%|最强|保证效果|行业第一',text):

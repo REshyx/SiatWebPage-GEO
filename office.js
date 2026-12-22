@@ -130,6 +130,7 @@
    if(ticket){try{await api('login',{ticket});}catch(e){error=e.message;render();return;}}
    await refresh();
  }
+ window.GeoTeam5=open;
  dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
  document.addEventListener('geo-context',()=>{if(dialog.open&&ctx)close();});
  window.addEventListener('hashchange',()=>{if(dialog.open)close();});

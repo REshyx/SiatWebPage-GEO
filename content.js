@@ -99,6 +99,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     form.refs=(x.refs||[]).map(r=>r.code||r);
     defaults();tab='edit';dirty=false;message='';
   }
+  let destination="";
   function mount(){
     const slot=$('cs-slot');
     if(!slot||!stage())return;
@@ -116,6 +117,14 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       const changed=force||!!target||!db||JSON.stringify(next)!==JSON.stringify(db);
       db=next;
       if(!form.kind)edit({kind:'copy'});
+      if(destination){
+        const dest=destination;destination='';
+        if(['copy','image','video','script'].includes(dest)){
+          if(form.kind!==dest)edit({kind:dest});
+          tab='edit';
+        }else tab=dest;
+        draw(true);
+      }
       if(target){
         const row=entry(target);
         if(row)edit(row);
@@ -226,12 +235,18 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   function draw(top=false){
     if(!db)return;
     root.dataset.mode=tab;
+    const section=tab==='edit'?({script:'video'}[form.kind]||form.kind):['board','assets'].includes(tab)?'assets':['plan','film'].includes(tab)?'video':'library';
+    root.dataset.section=section;
+    if(visible())window.Geo5?.active(section);
+    const shortcuts={library:['library','gallery'],assets:['assets','board'],video:['edit','plan','film'],copy:[],image:[]}[section];
     const focused=root.contains(document.activeElement)?document.activeElement:null;
     const cursor=focused?.selectionStart, end=focused?.selectionEnd;
     const drafts=rows().filter(x=>!x.file),done=rows().filter(x=>x.file);
     const list=tab==='library'?drafts:done;
-    root.innerHTML='<div class="cs-bar">'+[['edit','创作'],...(db.videoPlans?[['plan','短片方案']]:[]),['board','标杆拆解'],['film','简单成片'],['library','稿件与任务 '+drafts.length],['gallery','成品 '+done.length],['assets','项目素材']].map(([v,t])=>action('Tab',t,v,v===tab)).join('')+
-      action('Reload','刷新')+'</div><div role="status" class="cs-message">'+esc(message)+'</div>'+
+    root.innerHTML='<div class="cs-bar">'+[['edit','创作'],...(db.videoPlans?[['plan','短片方案']]:[]),['board','标杆拆解'],['film','简单成片'],['library','稿件与任务 '+drafts.length],['gallery','成品 '+done.length],['assets','项目素材']].filter(([v])=>!window.Geo5||shortcuts.includes(v)).map(([v,t])=>action('Tab',v==='edit'?'分镜与片段':t,v,v===tab)).join('')+
+      (window.Geo5&&['copy','image'].includes(section)?action('New','＋ 新建'+titles[section],section):'')+
+      (window.Geo5&&section==='library'?'<button data-go5="form:publish">登记上线</button><button data-go5="form:metric">创意表现</button><button data-go5="strategy">上线记录</button>':'')+
+      (window.Geo5&&section==='video'?'<button data-go5="form:shot">分镜核验</button>':'')+action('Reload','刷新')+'</div><div role="status" class="cs-message">'+esc(message)+'</div>'+
       (tab==='plan'?vp.screen():tab==='film'?film.editor():tab==='board'?(db.videoPlans?'<div class="vp-tools">'+action('PRefs','标杆库与登记')+'</div>':'')+film.board():tab==='edit'?editor():tab==='assets'?assets():list.length?gallery(list):card(tab==='gallery'?'还没有图片或视频成品':'还没有稿件',note('可以自己填写，或让工作台根据资料起草。')+action('Tab','开始创作','edit',true)));
     if(tab==='plan')vp.bind();
     film.showBrief(root,form.web);
@@ -368,7 +383,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       draw(true);return;
     }
     if(a==='Open'||a==='New'||a==='Image'||a==='Video'){
-      if(a==='New'&&form.kind===k&&!form.id&&!dirty)return;
+      if(a==='New'&&form.kind===k&&!form.id&&!dirty&&tab==='edit')return;
       if(!abandon())return;
       if(a==='Open')edit(entry(k));
       else if(a==='New')edit({kind:k});
@@ -477,5 +492,8 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     e.stopPropagation();
     act(b.dataset.act.slice(2),b.dataset.key).catch(err=>{message=err.message;draw(true);});
   });
-  return {mount,reset,topic:x=>{topic=x;},canLeave,take(){const value=transfer;clearTransfer();return value;},open(id){if(owner===path('content')&&!abandon())return false;target=id;return true;}};
+  return {section:()=>destination||root.dataset.section,navigate(k){
+    if(working||dirty&&form.kind!==k&&['copy','image','video','script'].includes(k)&&!abandon())return false;
+    destination=k;return true;
+  },mount,reset,topic:x=>{topic=x;},canLeave,take(){const value=transfer;clearTransfer();return value;},open(id){if(owner===path('content')&&!abandon())return false;target=id;return true;}};
 };
