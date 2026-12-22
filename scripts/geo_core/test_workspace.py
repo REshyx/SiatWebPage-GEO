@@ -97,6 +97,56 @@ class TestStage(TestCase):
         self.assertEqual(len(self.load()['cells']),1)
         self.assertEqual(self.load()['schedules']['p']['status'],'结束')
 
+    def test_draft_validation_never_blocks_question_records(self):
+        self.plan()
+        s=self.load()
+        s['editions']=[dict(id='incompatible',pack={},series='v',number=1,spec={},
+                            at=f.now(),parent='',report=None,review=None,chapters=[])]
+        with w.db(True) as c:
+            w.save(c,s,'test')
+        with patch.object(w.ed,'audit',side_effect=ValueError('old length limit')):
+            page=w.view(self.p,self.sid)['stage']
+        self.assertEqual(page['unavailableEditions'],['incompatible'])
+        self.assertEqual(page['pool'],s['pool'])
+        self.assertEqual(self.load()['editions'],s['editions'])
+
+    def test_copy_design_is_not_a_dispatch(self):
+        self.plan()
+        self.cmd('preview',seed=24,base=3,diagnostic=2,models=self.load()['models'])
+        original=self.load()
+        m=original['manifests'][-1]
+        args=dict(op='batch',sourceStage=self.sid,manifest=m['id'],taskGroup='基线',
+                  taskName='第二组',taskDate='2026-12-23',models=m['models'][:2],arkSearch='web_search')
+        res=self.cmd('suite',**args)
+        with w.db() as c:
+            new=w.get(c,res['stage'])
+            listing=w.sampling.index(w,c,new)['batches']
+        self.assertEqual(len(listing),2)
+        self.assertEqual(listing[0]['task'],'基线')
+        draft=new['manifests'][0]
+        self.assertEqual(draft['rows'],m['rows'])
+        self.assertEqual(draft['calls'],len(m['rows'])*2)
+        self.assertEqual(new['grants']+new['cells'],[])
+        self.assertFalse(new['answers'])
+        self.assertNotIn('started',draft)
+        fixed=[r['id'] for r in m['rows'] if r['base']]
+        for bad in ([fixed[0]],['missing'],['4','4']):
+            with self.assertRaises(ValueError):
+                self.cmd('suite',**args,strategy='手动',diagnosticIds=bad)
+        k=next(x['id'] for x in original['pool'] if x['id'] not in fixed)
+        other=self.cmd('suite',**args,strategy='手动',diagnosticIds=[k])
+        with w.db() as c:
+            copy=w.get(c,other['stage'])
+        selected=copy['manifests'][0]
+        self.assertEqual([x['id'] for x in selected['rows']],fixed+[k])
+        self.assertEqual(selected['calls'],8)
+        self.assertEqual(original,self.load())
+        with self.assertRaises(FileNotFoundError):
+            self.cmd('suite',**dict(args,sourceStage='missing'))
+        self.sid=other['stage']
+        self.cmd('start',manifest=selected['id'],calls=8)
+        self.assertEqual(len(self.load()['cells']),8)
+
     def test_documents_are_scoped_and_frozen(self):
         raw={'甲':'甲业务\n电话 12345678','乙':'乙服务','丙':'未授权'}
         self.g.list_sources=lambda p:[dict(name=n) for n in raw]

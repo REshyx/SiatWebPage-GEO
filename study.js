@@ -179,7 +179,24 @@
     return card('提问研究 · '+q.version,h);
   }
 
+  const questions=window.QuestionDesk?.({esc,short,btn,opt,request,path,stage:()=>s,
+    error:message=>{if($('st-alert'))$('st-alert').textContent=message;},
+    async send(args){
+      if(pending||$('btn-send').disabled||!studio.canLeave())throw Error('请先保存编辑或等待当前操作完成。');
+      const before=stage;
+      await send('suite',args,'sample');
+      if(lastError||stage===before)throw Error(lastError||'未建立新批次，请刷新后重试。');
+    },
+    openAnswer(id,sid,target){
+      if(id)return act('open','ref:'+stage+':answer:'+id);
+      const picker=$('st-switch');
+      picker.value=sid;
+      if(!picker.value){picker.value=stage;throw Error('批次列表已变化，请刷新后再试。');}
+      picker.dispatchEvent(new CustomEvent('change',{detail:{target}}));
+    }
+  });
   function pool(){
+    if(questions&&(s.raw.length||s.pool.length||s.questionSkill))return questions.pool();
     if(!s.brief)return card('还需要一段业务简述',note('可以手写简述，也可以先让模型根据现有资料梳理业务。')+btn('tab','前往业务与资料',true,'scope'));
     const sim=s.pool.filter(x=>x.origin==='模拟');
     let h=!s.raw.length&&!live()&&!s.questionSkill?card('选择出题方式 · 三家轻量模型',field('count','每家生成 5 至 40 条',s.count,'number')+
@@ -196,29 +213,33 @@
   }
 
   function sample(){
-    if(s.questionSkill&&!s.questionSkill.review)return card('等待提问研究复核',btn('tab','查看研究进度',true,'pool'));
-    if(!s.pool.length)return btn('tab','先生成问题',true,'pool');
+    const manager=questions?.sample()||'';
+    if(s.questionSkill&&!s.questionSkill.review)return manager+card('等待提问研究复核',btn('tab','查看研究进度',true,'pool'));
+    if(!s.pool.length)return manager+btn('tab','先生成问题',true,'pool');
     const m=manifest();
-    let h='';
+    let h=manager;
     if(!m?.started){
-      h+=card('独立公开信号',note('联想不能证明真实搜索量或投诉。核实相关性后可将原文加入候选。')+s.signals.map((r,i)=>'<details><summary>'+esc(r.channel)+' · '+(r.error?'未采到':r.items.length+' 条')+'</summary>'+note(r.at+' · '+(r.sha256||r.error))+'<a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">复查来源</a>'+r.items.map((x,n)=>Suite.blocked(r.channel,x)?note(x+' · 已排除'):'<div class="st-row"><span>'+esc(x)+'</span>'+btn('signal',s.pool.some(q=>q.text===x)?'已收录':'加入',false,i+'-'+n)+'</div>').join('')+'</details>').join('')+
-      '<details><summary>另加顾问问题</summary>'+field('extra','问题')+field('intent','主意图')+btn('extra','加入候选')+'</details>');
+      if(m)h+='<details class="q-config"><summary>调整抽样、分层及平台</summary>';
+      h+='<details class="q-config"><summary>补充候选题 · 公开联想与人工输入</summary>'+card('独立公开信号',note('联想不能证明真实搜索量或投诉。核实相关性后可将原文加入候选。')+s.signals.map((r,i)=>'<details><summary>'+esc(r.channel)+' · '+(r.error?'未采到':r.items.length+' 条')+'</summary>'+note(r.at+' · '+(r.sha256||r.error))+'<a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">复查来源</a>'+r.items.map((x,n)=>Suite.blocked(r.channel,x)?note(x+' · 已排除'):'<div class="st-row"><span>'+esc(x)+'</span>'+btn('signal',s.pool.some(q=>q.text===x)?'已收录':'加入',false,i+'-'+n)+'</div>').join('')+'</details>').join('')+
+      '<details><summary>另加顾问问题</summary>'+field('extra','问题')+field('intent','主意图')+btn('extra','加入候选')+'</details>')+'</details>';
       h+=card('冻结抽样范围 · '+s.pool.length+' 条候选',(s.questionSkill?note('提问研究建议排除 '+s.questionSkill.excluded.length+' 题。可在逐题调整中勾选恢复。补题只参加诊断，先按复核建议选题，不足时沿用原评分排序。')+btn('tab','查看研究依据',false,'pool'):'')+note('按来源和点名条件分层，层内按意图规模的平方根分配基准题。诊断题独立选，重合题只采一次。')+
         '<div class="st-row">'+field('base','基准题数',m?.rows.filter(x=>x.base).length||6,'number')+field('diag','诊断题数',m?.rows.filter(x=>x.diagnostic).length??2,'number')+field('seed','随机种子',m?.seed||20261216,'number')+'</div>'+
         '<label>豆包联网方式<select id="st-arkSearch">'+opt('ai_search','豆包助手联网（约 ¥0.20/次）',!m||m.arkSearch==='ai_search')+opt('web_search','原搜索（对照）',m&&m.arkSearch!=='ai_search')+'</select></label>'+
         (s.questionSkill?'<label><input type="checkbox" id="st-fill" '+(!m||m.fill?'checked':'')+'> 优先补基准题未覆盖的目标，题目不重复</label><label><input type="checkbox" id="st-spread" '+(m?.spread?'checked':'')+'> 关闭补缺后，诊断题分散覆盖</label>'+note('按模型优先顺序，先选能增加诊断目标的题，再按原顺序补足。基准题保持独立。'):'')+
         field('criteria','入选依据',m?.criteria||'')+'<details><summary>逐题调整范围 · 勾选纳入</summary>'+s.pool.map(x=>'<label><input type="checkbox" id="st-sel-'+esc(x.id)+'" '+((m?.excluded??s.questionSkill?.excluded??[]).includes(x.id)?'':'checked')+'> '+esc(x.id+'　'+x.text)+(s.questionSkill?.excluded.includes(x.id)?' '+tag('建议排除 · 勾选恢复'):'')+'</label>').join('')+'</details>'+
         '<div class="st-row">'+(s.models||[]).map((model,i)=>'<label><input type="checkbox" id="st-platform'+i+'" '+(!m||m.models.includes(model)?'checked':'')+'>'+esc(short(model))+'</label>').join('')+'</div>'+note('专项研究需要三家模型的完整同题基线。减少平台后仍可做原答核对和首报。')+btn('preview','预演题单 · 不发请求',true));
+      if(m)h+='</details>';
     }
     if(m){
-      if(m.coverage)h+=card('本次题单覆盖 · '+m.coverage.filter(c=>c.selected.length).length+' / '+m.coverage.length+' 项',note((m.fill?'已按基准题补缺。':m.spread?'诊断优先覆盖不同目标。':'诊断按模型原排序。')+(m.restore?.length?'已恢复 '+m.restore.join('、')+'。':'')+'按复核时标注的题号核对，后加或恢复的题未重新标注。')+
+      if(m.started)h+='<details class="q-config"><summary>查看抽样概率、覆盖与入选依据</summary>';
+      if(m.coverage)h+=card('本次题单覆盖 · '+m.coverage.filter(c=>c.selected.length).length+' / '+m.coverage.length+' 项',note((m.design?'选题方案 · '+m.design+'。':m.fill?'已按基准题补缺。':m.spread?'诊断优先覆盖不同目标。':'诊断按模型原排序。')+(m.restore?.length?'已恢复 '+m.restore.join('、')+'。':'')+'按复核时标注的题号核对，后加或恢复的题未重新标注。')+
         m.coverage.map(c=>'<div class="st-line">'+esc(c.target)+' '+tag(c.selected.length?'入选 '+c.selected.join('、'):c.candidates.length?'有候选，未入选':'无合格候选')+'</div>').join(''));
       h+=card('清单 '+s.manifests.length+'　·　'+m.rows.length+' 题 × '+m.models.length+' 家',note(m.scope+'　'+m.batches.map(x=>x.length*m.models.length).join(' + ')+' = '+m.calls+' 次')+
         (m.started?btn('tab','查看已返回的回答',true,'answer'):field('calls','本轮授权上限（请求次数）',m.calls,'number')+btn('start','按清单采集 · '+m.calls+' 次',true))+
         m.rows.map(x=>'<div class="st-line">'+tag(x.id)+' '+esc(x.text)+note([x.origin,x.intent,x.base?'基准 · 层内入样概率 '+(100*x.prob).toFixed(1)+'%':'',x.diagnostic?'诊断 · '+x.why:''].filter(Boolean).join('　'))+
          (s.status==='paused'&&s.cells.some(j=>j.qid===x.id&&j.state==='queued')?btn('prioritize','优先执行',false,x.id):'')+'</div>').join(''));
     }
-    return h;
+    return h+(m?.started?'</details>':'');
   }
 
   function evidence(){
@@ -236,6 +257,7 @@
       (r.refs.length?'':note('无引用'))+'<details><summary>检索过程</summary><div class="st-answer">'+esc(JSON.stringify(r.trace,null,2))+'</div></details>');
     return h;
   }
+  const shortStampQ=t=>new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
   function answer(){
     if(detail)return '<div class="v-detail">'+evidence()+'</div>';
     const all=Suite.filter(answers()), first=all.filter(r=>r.kind==='collect');
@@ -262,7 +284,7 @@
     for(const q of lookup.values()){
       const part=all.filter(a=>a.qid===q.id);
       if(!part.length)continue;
-      h+='<div class="obs-block" data-question="'+esc(q.text)+'">'+card(esc(q.id+'　'+q.text),part.map(a=>'<div class="st-line" data-observation="'+esc(a.id)+'"><div class="st-row"><span>'+tag(codes.get(a.id))+' '+esc(channel(a))+' · '+esc(tasks[a.kind])+' · '+esc(a.label)+'</span>'+btn('detail','查看原答 · '+a.refN+' 条来源',false,a.id)+'</div>'+
+      h+='<div class="obs-block" data-question="'+esc(q.text)+'">'+card(esc(q.id+'　'+q.text),part.map(a=>'<div class="st-line" data-observation="'+esc(a.id)+'"><div class="st-row"><span>'+tag(codes.get(a.id))+' '+esc(channel(a))+' · '+esc(tasks[a.kind])+' · '+esc(a.label)+'</span>'+btn('detail','查看原答 · '+a.refN+' 条来源',false,a.id)+'</div>'+note(shortStampQ(a.at)+' · '+search(a.searchMode)+' · '+(a.queries?.length?'检索词 '+a.queries.join(' / '):'检索词未知')+' · 正式引用 '+(a.sources5||[]).filter(x=>x.depth==='cited'&&x.via!=='text').length+' 条')+
         (a.quote?'<div class="st-quote">'+GeoText.md(a.quote)+'</div>':'')+note(a.reason||'尚未核定')+'</div>').join(''))+'</div>';
     }
     return h;
@@ -301,8 +323,10 @@
     h+='<div id="st-alert" role="alert"></div><div id="st-scroll">';
     if(fail.length&&!['create','content'].includes(tab))h+=card(fail.length+' 项待处理',note([...new Set(fail.map(j=>failText(j.error)))].join(' · '))+btn('retry','仅重试失败项 · '+fail.length+' 次'));
     const renderer=({create,scope,plan,content,pool,sample,answer,report,special:addon.body,editions:editions.body,methods:methods.body,log})[tab];
+    if(s?.unavailableEditions?.length&&['books','versions','report','editions'].includes(tab))
+      h+=note('有 '+s.unavailableEditions.length+' 份报告未通过当前版本校验，暂时无法显示。原稿已保留，其他批次可继续使用。');
     h+=Suite.header(tab,detail);
-    if(s&&!(tab==='answer'&&detail))h+=window.Geo5?.extra(tab)||'';
+    if(s&&!(tab==='answer'&&detail)&&!(questions&&tab==='pool'))h+=window.Geo5?.extra(tab)||'';
     h+=renderer?renderer():Geo5.page(tab);
     parkFiles();
     dialog.innerHTML=h+'</div>';
@@ -317,6 +341,7 @@
       $('src-slot').append(filesPanel);filesPanel.hidden=false;choose();
     }
     window.Geo5?.after();
+    questions?.after(tab);
     GeoOverview.filterAnswers();
     if(tab==='methods'){
       const section=dialog.querySelector('.mt-nav .primary')?.dataset.key;
@@ -430,6 +455,12 @@
     }
     if(a==='extra')return send('candidate',{text:val('extra'),intent:val('intent')});
     if(a==='preview')return send(a,{models:s.models?.filter((_,i)=>$('st-platform'+i)?.checked!==false),...(s.questionSkill?{fill:!!$('st-fill')?.checked,spread:$('st-spread').checked,restore:s.questionSkill.excluded.filter(id=>$('st-sel-'+id).checked)}:{}),arkSearch:val('arkSearch'),base:num('base'),diagnostic:num('diag'),seed:num('seed'),criteria:val('criteria'),excluded:s.pool.filter(x=>!$('st-sel-'+x.id).checked).map(x=>x.id)});
+    if(a==='start'){
+      const m=manifest();
+      if(num('base')!==m.rows.filter(x=>x.base).length||num('diag')!==m.rows.filter(x=>x.diagnostic).length||
+        num('seed')!==m.seed||val('criteria')!==(m.criteria||'').trim()||
+        s.pool.some(x=>$('st-sel-'+x.id).checked===(m.excluded||[]).includes(x.id)))throw Error('题单参数已调整，请先重新预演。');
+    }
     if(a==='start'&&s.questionSkill&&($('st-fill').checked!==!!manifest().fill||$('st-spread').checked!==!!manifest().spread))throw Error('诊断题策略已调整，请重新预演。');
     if(a==='start'&&s.models?.some((m,i)=>$('st-platform'+i).checked!==manifest().models.includes(m)))throw Error('选择的平台已变化，请重新预演。');
     if(a==='start'&&val('arkSearch')!==(manifest().arkSearch||'web_search'))throw Error('豆包联网方式已调整，请重新预演题单。');
@@ -459,7 +490,7 @@
       request(path('workspace').split('?')[0]+'?stage='+encodeURIComponent(wanted)).then(result=>{
         if(!data.stages?.some(x=>x.id===wanted))return;
         ++sequence;clearTimeout(timer);addon.reset();editions.reset();methods.reset();draft={};intent=selectionOwner='';
-        studio.reset();stage=wanted;if(!tab||tab==='create')tab='scope';detail=null;lastError='';s=result.stage;data=result;lastStage=stage;
+        studio.reset();stage=wanted;if(['pool','sample','answer','recall'].includes(e.detail?.target))tab=e.detail.target;else if(!tab||tab==='create')tab='scope';detail=null;lastError='';s=result.stage;data=result;lastStage=stage;
         GeoHome.draw(s,project,data);document.dispatchEvent(new CustomEvent('geo-context'));
         if(dialog.open)render(true);
         if(live())timer=setTimeout(refresh,3000);

@@ -62,7 +62,7 @@ panel=(title,h,fn)=>{
  f.onsubmit=e=>e.preventDefault();f.oninput=update;f.onchange=update;update();return f;
 };
 const actions={
- scope:'scope signals history',docs:'history',facts:'fact verify impact',pool:'map bank signals reuse',sample:'batch swap map export',answer:'compare external verify export',
+ scope:'scope signals history',docs:'history',facts:'fact verify impact',pool:'map signals demand',sample:'swap export',answer:'compare external verify export',
  plan:'tasks budget scope history',log:'budget tasks history',behavior:'bank map demand',recall:'trace compare external',roles:'entities verify compare',special:'trace entities convert',
  strategy:'tasks convert review online',evidence:'trace sources verify impact',content:'convert attach bind review online',monitor:'schedule online stats external',compare:'compare trend verify online',books:'brief reports models',versions:'reports review impact',editions:'models brief reports',report:'models reports',methods:'tasks budget'
 },titles={history:'历史回放',scope:'范围与修订',signals:'联想去噪',batch:'新建批次',tasks:'关联任务',budget:'用量与预算',bank:'原问题库',reuse:'复用题目',map:'原问反查',swap:'替换与回退',export:'批量导出',compare:'两期对照',external:'App / Web 样本',entities:'实体归并',trace:'检索路径',sources:'同源与主张',fact:'核验事实',verify:'自动取证',impact:'变更影响',models:'模型分工',brief:'跨批次简报',reports:'简报与审读',convert:'发现转创作',review:'验收与退改',attach:'补挂依据',bind:'片段与事实',online:'上线回查',schedule:'计划与限额',stats:'引荐与播放',trend:'平台趋势',demand:'漏题分析'};
@@ -76,6 +76,7 @@ function header(k,detail){
  if(!s||k==='create')return '';
  const tools=(actions[k]||'').split(' ').filter(Boolean);
  let h='<div class="s-strip">'+b('history',(s.taskName||s.brand)+' · '+chosen.length+' 批 ▾')+b('assistant','交给 AI')+b('quick',quick?'切到专业':'切到常用')+'<button class="s-all" data-go5="more" type="button">全部模块 ▾</button></div>';
+ if(['pool','sample'].includes(k))return h.slice(0,-6)+(quick?b('more','更多操作'):tools.map(id=>b(id,titles[id])).join(''))+'</div>';
  if(detail)return h+'<div class="s-strip">'+b('geo','地域与改判记录',detail.id)+b('trace','检索路径',detail.id)+b('compare','两期对照')+b('convert','转创作',detail.id)+'</div>';
  h+='<div class="s-strip">'+tools.slice(0,quick?2:tools.length).map(k=>b(k,titles[k])).join('')+(quick&&tools.length>2?b('more','更多操作'):'' )+'</div>';
  if(k==='answer')h+='<div class="s-strip" id="scope51">'+field('date','日期',pickDate,'date')+select('task','任务',[['','全部任务'],...unique(A().map(task))],pickTask)+b('reset','清除')+'</div>';

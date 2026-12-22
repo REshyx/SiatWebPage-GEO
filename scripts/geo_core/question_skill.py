@@ -85,8 +85,19 @@ def run(g,s,j,log):
         context.update(focus=s['mission']['focus'])
     if kind=='qScope':
         obj=ask(g,s,j,log,'scope',dict(context,brief=s['brief']),
-                '{"brief":"给出题者的独立业务简述，300字内","hypothesis":"客群、触发、条件组合和关联假设，300字内","test":"可观察的判断及反例","unknown":"证据不足处"}',2000,.3)
-        return {k:string(obj,k,800) for k in ('brief','hypothesis','test','unknown')}
+                '{"brief":"给出题者的独立业务简述，300字内","hypothesis":"客群、触发、条件组合和关联假设，300字内","test":"可观察的判断及反例","unknown":"证据不足处","dimensions":{"people":["客群"],"triggers":["触发情境"],"criteria":["选择条件"]}}。每个维度列出至多五条短语，逐字摘自 hypothesis，不预设需求权重。',2200,.3)
+        result={k:string(obj,k,800) for k in ('brief','hypothesis','test','unknown')}
+        dims=obj.get('dimensions')
+        if isinstance(dims,dict):
+            excerpts={}
+            for key in ('people','triggers','criteria'):
+                values=dims.get(key)
+                if isinstance(values,list):
+                    excerpts[key]=list(dict.fromkeys(x.strip() for x in values if isinstance(x,str)
+                                        and 0<len(x.strip())<=36 and x.strip() in result['hypothesis']))[:5]
+            if any(excerpts.values()):
+                result['dimensions']=excerpts
+        return result
     pool={x['id']:x for x in s['pool']}
     context.update(scope=q['scope'],questions={i:[x['text'],x['intent']] for i,x in pool.items()})
     if kind=='qAudit':

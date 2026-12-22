@@ -162,6 +162,8 @@ def change(w,c,p,s,b):
     w.guard_wave(s)
     checked(s.get('mission',{}).get('state') not in mission.LIVE,'请先将工作台任务交还人工')
     op=b['op']
+    if op=='batch' and b.get('sourceStage'):
+        return w.sampling.copy_batch(w,c,p,s,b)
     if op in ('fork','batch'):
         return fork(w,p,s,b)
     if s.get('mission',{}).get('state')=='plan':

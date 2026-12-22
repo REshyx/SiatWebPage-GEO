@@ -300,3 +300,24 @@ test('Marked renders lists, code, links and horizontally scrollable tables',t=>{
   d.innerHTML=w.GeoText.evidence('## 对照\n\n- **测试**\n- [引用](https://example.org)\n\n| 问 | 答 |\n|---|---|\n|一|二|\n\n    hello');
   assert.equal(d.querySelectorAll('h2,li,strong,a,.md-table-scroll table,pre code').length,7);
 });
+
+test('Study distribution counts original prompts, links their merged candidate and ignores supplements',t=>{
+  const w=page(t),d=w.document;
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  w.eval(read('questions.js'));
+  const s={id:'demo',models:['a','b'],cells:[],manifests:[],brand:'样例店',answers:{},
+    raw:[{id:'A',text:'怎么送洗',model:'a'},{id:'B',text:'样例店送洗怎么约',model:'b'}],
+    pool:[{id:'A',text:'怎么送洗',members:['A','B'],intent:'取送',origin:'模拟'},
+          {id:'R',text:'补题',members:['R'],supplement:true,intent:'费用'}]};
+  const q=w.QuestionDesk({esc:x=>String(x??''),short:x=>x,stage:()=>s});
+  d.getElementById('study').innerHTML=q.pool();
+  assert.equal(d.querySelectorAll('.q-bar').length,1);
+  assert.equal(d.querySelectorAll('.q-raw').length,2);
+  d.querySelector('[data-q52=model][data-key=b]').click();
+  assert.equal(d.querySelectorAll('.q-raw').length,1);
+  d.querySelector('.q-raw').click();
+  const drawer=d.getElementById('q52-drawer');
+  assert.match(drawer.textContent,/候选 A/);
+  assert.match(drawer.textContent,/样例店送洗怎么约/);
+});

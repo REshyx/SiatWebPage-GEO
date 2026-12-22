@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import mission, content, research5, suite
+from . import mission, content, research5, suite, sampling
 import json
 import os
 from pathlib import Path
@@ -205,6 +205,11 @@ def preview(s,b):
         checked(isinstance(keys,list) and keys and set(keys)<=member.keys() and len(set(keys))==len(keys),'题单无效')
         checked({x['id'] for x in rows if x['base']}<=set(keys),'不能单独删减基准题，请调整抽样参数')
         rows=[keep[k] if k in keep else dict(member[k],base=False,diagnostic=True,prob=None,why='顾问指定') for k in keys]
+    extra=dict(coverage=qs.coverage(s,pool,rows),skillHash=skill['hash'],restore=sorted(set(restore)),spread=spread,fill=b.get('fill') is True) if skill else {}
+    return freeze_plan(s,b,rows,pool,exclude,seed,extra)
+
+
+def freeze_plan(s,b,rows,pool,exclude,seed,extra):
     ark=f.ark_search(b)
     targets=b.get('models',s['models'])
     batches=plan_batches([r['id'] for r in rows],targets,known_queries=[r['id'] for r in pool],
@@ -214,7 +219,6 @@ def preview(s,b):
     scope='仅原问 · 原生搜索可用'
     if any(model.startswith('ark/') for model in targets):
         scope+=' · '+('豆包助手联网' if ark=='ai_search' else '豆包原搜索')
-    extra=dict(coverage=qs.coverage(s,pool,rows),skillHash=skill['hash'],restore=sorted(set(restore)),spread=spread,fill=b.get('fill') is True) if skill else {}
     return dict(**extra,id=uid('plan'),at=now(),arkSearch=ark,rows=rows,seed=seed,models=targets,batches=[list(v.query_ids) for v in batches],
                 calls=sum(v.calls for v in batches),mode='native',scope=scope,hash=digest([rows,targets,seed,ark]),
                 revision=s['rev']+1,excluded=exclude,criteria=str(b.get('criteria',''))[:400],version=s['version'],poolHash=digest(pool),stage=s['id'])
@@ -645,6 +649,25 @@ def publish(c,s,r):
     s['reports'].append(dict(id=rid,at=now(),version=len(s['reports'])+1,pdf=bool(pdf),hash=digest(s['answers'])))
 
 
+def present_editions(s):
+    # A draft made by another writer version must not block collection and evidence.
+    # Do not relax audit, mutate persisted reports or expose their unvalidated content.
+    try:
+        ed.view(s)
+    except ValueError:
+        good,bad=[],[]
+        for item in s.get('editions',[]):
+            try:
+                ed.audit(item)
+                good.append(item)
+            except ValueError:
+                bad.append(item['id'])
+        if not bad:
+            raise
+        s.update(editions=good,unavailableEditions=bad)
+        ed.view(s)
+
+
 def view(p,sid,after=0):
     project=marker(p)
     response=dict(ok=True,project=project,stages=[],models=G.DEFAULT_PLATFORMS,
@@ -671,7 +694,7 @@ def view(p,sid,after=0):
                 'SELECT n,at,data FROM events WHERE stage=? ORDER BY n DESC LIMIT 200',(s['id'],)).fetchall())]
         mission.present(s)
         methods.view(c,s)
-        ed.view(s)
+        present_editions(s)
         ed.extras(s)
         lab.view(s)
         fingerprint=digest(s['answers'])
@@ -741,6 +764,8 @@ def http(h,parts,qs,body=None):
             return h._json(200,view(p,sid,after))
         with db() as c:
             s=get(c,sid,marker(p) or 'missing')
+            if op=='collections':
+                return h._json(200,sampling.index(sys.modules[__name__],c,s))
             if op=='suite':
                 if len(parts)==5:
                     return suite.download(sys.modules[__name__],h,c,s,parts[4],qs)
