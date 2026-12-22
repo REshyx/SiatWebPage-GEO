@@ -36,7 +36,7 @@ def checked(value, msg):
 
 
 def named(s, text):
-    return s['brand'].casefold() in text.casefold()
+    return any(v.casefold() in text.casefold() for v in [s['brand'],*s.get('aliases',[])] if v.strip())
 
 
 def ask(g, model, prompt, limit, temperature, log):
@@ -59,7 +59,7 @@ def ask(g, model, prompt, limit, temperature, log):
 
 def discover(g,s,log):
     prompt = '''梳理研究对象的业务，供模拟消费者或合作方提问。资料可能缺漏，仅有品牌名也可继续，未知写待核。提取业务场景、城市、服务对象、真实顾虑和限制，区分企业自述和推测。简述不得包含竞品名、频次、具体地址、个人信息、联系方式和内部经营数据。不要擅自推断有官网或已覆盖某地。输出 {"brief":"面向生成模型的简述，约二百字","lines":[{"name":"业务","basis":"资料依据或待核","uncertain":"需核查"}],"gaps":["研究空白"]}。输入\n'''
-    info = {k:s[k] for k in ('brand','goal','exclude','material')}
+    info = {k:s.get(k) for k in ('brand','goal','exclude','material','region','store','aliases','counter','matter')}
     if s.get('mission',{}).get('state')=='running':
         info['本轮关注']=s['mission']['focus']
     obj = ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump(info),2200,.2,log)
@@ -250,7 +250,7 @@ def review(g,s,ids,log):
     a=s['answers']
     inputs=[[i,a[k]['question'],a[k]['answer'][:6000]] for i,k in enumerate(ids)]
     prompt='''辨别答复是否真正涉及目标对象。每个答案一行，返回 {"rows":[[序号,标签,原答连续原文摘录,理由,其他同类品牌名数组,作为这位用户的下一步,自然追问]]}。标签仅限 未提及、提及、候选、明确推荐、劝退、主体待核。能够到店、如何下单或如何操作均为提及，质疑宣传并不等于劝退。明确劝阻选择才是劝退。只复述提问或介绍品牌为提及，列为可选商家为候选，只有明确正向建议选择目标才算明确推荐。否定或无法确认不构成推荐。地理、品类、主体可能混淆时优先主体待核。摘录限原答内连续原文一百字内，包含目标名和判断措辞，未提及留空。其他同类品牌必须在原文出现。模拟用户根据实际答复决定 继续问、另查、结束，只有仍有明确缺口且有必要时才继续问一句。目标及企业自述仅用于辨别主体。'''
-    obj=ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump([s['brand'],s['brief'],inputs]),4000,.1,log)
+    obj=ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump([s['brand'],s['brief'],inputs,dict(aliases=s.get('aliases',[]),region=s.get('region',''))]),4000,.1,log)
     rows={int(x[0]):x for x in obj['rows']}
     checked(set(rows)==set(range(len(ids))),'评审漏答，请重试')
     out={}

@@ -5995,6 +5995,7 @@ def main() -> None:
                                  shared=os.environ.get("GEO_SHARED_PROJECTS", "0") == "1")
     httpd.access.register(list_projects())
     v3.recover(sys.modules[__name__])
+    v3.suite.start(v3)
     media_recover()
     office.recover()
     log.info("geo workspace %s:%s projects=%s llm=%s", HOST, PORT, PROJECTS, llm_available())

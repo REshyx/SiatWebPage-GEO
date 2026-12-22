@@ -205,7 +205,7 @@
   });
   function footer(p) {
     const a = p.access;
-    if (listing.shared) {
+    if (a.shared) {
       const owner = a.owner?'负责人 '+a.owner+(a.ownerDisabled?'（已禁用）':''):'未设负责人';
       return '<div class="project-access"><div><b>'+esc(owner)+'</b>'+(a.group?' · '+esc(a.group):'')+'</div>'+
         (a.manage?'<button type="button" data-manage="'+esc(p.id)+'">'+(user.admin?'项目管理':'设置分组')+'</button>':'')+'</div>';
@@ -226,7 +226,7 @@
       ['all','全部',()=>true],
       ['owned','我负责的',a=>a.owner===user.name]
     ];
-    if (!listing.shared) filters.push(['joined','我加入的',a=>a.members.includes(user.name)]);
+    if (listing.canApply) filters.push(['joined','我加入的',a=>a.members.includes(user.name)]);
     if (user.admin) filters.push(['unassigned',listing.shared?'未设负责人':'待分配',a=>!a.owner]);
     if (!filters.some(f=>f[0]===tab)) tab = 'all';
     const select = $('project-group');
@@ -247,8 +247,8 @@
   }
   function projects(data) {
     listing = data;
-    $('join-project').hidden = user.admin || !!data.shared;
-    $('project-hint').textContent = data.shared?'全员共享 · 所有登录成员都可以查看和编辑已有及新建项目。':
+    $('join-project').hidden = user.admin || !data.canApply;
+    $('project-hint').textContent = data.shared?'项目默认共享。负责人或管理员可在项目管理中改为仅成员可见。':
       '选择一个项目继续研究，或从新的业务问题开始。';
     draw();
   }
@@ -273,10 +273,21 @@
     const details = '<strong class="project-id">'+esc(p.id)+'</strong>'+owner+
       '<label>项目分组<input name="group" list="existing-groups" maxlength="32" value="'+esc(a.group)+'" placeholder="选择已有分组或输入新名称"></label>'+
       '<datalist id="existing-groups">'+labels().map(g=>'<option value="'+esc(g)+'"></option>').join('')+'</datalist>';
-    if (listing.shared) {
-      return modal('项目管理',details+'<small>所有登录成员都可协作。分组仅用于筛选。</small>', '保存',
+    const toggle=()=>{if(!listing.shared)return;
+      const button=document.createElement('button');
+      button.type='button';button.textContent=a.shared?'改为仅限成员':'改为全员共享';
+      button.onclick=async()=>{
+        if(!confirm(a.shared?'仅管理员、负责人及原指定成员可继续访问。未设负责人时由当前管理员负责。确认限制访问？':'全部已登录成员都将可以访问项目资料、对话与作品。确认共享？'))return;
+        try{await change({action:'visibility',project:p.id,rev:a.rev,restricted:a.shared},'项目共享范围已更新');}
+        catch(e){toast(e.message,true);}
+      };
+      dialog.querySelector('footer').prepend(button);
+    };
+    if (a.shared) {
+      modal('项目管理',details+'<small>所有登录成员都可协作。分组仅用于筛选。</small>', '保存',
         data => change({action:'details',project:p.id,rev:a.rev,owner:data.get('owner') || a.owner,
           group:data.get('group').trim()},'项目信息已更新'));
+      toggle();return;
     }
     const members = [...listing.users,...disabled].filter(n => !a.pending.includes(n)).map(n =>
       '<label><input type="checkbox" name="members" value="'+esc(n)+'" '+
@@ -299,6 +310,7 @@
         });
         await change({action:'save',project:p.id,rev:a.rev,owner,group:data.get('group').trim(),members,reject},'项目权限已更新');
       });
+    toggle();
     function sync() {
       const next = dialog.querySelector('[name=owner]')?.value ?? a.owner;
       dialog.querySelectorAll('.member-options input,.review select').forEach(el => {

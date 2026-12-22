@@ -38,6 +38,9 @@ def sources(s):
         out['D'+str(i)] = dict(type='用户提供',title=doc['name'],excerpt=doc['text'][:420],hash=digest(doc['text']))
     for x in active_facts(s).values():
         out[x['code']]=dict(type='核验事实',title=x['name'],excerpt=x['text']+' · '+x['source'],hash=digest(x))
+    for x in s.get('ledger',[]):
+        if x['op']=='attach':
+            out[x['code']]=dict(type='关联研究原答',title=x['title'],excerpt=x['excerpt'],hash=x['sha'],sourceStage=x['source'],sourceAnswer=x['answer'])
     for k,code in codes(s).items():
         a = s['answers'][k]
         out[code] = dict(type='模型原答',title=a['question'],excerpt=(a.get('quote') or a['answer'])[:420],
