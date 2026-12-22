@@ -62,7 +62,12 @@ def compose(s,l,products):
         for r in stats:
             if '未点名' in r['name']:
                 add(r['name']+'　目标全名出现 %d / %d 答。'%(r['present'],r['total']),'quote')
-        add('复测按原模型核对。%d 组中 %d 组可比，其中 %d 组选择角色相同。'%(len(matches),len(valid),sum(x['direction']=='一致' for x in valid)))
+        if valid:
+            add('复测按原模型核对。%d 组中 %d 组可比，其中 %d 组选择角色相同。'%(len(matches),len(valid),sum(x['direction']=='一致' for x in valid)))
+        elif matches:
+            add('本次复测没有可比样本，无法判断推荐是否稳定。请先核对主体、选择角色和检索条件，再决定是否重测。','intro')
+        else:
+            add('尚无同题复测记录，暂不能判断结果能否重现。','note')
     if 'mind' in products:
         add('首期 %d 答中有 %d 答主体尚未确认，包含同名、品类转向和证据不足。'%(len(p['base']),len(unknown)))
         add(compact(l['analysis']['themes'][0]['observation'],94),'quote')

@@ -44,7 +44,7 @@
     clear(){ for(const k of Object.keys(draft))if(k.startsWith('editions'))delete draft[k]; }});
   const methods=window.MethodStudy({esc,btn,tag,opt,note,card,field,area,val,num,short,send,render,stage:()=>s,
     clear(){ for(const k of Object.keys(draft))if(k.startsWith('methods'))delete draft[k]; }});
-  Object.assign(tasks,addon.types,{methodDesign:'拟定方法',methodJudge:'角色对照',methodTest:'隔离计算',edWrite:'综合研判与写作',edReview:'独立审读',edWeave:'跨章研判'});
+  Object.assign(tasks,addon.types,{methodDesign:'拟定方法',methodJudge:'角色对照',methodTest:'隔离计算',edPlan:'拟定研究计划',edSection:'分章对照原答',edRevise:'按审读意见修订',edWrite:'综合研判与写作',edReview:'独立审读',edWeave:'跨章研判'});
   status.skipped='条件未触发';
   function remember(){
     if(!dialog.querySelector('#st-scroll'))return;

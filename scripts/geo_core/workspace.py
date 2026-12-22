@@ -381,7 +381,7 @@ def change(c,p,s,b):
             if j['kind'] in ed.JOBS:
                 e=ed.entry(s,j['edition'])
                 checked(not e['report'] and not ed.changed(s,e),'报告已冻结或证据过期')
-                item=make(j['kind'],edition=e['id'],model=j['model'])
+                item=make(j['kind'],edition=e['id'],model=j['model'],**{k:j[k] for k in ('keys','recheck') if k in j})
                 j['replaced']=item['id']
                 jobs.append(item)
                 continue
@@ -501,6 +501,14 @@ def drain(sid):
                     j.update(state='blocked',error='三家未收齐，补齐后重新归纳')
                     save(c,s,j['error'])
                     continue
+                if j['kind']=='edRevise' and any(x['id']==j.get('afterWrite') and x['state']=='done' for x in s['cells']):
+                    if not ed.revision_keys(ed.entry(s,j['edition'])):
+                        j.update(state='skipped',skip='没有需要自动修订的未锁定章节')
+                        for child in queue:
+                            if child.get('grant')==j['grant'] and child.get('recheck'):
+                                child.update(state='skipped',skip='原稿未改动，沿用审读')
+                        save(c,s,'审读完成，无需自动修订')
+                        continue
                 if j.get('afterWrite') and not any(v['id']==j['afterWrite'] and v['state']=='done' for v in s['cells']):
                     j.update(state='skipped',skip='等待主笔完成后重新审读')
                     save(c,s,'研判未完成，未发起审读')
@@ -780,10 +788,14 @@ def http(h,parts,qs,body=None):
                     return h._json(200,dict(ok=True,item=ed.evidence(s,e,parts[6])))
                 if parts[5]=='diff' and len(parts)==7:
                     return h._json(200,dict(ok=True,changes=ed.diff(ed.entry(s,parts[6]),e)))
-                if parts[5]=='preview':
-                    data=ed.render(s,e)[1].encode()
+                if parts[5] in ('preview','draft.pdf'):
+                    as_pdf=parts[5]=='draft.pdf'
+                    if as_pdf and e['report']:
+                        raise FileNotFoundError
+                    _,html,pdf=ed.render(s,e,draft=not e['report'])
+                    data=pdf if as_pdf else html.encode()
                     h.send_response(200)
-                    h.send_header('Content-Type','text/html; charset=utf-8')
+                    h.send_header('Content-Type','application/pdf' if as_pdf else 'text/html; charset=utf-8')
                     h.send_header('Cache-Control','private, no-store')
                     h.send_header('Content-Length',str(len(data)))
                     h.end_headers()

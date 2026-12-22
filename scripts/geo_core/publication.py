@@ -67,9 +67,9 @@ def compose(s,ai,cached=None):
                if r['kind']=='collect' and r['label']!='待复核'}
         for k,item in valid.items():
             item['opening']=s['answers'][ev[k]['id']]['answer'][:166]
-            if '洗车' not in item['quote'] and item['label']=='主体待核':
+            if item['label']=='主体待核':
                 item.update(quote='主体尚未确认',opening='')
-        prompt="""你在为客户写一份克制、具体的用户提问洞察。按实际材料决定发现顺序。从同题回答挑最有解释价值的对比，尽量覆盖未点名发现、点名核实、保障疑虑等实际存在的现象。严格区分提及、候选、明确推荐。聚焦客户如何被发现和怎样被理解，不能用常识补写事实。重点关注未点名时是否进入选择、同名异业混淆和具体洗护判断。同一题中模型检索条件可能不同，只作案例并列。主体待核限描述混淆，严禁把同名评价归给客户。每个发现只描述引用证据，不能断言服务实际存在、推测原因、市场规模、总体倾向或提出投放及经营决策。禁用任何数字、编号和百分比，程序另附。输出 {"intro":"一句最重要的样本观察，四十字内","cards":[{"title":"具体的小标题","body":"八十字内的观察，直接比较同题模型说法","refs":["证据号"]}],"gap":"尚待验证的一项问题"}。选三组发现，每组引用同题的两至三条有效原答，尽可能使用不同问题，不得在正文和标题中写题号或证据编号。所有引用必须存在。"""
+        prompt="""你在为客户写一份克制、具体的用户提问洞察。按实际材料决定发现顺序。从同题回答挑最有解释价值的对比，尽量覆盖未点名发现、点名核实、保障疑虑等实际存在的现象。严格区分提及、候选、明确推荐。聚焦客户如何被发现和怎样被理解，不能用常识补写事实。重点关注未点名时是否进入选择、同名异业混淆和业务选择条件。同一题中模型检索条件可能不同，只作案例并列。主体待核限描述混淆，严禁把同名评价归给客户。每个发现只描述引用证据，不能断言服务实际存在、推测原因、市场规模、总体倾向或提出投放及经营决策。禁用任何数字、编号和百分比，程序另附。输出 {"intro":"一句最重要的样本观察，四十字内","cards":[{"title":"具体的小标题","body":"八十字内的观察，直接比较同题模型说法","refs":["证据号"]}],"gap":"尚待验证的一项问题"}。选三组发现，每组引用同题的两至三条有效原答，尽可能使用不同问题，不得在正文和标题中写题号或证据编号。所有引用必须存在。"""
         result=cached or ask(g,s.get('writer') or s['models'][0],prompt+dump(dict(brand=s['brand'],intents=dist,answers=valid)),2600,.18,log)
         for card in result.get('cards',[]):
             refs=card.get('refs',[])
@@ -101,6 +101,19 @@ def compose(s,ai,cached=None):
         add('首答涉及 %d 类意图。追问与复测另存，不计入首答。'%len(cover),'note')
     else:
         add('本次回放 %d 个历史问题、%d 份实际首答。旧版字面匹配单列，未复核项不用于推荐判断。'%(len(rows),len(first)))
+    if not titles and first:
+        add('同题对照','head')
+        for q in [r for r in rows if not r.get('named')][:3]:
+            sample=[(k,v) for k,v in ev.items() if v['qid']==q['id'] and v['kind']=='collect']
+            if not sample:
+                continue
+            add(q['text'][:80],'quote')
+            add('　 /　'.join(v['model']+' '+('字面出现' if v['literal'] else '未见名称') for k,v in sample))
+            for k,v in sample:
+                if v['other']:
+                    add(k+' · '+v['model']+' 另提到 '+'、'.join(v['other'][:3]),'note')
+        add('名称出现只说明回答中写到了它。操作问答和选店问题应分开理解，不能据此推算推荐率。','note')
+        page('SAMPLE    /    GROUPS','不同条件下的首答表现')
     if titles:
         discovery=[r for r in stats if r['key'][0]=='基准' and r['key'][2]=='未点名']
         if discovery:
@@ -115,9 +128,10 @@ def compose(s,ai,cached=None):
         add('下文记录模型接口的实际说法。涉及商家、门店、主体和服务的陈述均未独立验证，不能据此认定经营事实或市场表现。','note')
         page('SAMPLE    /    GROUPS','不同条件下的首答表现')
     else:
-        add('分组观察','head')
+        if not first:
+            add('分组观察','head')
     for ri,r in enumerate(stats):
-        if ri and ri%(8 if titles else 4)==0:
+        if ri and ri%7==0:
             page('01    /    SAMPLE','分组观察（续）')
         a,b,c,d,e=r['key']
         label=r['labels']
@@ -157,7 +171,7 @@ def compose(s,ai,cached=None):
                     txt=r['quote'].replace('**','').replace('###','').replace('\\n',' ')
                     if r['label']=='未提及':
                         txt='回答另有 '+'、'.join(r['other'][:3]) if r['other'] else '未见品牌全名'
-                    if r['label']=='主体待核' and '洗车' not in txt:
+                    if r['label']=='主体待核' :
                         txt='仅作身份核查'
                     add(ref+'　'+r['model']+' · '+r['label']+'　'+txt[:58]+('…' if len(txt)>58 else ''),'note')
     if m and first:
@@ -182,7 +196,7 @@ def compose(s,ai,cached=None):
                         add('同批原答中另有 '+ '、'.join(x+'（'+str(n)+' 答）' for x,n in group_names.most_common(4))+'。这些为字面出现，未核实其经营状况或推荐顺位。')
             else:
                 flagged=[k for k in entries if ev[k]['label'] in ('主体待核','待复核')]
-                flagged.sort(key=lambda k:('洗车' not in ev[k]['quote'],any(w in ev[k]['quote'] for w in ['投诉','纠纷','推诿','赔偿'])))
+                flagged.sort(key=lambda k:any(w in ev[k]['quote'] for w in ['投诉','纠纷','推诿','赔偿']))
                 for key in flagged[:3]:
                     item=ev[key]
                     excerpt=(item['quote'] or s['answers'][item['id']]['answer'][:76]).replace('**','').replace('###','')

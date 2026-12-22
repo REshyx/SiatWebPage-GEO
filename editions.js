@@ -45,8 +45,8 @@ window.EditionStudy=function(ctx){
       card('研究范围','<div class="ed-choices">'+Object.keys(topics).filter(k=>flags[k]).map(k=>check('et-'+k,topics[k],mode!=='brief')).join('')+'</div>'+
       (basic?'':extraChoice(l.plan.id))+
       note('不发起新搜索或采集。仅分析本委托冻结的证据。各类分母、图表数值和引文由程序核对。'))+
-      card('生成与审读',note('主笔撰写和独立审读各一次，综合诊断另含跨章研判。自动完成后可编辑和锁定章节，确认后冻结交付版。')+
-      row(btn('edMake','生成报告 · 至多 '+cost+' 次模型请求',true)+btn('edOffline','数据草稿 · 0 次')));
+      card('生成与审读',note('深度研判先拟定研究问题，按章或分组对照原答，再汇总、独立审读。发现问题时自动修订并复审一次。每次最多六组，另可选择快速版。')+
+      row(btn('edDeep','深度研判 · 至多 12 次',true)+btn('edMake','快速版 · 至多 '+cost+' 次')+btn('edOffline','数据草稿 · 0 次')));
   }
   function supplement(){
     const l=master();
@@ -79,7 +79,7 @@ window.EditionStudy=function(ctx){
   function chapter(e,r){
     const c=e.charts[r.key],readOnly=e.report||r.locked||e.changed.length;
     const examples=c.examples.map(([k,text],i)=>editing?check('ex-'+i,k+'　'+text,r.picks.includes(i)):r.picks.includes(i)?'<p class="st-quote">'+esc(k+'　'+text)+'</p>':'').join('');
-    let content=editing&&!readOnly?field('eTitle','标题（34 字以内）',r.title)+area('eFinding','发现（175 字以内）',r.finding,4)+area('eImpact','直接影响（105 字以内）',r.impact,2)+area('eGap','待核问题（85 字以内）',r.gap,2)+
+    let content=editing&&!readOnly?field('eTitle','标题（34 字以内）',r.title)+area('eFinding','发现（380 字以内）',r.finding,4)+area('eImpact','直接影响（200 字以内）',r.impact,2)+area('eGap','待核问题（200 字以内）',r.gap,2)+
       '<label>图表<select id="st-eChart">'+Object.entries(charts).map(([k,t])=>opt(k,t,k===r.chart)).join('')+'</select></label>'+note('修改章节后需重新生成跨章首页。正文只写观察和边界。计数和例证由系统引用，不在正文手填数字。')+examples+
       row(btn('edSave','保存章节',true)+btn('edCancel','取消编辑')):
       GeoText.md(r.finding)+GeoText.md(r.impact)+chart(c,r)+examples+'<b>待核问题</b>'+GeoText.md(r.gap)+(r.gap?btn('vpTopic','用作视频选题',false,JSON.stringify({goal:r.gap,origin:'报告 · '+r.title})): '')+
@@ -89,7 +89,7 @@ window.EditionStudy=function(ctx){
   }
   function chapterEvidence(e,r){
     const c=e.charts[r.key],issues=(e.review?.issues||[]).filter(x=>x.key===r.key);
-    return '<aside class="ed-proof">'+card('章节依据',note(c.limit)+
+    return '<aside class="ed-proof">'+card('章节依据',note(c.limit)+(r.pending?note(r.pending):'')+(e.outline?.[r.key]?note('研究问题 · '+e.outline[r.key].question)+note('验证方法 · '+e.outline[r.key].test):'')+
       (c.ids.length?'<details class="ed-refs" open><summary>回看原答 · '+c.ids.length+' 份</summary>'+row(c.ids.map(link).join(''))+'</details>':'')+
       (issues.length?'<h3>审读意见</h3>'+issues.map(x=>note(x.level+' · '+x.note)).join(''):''))+'</aside>';
   }
@@ -99,7 +99,7 @@ window.EditionStudy=function(ctx){
     const now=e.review&&e.review.hash===e.stats.hash;
     const r=e.chapters.find(r=>r.key===unit)||e.chapters[0];
     let h=card(info(e),row(tag(e.report?'已冻结':'草稿')+tag(e.report?'交付版已确认':now?'已独立审读':'当前正文待审')+
-       '<a target="_blank" rel="noopener" href="'+path('editions/'+e.id+'/preview')+'">预览全文</a>'+btn('edDiff','对比版本'))+
+       '<a target="_blank" rel="noopener" href="'+path('editions/'+e.id+'/preview')+'">预览全文</a>'+(draft?'<a target="_blank" rel="noopener" href="'+path('editions/'+e.id+'/draft.pdf')+'">审阅稿 PDF</a>':'')+btn('edDiff','对比版本'))+
        '<p>'+esc(e.spec.focus||stage().brand)+'</p>'+stats(e)+(e.reason?note('修订依据 · '+e.reason):'')+
        (e.changed.length?'<p class="ed-alert">依据已有更新，原版本保留。影响章节　'+esc(e.changed.map(k=>e.charts[k]?.title||k).join('、'))+'</p>':'')+
        (plain?note(plain+' 章为数据版，请核对是否需要补写解读。'):'')+(e.report?download(e.report):'')+
@@ -117,7 +117,7 @@ window.EditionStudy=function(ctx){
     h+='<div class="ed-layout"><div class="ed-map">'+e.chapters.map((a,i)=>btn('edUnit',(a.locked?'◆ ':'')+(i+1)+'　'+a.title,r===a,a.key)).join('')+'</div><div>'+chapter(e,r)+'</div>'+chapterEvidence(e,r)+'</div>';
     h+=card('审读与交付',note('本版已核对引文、分母及证据编号。'+(now?'独立审读意见 '+e.review.issues.length+' 条。':e.report?'本版经工作台复核确认，以下为前次审读记录。':'正文与最近审读不一致或尚未审读。'))+
       (e.review?.issues||[]).map(x=>row(btn('edUnit',x.level,false,x.key)+GeoText.md(x.note))).join('')+
-      (draft&&!editing?row(btn('edRewrite','重写并审读 · 至多 '+(e.spec.mode==='full'?3:2)+' 次')+(e.chapters.length>1?btn('edWeave','仅重组首页并审读 · 2 次'):'')+btn('edReview','重新审读 · 1 次'))+
+      (draft&&!editing?row((now&&e.review.issues.some(x=>e.chapters.some(r=>r.key===x.key&&!r.locked))?btn('edRepair','按意见修订并复审 · 至多 3 次'):'')+btn('edDeepRewrite','深度重写 · 至多 12 次')+btn('edRewrite','重写并审读 · 至多 '+(e.spec.mode==='full'?3:2)+' 次')+(e.chapters.length>1?btn('edWeave','仅重组首页并审读 · 2 次'):'')+btn('edReview','重新审读 · 1 次'))+
       area('eResolve','复核说明（未审或有重要意见时必填）','',2)+check('eConfirmed','已核对当前版本、引文及交付范围')+btn('edPublish','冻结并生成 PDF 与交付包',true):note(e.resolution||''))+
       note('证据摘要　'+e.seal));
     return h;
@@ -154,15 +154,17 @@ window.EditionStudy=function(ctx){
     if(a==='edOpen'){chosen=k;return goto('edit');}
     if(a==='edMode'){focus=val('eFocus');mode=k;return goto('new');}
     if(a==='edBrief'){focus='为什么会出现“'+r.title+'”？哪些解释有依据？';mode='brief';primary=e.spec.primary;goto('new');const x=el('et-'+e.charts[r.key].topic);if(x)x.checked=true;return;}
-    if(a==='edMake'||a==='edOffline'){
+    if(a==='edDeep'||a==='edMake'||a==='edOffline'){
       const offline=a==='edOffline';
-      return cmd('edNew',{mode,primary:mode==='first'?'':l?.plan.id,topics:picked('et-'),batches:picked('eb-'),focus:val('eFocus'),offline,calls:offline?0:mode==='full'?3:2},'edit');
+      return cmd('edNew',{mode,primary:mode==='first'?'':l?.plan.id,topics:picked('et-'),batches:picked('eb-'),focus:val('eFocus'),offline,deep:a==='edDeep',calls:offline?0:a==='edDeep'?12:mode==='full'?3:2},'edit');
     }
     if(a==='edRepeat')return cmd('edSupplement',{primary:l.plan.id,questions:picked('eq-'),calls:num('eTestMax')});
     if(a==='edVerify')return cmd('edSupplement',{primary:l.plan.id,pages:picked('ep-'),externalCheck:el('eWeb').checked,calls:num('eWebMax')});
     if(a==='edRuling')return cmd('edRuling',{unit:detail.code,identity:val('eIdentity'),choice:val('eChoice'),quote:val('eQuote'),reason:val('eReason')},'edit');
     if(a==='edFork')return cmd(a,{batches:picked('eb-')},'edit');
     if(a==='edSummary')return cmd(a,{summary:e.summary.map((x,i)=>({...x,title:val('head'+i),body:val('body'+i)}))});
+    if(a==='edRepair')return cmd('edRepair',{calls:3});
+    if(a==='edDeepRewrite')return cmd('edWrite',{deep:true,calls:12});
     if(a==='edWeave')return cmd(a,{calls:2});
     if(a==='edRewrite'||a==='edReview')return cmd(a==='edRewrite'?'edWrite':a,{calls:a==='edRewrite'?(e.spec.mode==='full'?3:2):1});
     if(a==='edPublish')return cmd(a,{confirmed:el('eConfirmed').checked,resolution:val('eResolve'),signature:e.stats.hash});
