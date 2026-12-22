@@ -82,7 +82,7 @@
   }
   async function send(action,args={},target=''){
     if(pending)return;
-    const newStage=action==='create'||action==='missionFork';
+    const newStage=action==='create'||action==='missionFork'||action==='suite'&&['batch','fork'].includes(args.op);
     if(newStage&&!studio.canLeave())return;
     pending=true;
     clearTimeout(timer);
@@ -137,7 +137,7 @@
   const business=h=>'<div class="business"><div>'+h+'</div><div id="src-slot"></div></div>';
   function create(){
     return business(card('新建研究委托',field('brand','研究对象',s?.brand||(project.startsWith('测试-')?'':project))+
-      area('goal','希望了解什么（可选）')+field('exclude','排除范围（可选）')+attachments()+btn('create','建立委托',true)+note('建立委托不会调用模型。')));
+      area('goal','希望了解什么（可选）')+field('exclude','排除范围（可选）')+field('region','适用地域')+field('taskName','委托名称（选填）')+attachments()+btn('create','建立委托',true)+note('建立委托不会调用模型。')));
   }
   function scope(){
     const docs=frozen()?'<h3>已使用的资料快照</h3>'+(s.attachments.map(a=>'<p>'+esc(a.name)+'　'+tag(a.chars+' 字')+'</p>').join('')||note('本次未使用项目资料。'))+
@@ -152,7 +152,7 @@
   }
   const studio=window.ContentStudio({esc,btn,card,opt,note,tag,stage:()=>s,path,request,leave,links});
   function content(){
-    return s?'<div id="cs-slot"></div>':card('先选择本次创作的业务与资料',note('建立委托即可起草文案、分镜、图片与视频。无需先跑研究或生成报告。')+btn('tab','建立委托',true,'create'));
+    return s?'<div id="cs-slot"></div>':card('直接开始创作',Suite.emptyButton()+note('首次创作会建立项目创作空间，可以稍后关联研究原答。'));
   }
   function plan(){
     const n=s.cells.filter(j=>j.attempt&&!j.local).length;
@@ -201,7 +201,7 @@
     const m=manifest();
     let h='';
     if(!m?.started){
-      h+=card('独立公开信号',note('联想不能证明真实搜索量或投诉。核实相关性后可将原文加入候选。')+s.signals.map((r,i)=>'<details><summary>'+esc(r.channel)+' · '+(r.error?'未采到':r.items.length+' 条')+'</summary>'+note(r.at+' · '+(r.sha256||r.error))+'<a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">复查来源</a>'+r.items.map((x,n)=>'<div class="st-row"><span>'+esc(x)+'</span>'+btn('signal',s.pool.some(q=>q.text===x)?'已收录':'加入',false,i+'-'+n)+'</div>').join('')+'</details>').join('')+
+      h+=card('独立公开信号',note('联想不能证明真实搜索量或投诉。核实相关性后可将原文加入候选。')+s.signals.map((r,i)=>'<details><summary>'+esc(r.channel)+' · '+(r.error?'未采到':r.items.length+' 条')+'</summary>'+note(r.at+' · '+(r.sha256||r.error))+'<a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">复查来源</a>'+r.items.map((x,n)=>Suite.blocked(r.channel,x)?note(x+' · 已排除'):'<div class="st-row"><span>'+esc(x)+'</span>'+btn('signal',s.pool.some(q=>q.text===x)?'已收录':'加入',false,i+'-'+n)+'</div>').join('')+'</details>').join('')+
       '<details><summary>另加顾问问题</summary>'+field('extra','问题')+field('intent','主意图')+btn('extra','加入候选')+'</details>');
       h+=card('冻结抽样范围 · '+s.pool.length+' 条候选',(s.questionSkill?note('提问研究建议排除 '+s.questionSkill.excluded.length+' 题。可在逐题调整中勾选恢复。补题只参加诊断，先按复核建议选题，不足时沿用原评分排序。')+btn('tab','查看研究依据',false,'pool'):'')+note('按来源和点名条件分层，层内按意图规模的平方根分配基准题。诊断题独立选，重合题只采一次。')+
         '<div class="st-row">'+field('base','基准题数',m?.rows.filter(x=>x.base).length||6,'number')+field('diag','诊断题数',m?.rows.filter(x=>x.diagnostic).length??2,'number')+field('seed','随机种子',m?.seed||20261216,'number')+'</div>'+
@@ -227,7 +227,7 @@
     if(r.parent)h+=btn('detail','查看上轮原答',false,r.parent);
     if(r.next&&s.mode==='live')h+=card('模拟用户 · '+r.action,esc(r.next)+'<div class="st-row">'+btn('follow','沿实际回答追问 · 1 次',false,r.id)+'</div>');
     if(r.action&&!r.next)h+=note('模拟用户决定 · '+r.action);
-    if(r.kind==='collect'&&s.mode==='live')h+=btn('repeat','原题复测 · 1 次',false,r.id);
+    if(r.kind==='collect'&&s.mode==='live')h+=btn('round5','继续复测 · 1 次',false,r.id);
     h+=card('实际原答',GeoText.evidence(r.answer));
     h+=card('判断与复核',GeoText.md(r.reason||'尚未评审')+note('随答出现的其他主体 · '+(r.other.join('、')||'未标注'))+
       '<select id="st-label">'+labels.map(k=>opt(k,k,k===r.label)).join('')+'</select>'+area('quote','连续原文摘录（未提及可留空）',r.quote)+btn('label','保存复核并标记旧报告',true,r.id));
@@ -238,12 +238,13 @@
   }
   function answer(){
     if(detail)return '<div class="v-detail">'+evidence()+'</div>';
-    const all=answers(), first=all.filter(r=>r.kind==='collect');
+    const all=Suite.filter(answers()), first=all.filter(r=>r.kind==='collect');
+    if(!all.length&&answers().length)return card('当前筛选没有回答',note('调整时间或任务范围再试。'));
     if(!all.length)return card('还没有采集回答',note('先确认问题和采集范围，再核对各家模型的回答与引用。')+btn('tab','前往选题与采集',true,'sample'));
     const need=all.filter(r=>!r.reviewed&&!r.suggested).length;
     const rows=manifest()?.rows||s.pool;
     let h=card('回答核对 · '+first.length+' 份首答',note('按来源、点名与检索状态分别判断，追问与复测另列。点击任一回答看原文和引用。')+
-      (need&&s.mode==='live'?btn('review','评审 '+need+' 答 · '+Math.ceil(need/3)+' 次',true):''));
+      (need&&all.length===answers().length&&s.mode==='live'?btn('review','评审 '+need+' 答 · '+Math.ceil(need/3)+' 次',true):''));
     const groups=new Map();
     for(const a of first){
       const q=rows.find(x=>x.id===a.qid);
@@ -271,7 +272,7 @@
     const untested=[...new Set(s.pool.filter(r=>!a.some(x=>x.kind==='collect'&&x.qid===r.id)).map(x=>x.intent))].filter(k=>!s.pool.some(r=>r.intent===k&&a.some(x=>x.kind==='collect'&&x.qid===r.id)));
     return card('研究空白',esc(n+' 份回答仍需复核或确认主体。')+note('尚无首答的意图 · '+(untested.join('、')||'无'))+btn('tab','核对回答',false,'answer'))+
       card('用户提问洞察与初步发现',note('仅使用本次委托快照。AI 根据实际发现组织重点。默认不联网、不补采。新版本保留旧文件。')+
-        (a.length?'<div class="st-row">'+(s.mode==='live'?btn('report','生成报告 · 1 次研判',true):'')+(s.canReuse?btn('reuse','复用研判重排 · 0 次'):'')+btn('offline','仅用现有数据 · 0 次')+'</div>':'需先取得可用回答。'))+
+        (a.length?'<div class="st-row">'+(s.mode==='live'?btn('dual51','主笔与独立审读 · 配置首报',true)+btn('report','快速研判 · 1 次'):'')+(s.canReuse?btn('reuse','复用研判重排 · 0 次'):'')+btn('offline','仅用现有数据 · 0 次')+'</div>':'需先取得可用回答。'))+
       [...s.reports].reverse().map(r=>card('第 '+r.version+' 版 · '+r.at.slice(0,10),(r.stale?'<div class="st-note">此后证据有变化</div>':'')+links(r))).join('');
   }
   function log(){
@@ -300,6 +301,7 @@
     h+='<div id="st-alert" role="alert"></div><div id="st-scroll">';
     if(fail.length&&!['create','content'].includes(tab))h+=card(fail.length+' 项待处理',note([...new Set(fail.map(j=>failText(j.error)))].join(' · '))+btn('retry','仅重试失败项 · '+fail.length+' 次'));
     const renderer=({create,scope,plan,content,pool,sample,answer,report,special:addon.body,editions:editions.body,methods:methods.body,log})[tab];
+    h+=Suite.header(tab,detail);
     if(s&&!(tab==='answer'&&detail))h+=window.Geo5?.extra(tab)||'';
     h+=renderer?renderer():Geo5.page(tab);
     parkFiles();
@@ -351,6 +353,7 @@
       if(confirm('按原渠道复测第 '+(previous+1)+' 轮，发出 1 次模型请求？'))return send('repeat',{id:k,previous,calls:1});
       return;
     }
+    if(a==='dual51'){switchTab('editions');return editions.action('edMode','first');}
     if(a==='ed5'){switchTab('editions');return editions.action('edOpen',k);}
     if(a==='vpTopic'){studio.topic(JSON.parse(k));switchTab('content');return;}
     if(a.startsWith('mt'))return methods.action(a,k);
@@ -408,7 +411,7 @@
       return;
     }
     if(a==='create'&&$('btn-send').disabled)throw Error('请等待当前对话完成');
-    if(a==='create')return send(a,{brand:val('brand'),goal:val('goal')||'识别用户提问与品牌发现机会',files:[...selected],exclude:val('exclude')},'scope');
+    if(a==='create')return send(a,{brand:val('brand'),goal:val('goal')||'识别用户提问与品牌发现机会',files:[...selected],region:val('region'),taskName:val('taskName'),exclude:val('exclude')},'scope');
     if(a==='documents'){
       await send(a,{files:[...selected]});
       if(!lastError&&$('st-alert')){const b=dialog.querySelector('[data-act=documents]');if(b)b.textContent='已保存 · '+picked().length+' 份资料';}
@@ -456,7 +459,7 @@
       request(path('workspace').split('?')[0]+'?stage='+encodeURIComponent(wanted)).then(result=>{
         if(!data.stages?.some(x=>x.id===wanted))return;
         ++sequence;clearTimeout(timer);addon.reset();editions.reset();methods.reset();draft={};intent=selectionOwner='';
-        studio.reset();stage=wanted;tab='scope';detail=null;lastError='';s=result.stage;data=result;lastStage=stage;
+        studio.reset();stage=wanted;if(!tab||tab==='create')tab='scope';detail=null;lastError='';s=result.stage;data=result;lastStage=stage;
         GeoHome.draw(s,project,data);document.dispatchEvent(new CustomEvent('geo-context'));
         if(dialog.open)render(true);
         if(live())timer=setTimeout(refresh,3000);
@@ -483,9 +486,27 @@
     box.append(row);
   }
   let creative='library';
+  Suite.init({
+    get:(k,sid)=>request(sid?path(k).split('?')[0]+'?stage='+encodeURIComponent(sid):path(k)),
+    post:b=>request(path('content'),b),
+    url:path,
+    preview:(type,id)=>request(path('suite/'+type)+'&preview=1&id='+encodeURIComponent(id)),
+    async save(b,target){
+      if(pending)throw Error('请等待上次操作完成');
+      if(['batch','fork'].includes(b.op)&&(!studio.canLeave()||$('btn-send').disabled))throw Error('请先保存编辑或等待对话完成');
+      await send(b.kind?'record5':'suite',b,target);
+      if(lastError)throw Error(lastError);
+    },
+    redraw(){remember();render();},
+    async create(k){
+      if(!s)await send('create',{brand:project.slice(0,50),taskName:'创作空间',goal:'项目创作空间',files:[]},'content');
+      if(!s)throw Error(lastError||'请稍后重试');
+      if(studio.navigate(k)){creative=k;return act('open','content');}
+    }
+  });
   window.Geo5?.init({tasks,status,btn,links,files:()=>data.files||[],get:k=>request(path(k)),
     async record(args){if(pending)return '有请求正在处理';await send('record5',args);return lastError;},
-    studio(k){if(!s)return act('open','content');if(studio.navigate(k)){creative=k;return act('open','content');}}
+    studio(k){if(!s)return Suite.empty(k);if(studio.navigate(k)){creative=k;return act('open','content');}}
   });
   window.Study={canLeave:studio.canLeave,mission,refresh,takeCreative:studio.take,progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
     await act('open','create');$('st-brand').value=name;$('st-goal').value=goal;

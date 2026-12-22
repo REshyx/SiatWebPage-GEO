@@ -1,13 +1,15 @@
 # Secrets and environment overrides. Keep only the reviewed settings template.
 .env
 .env.*
-!.env.example
+!/scripts/.env.example
 *.pem
 *.key
 *.p12
 *.pfx
 *.jks
 *.keystore
+.vs/
+.idea/
 node_modules/
 vendor/marked.min.js
 

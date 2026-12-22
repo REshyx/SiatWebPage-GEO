@@ -16,7 +16,7 @@ import shutil
 import socket
 import sys
 import uuid
-from geo_core import access, observations as obs, workspace as v3, office, consult, content as studio
+from geo_core import config, access, observations as obs, workspace as v3, office, consult, content as studio
 import threading
 import time
 import urllib.error
@@ -42,32 +42,13 @@ PORT = 8097
 log = logging.getLogger("geo")
 
 
-def load_dotenv(path: Path) -> None:
-    if not path.is_file():
-        return
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except OSError:
-        return
-    for line in raw.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[7:].strip()
-        if "=" not in line:
-            continue
-        key, _, val = line.partition("=")
-        key = key.strip()
-        val = val.strip().strip('"').strip("'")
-        if key and key not in os.environ:
-            os.environ[key] = val
-
-
-load_dotenv(SCRIPT_DIR / ".env")
+config.load_settings()
 office.ORIGIN = os.environ.get("GEO_ORIGIN", "https://localhost").rstrip("/")
-
-PROJECTS = Path(os.environ.get("GEO_PROJECTS", Path.home() / ".local/share/geo/projects")).resolve()
+WORKSPACE_ORIGINS = {office.ORIGIN} | {
+    origin.strip().rstrip("/") for origin in os.environ.get("GEO_WORKSPACE_ORIGINS", "").split(",")
+    if origin.strip()
+}
+PROJECTS = config.project_root()
 LLM_BASE = (
     os.environ.get("GEO_LLM_BASE")
     or os.environ.get("OPENAI_API_BASE")
@@ -5994,6 +5975,7 @@ def main() -> None:
                                  shared=os.environ.get("GEO_SHARED_PROJECTS", "0") == "1")
     httpd.access.register(list_projects())
     v3.recover(sys.modules[__name__])
+    v3.suite.start(v3)
     media_recover()
     office.recover()
     log.info("geo workspace %s:%s projects=%s llm=%s", HOST, PORT, PROJECTS, llm_available())

@@ -70,7 +70,7 @@ def compose(s,ai,cached=None):
             if '洗车' not in item['quote'] and item['label']=='主体待核':
                 item.update(quote='主体尚未确认',opening='')
         prompt="""你在为客户写一份克制、具体的用户提问洞察。按实际材料决定发现顺序。从同题回答挑最有解释价值的对比，尽量覆盖未点名发现、点名核实、保障疑虑等实际存在的现象。严格区分提及、候选、明确推荐。聚焦客户如何被发现和怎样被理解，不能用常识补写事实。重点关注未点名时是否进入选择、同名异业混淆和具体洗护判断。同一题中模型检索条件可能不同，只作案例并列。主体待核限描述混淆，严禁把同名评价归给客户。每个发现只描述引用证据，不能断言服务实际存在、推测原因、市场规模、总体倾向或提出投放及经营决策。禁用任何数字、编号和百分比，程序另附。输出 {"intro":"一句最重要的样本观察，四十字内","cards":[{"title":"具体的小标题","body":"八十字内的观察，直接比较同题模型说法","refs":["证据号"]}],"gap":"尚待验证的一项问题"}。选三组发现，每组引用同题的两至三条有效原答，尽可能使用不同问题，不得在正文和标题中写题号或证据编号。所有引用必须存在。"""
-        result=cached or ask(g,s['models'][0],prompt+dump(dict(brand=s['brand'],intents=dist,answers=valid)),2600,.18,log)
+        result=cached or ask(g,s.get('writer') or s['models'][0],prompt+dump(dict(brand=s['brand'],intents=dist,answers=valid)),2600,.18,log)
         for card in result.get('cards',[]):
             refs=card.get('refs',[])
             title=clean(card.get('title',''),36)

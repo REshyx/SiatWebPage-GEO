@@ -35,6 +35,7 @@ test('Doubao search choice reaches both approval and manual preview',async t=>{
   w.Guide={title:()=>''};
   w.SpecialStudy=w.EditionStudy=w.MethodStudy=w.ContentStudio=()=>({reset:noop,canLeave:()=>true});
   w.eval(read('mission.js'));
+  w.eval(read('suite.js'));
   w.eval(read('study.js'));
   await w.Study.openProject('P');
   const el=id=>w.document.getElementById(id);

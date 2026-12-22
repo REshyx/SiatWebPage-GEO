@@ -1,9 +1,8 @@
 """Host-only enrollment. Run with the same OS account as geo-api."""
 import argparse
-import os
 from pathlib import Path
 from types import SimpleNamespace
-from geo_core import workspace as w, office as o
+from geo_core import config, workspace as w, office as o
 import sys
 
 def main():
@@ -13,7 +12,8 @@ def main():
     a.add_argument('--role',choices=o.ROLES,default='reader')
     a.add_argument('--project',action='append',default=[])
     p=a.parse_args()
-    w.G=SimpleNamespace(PROJECTS=Path(os.environ.get('GEO_PROJECTS', Path.home() / '.local/share/geo/projects')).resolve())
+    config.load_settings()
+    w.G=SimpleNamespace(PROJECTS=config.project_root())
     with w.db(True) as c:
         if p.action=='revoke':
             c.execute('DELETE FROM team_sessions WHERE owner IN (SELECT id FROM team_identity WHERE subject=?)',(p.subject,))

@@ -14,6 +14,7 @@ if [[ -f "$ENV_FILE" ]]; then
     set -a
     # shellcheck disable=SC1090
     source "$ENV_FILE"
+    export GEO_ENV_FILE="$ENV_FILE"
     set +a
 fi
 
