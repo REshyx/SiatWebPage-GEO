@@ -81,7 +81,7 @@ window.VideoPlan=({root,db,stage,esc,tag,card,note,action,path,request,src,film,
       card('导入已有分镜',db().items.filter(x=>x.kind==='script').map(x=>row('<span>'+esc(x.title)+'</span>',button('Import','采用分镜',x.id))).join('')||note('暂无已保存分镜。')),
       card('可用依据 · '+plan.refs.length+' / 16',note('资料 D 和网页 F 需核对适用范围。原答 E 和摘要 S 仅作选题线索。')+
       '<div class="cs-sources">'+docs.map(([k,r])=>'<details><summary>'+esc(k+' · '+r.title)+(plan.refs.includes(k)?' ✓':'')+'</summary>'+
-        note(esc(r.excerpt))+check('refs',k,'关联 '+k,plan.refs.includes(k))+'</details>').join('')+'</div>'+
+        GeoText.evidence(r.excerpt)+check('refs',k,'关联 '+k,plan.refs.includes(k))+'</details>').join('')+'</div>'+
       (!docs.length?note('可先从业务与资料授权产品说明，或从项目图开始。'):'')+
       plan.refs.filter(k=>!evidence[k]||plan.evidence[k]?.hash!==evidence[k].hash).map(k=>check('refs',k,k+' 已变化 · 取消后重选',true)).join(''))+
       card('项目素材',upload()+note('产品图、局部细节和场景可在每镜分别选用。')+

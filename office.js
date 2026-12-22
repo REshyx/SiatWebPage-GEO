@@ -47,7 +47,7 @@
        const repeat=Object.entries(t.repeated||{}).map(([k,v])=>note(k+' 同词复测重现 '+v.length+' 条 · '+v.join('、'))).join('');
        return block((t.pin?'置顶　':'')+t.question,'<span class="st-tag">'+esc(states[t.state])+'</span> '+esc(t.seed+' · '+kinds[t.kind]+' · '+t.group+' 次')+
          note(t.why+'　'+time(t.at))+(t.reason?note(t.reason):'')+
-         (r?'<p>'+esc(r.summary)+'</p>'+repeat+note(r.risk):'')+
+         (r?GeoText.md(r.summary)+repeat+GeoText.md(r.risk):'')+
          (evidence?detail('核对来源和原始结果',evidence):'')+
          (r?.proposal&&t.kind==='suggest'?row(esc(r.proposal)+btn('adopt','另存对照提案',k)):'')+
          (t.shared?note('已审核进入行业库')+(admin()?btn('withdraw','撤回共享',k):''):admin()&&ok&&words.length&&!t.retired?

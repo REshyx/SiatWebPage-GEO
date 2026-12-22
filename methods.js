@@ -56,7 +56,7 @@ window.MethodStudy=({esc,btn,tag,opt,note,card,field,area,val,num,short,send,ren
     return card('判例复核',note(m.candidates.length+' 条候选，'+n+' 条回答已确认作回归。报告按单独判据存档。角色评测剩余 '+m.remaining+' 个未见合成题组，仅用于项目试用。')+
       '<div class="mt-grid"><div class="mt-list">'+m.candidates.map(t=>'<button data-act="mtCase" data-key="'+esc(t.id)+'" class="'+(x.id===t.id?'primary':'')+'">'+esc(t.id+'　'+(last.get(t.id)?.status==='confirmed'?'已确认':last.has(t.id)?'争议':t.why.split(' · ')[0]))+'</button>').join('')+'</div>'+
       '<div>'+tag(x.id)+'　'+esc(x.question)+note(x.why)+note((x.votes||[]).join(' / '))+
-      '<div class="st-answer">'+esc(x.excerpt)+'</div>'+note('来源 '+x.source+' · '+x.sha.slice(0,12)+(x.report?'':' · 截取开头最多 900 字'))+
+      GeoText.evidence(x.excerpt)+note('来源 '+x.source+' · '+x.sha.slice(0,12)+(x.report?'':' · 截取开头最多 900 字'))+
       (x.report?area('expect','审读判据',r?.expected||'',2):select('expect','片段预期判断',Object.fromEntries(m.options.map(k=>[k,k])),r?.expected||x.expected||'存疑'))+
       area('basis','审核依据',r?.basis||'',2)+row(btn('mtConfirm','确认回归',true,x.id)+btn('mtDispute','标为争议',false,x.id))+
       more('历次判据与依据',m.cases.filter(t=>t.id===x.id).reverse().map(t=>line(esc('修订 '+t.rev+' · '+t.expected+' · '+t.basis)+note(stamp(t.at))+btn('mtRestore','恢复此判据',false,t.rev))).join(''))+'</div></div>');
@@ -68,7 +68,7 @@ window.MethodStudy=({esc,btn,tag,opt,note,card,field,area,val,num,short,send,ren
       (n?tag('基于 '+n.id):'')+area('text','经验或事实',n?.text||'',2)+field('tags','触发词 · 空格分隔',n?.tags||'')+
       select('layer','适用范围',{'委托':'当前委托','项目':'同项目下的委托'},n?.layer)+row(btn('mtNote','保存并启用',true)+(n?btn('mtMemory','取消修订'):'')))+
       [...m.notes].reverse().map(t=>card('',row(tag(t.id+' · '+t.layer)+badge(t.enabled,t.enabled?'已启用':'未启用'))+
-        '<p>'+esc(t.text)+'</p>'+note('关键词　'+t.tags+' · 来源 '+t.source+(t.parent?' · 基于 '+t.parent:''))+
+        GeoText.md(t.text)+note('关键词　'+t.tags+' · 来源 '+t.source+(t.parent?' · 基于 '+t.parent:''))+
         row(btn('mtMemory','修订',false,t.id)+btn('mtMute',t.enabled?'停用':'启用此版',false,t.id)))).join('')+
       card('最近检索',m.reads.map(r=>line(esc(stamp(r.at)+' · '+r.hits.map(h=>h.stage.slice(-6)+' / '+h.id+' 命中 '+h.why.join('、')).join('，')))).join('')||note('暂无命中'));
   }
@@ -92,7 +92,7 @@ window.MethodStudy=({esc,btn,tag,opt,note,card,field,area,val,num,short,send,ren
               (!c.ok?note('漏计 '+(c.miss||[]).join('、')+'　误计 '+(c.extra||[]).join('、')+'　重复 '+(c.duplicates||0)):''))).join('')):'')+
           (r.tests?note('改进 '+r.improved+' 条 · 退步 '+r.regression+' 条 · '+short(r.base.model)+' 对照 '+short(v.spec.model))+
             r.tests.map(t=>line(esc(t.id+' · '+t.set+' · '+t.group+'　'+t.baseline+' → '+t.got+'　')+
-              (t.expected?badge(t.ok,'预期 '+t.expected+(t.worse?' · 退步':'')):tag('待人工确认'))+note(t.reason)+more('查看片段 · '+t.target,note(t.question)+code(t.excerpt)))).join(''):'')+
+              (t.expected?badge(t.ok,'预期 '+t.expected+(t.worse?' · 退步':'')):tag('待人工确认'))+note(t.reason)+more('查看片段 · '+t.target,note(t.question)+GeoText.evidence(t.excerpt)))).join(''):'')+
           more('版本、费用与输入指纹',code(v.spec.content)+note('冻结 '+r.seal)+note(js.map(j=>[j.attempt||'待派发',j.local?'隔离计算 · 不调模型':short(j.model)+' / '+(j.usage?.total_tokens??'未知')+' tokens · 金额待对账'].join(' · ')).join('　'))));
       }).join('')+card('变更与异常',fails.map(j=>note(stamp(j.at)+' · '+j.error)).join('')+
        m.actions.slice().reverse().map(a=>line(esc([stamp(a.at),a.what,a.key,a.reason].join('　')))).join('')||note('暂无变更'));

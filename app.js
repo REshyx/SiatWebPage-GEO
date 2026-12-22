@@ -159,37 +159,10 @@
     });
   }
 
-  if (window.marked && marked.setOptions) marked.setOptions({ gfm: true, breaks: true });
-
-  function sanitize(html) {
-    var d = document.createElement("div");
-    d.innerHTML = html;
-    d.querySelectorAll("script,iframe,object,style,form").forEach(function (el) { el.remove(); });
-    d.querySelectorAll("*").forEach(function (el) {
-      Array.from(el.attributes).forEach(function (a) {
-        if (/^on/i.test(a.name)) el.removeAttribute(a.name);
-        if ((a.name === "href" || a.name === "src") && /^\s*javascript:/i.test(a.value)) el.removeAttribute(a.name);
-      });
-    });
-    d.querySelectorAll("a").forEach(function (a) {
-      a.target = "_blank";
-      a.rel = "noreferrer";
-    });
-    return d.innerHTML;
-  }
-
-  function hydrateMd(root) {
-    if (!root) return;
-    root.querySelectorAll("[data-md]").forEach(function (el) {
-      renderMd(el, el.getAttribute("data-md") || "");
-      el.removeAttribute("data-md");
-    });
-  }
-
   function renderMd(el, src) {
     var text = String(src || "");
     el.classList.add("md");
-    el.innerHTML = window.marked ? sanitize(marked.parse(text)) : esc(text).replace(/\n/g, "<br>");
+    el.innerHTML = GeoText.html(text);
   }
 
   // 文稿自己带的一级标题常常和界面上的名字重复，去掉一行省点纵向空间。

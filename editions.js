@@ -82,7 +82,7 @@ window.EditionStudy=function(ctx){
     let content=editing&&!readOnly?field('eTitle','标题（34 字以内）',r.title)+area('eFinding','发现（175 字以内）',r.finding,4)+area('eImpact','直接影响（105 字以内）',r.impact,2)+area('eGap','待核问题（85 字以内）',r.gap,2)+
       '<label>图表<select id="st-eChart">'+Object.entries(charts).map(([k,t])=>opt(k,t,k===r.chart)).join('')+'</select></label>'+note('修改章节后需重新生成跨章首页。正文只写观察和边界。计数和例证由系统引用，不在正文手填数字。')+examples+
       row(btn('edSave','保存章节',true)+btn('edCancel','取消编辑')):
-      '<p>'+esc(r.finding)+'</p><p>'+esc(r.impact)+'</p>'+chart(c,r)+examples+'<b>待核问题</b><p>'+esc(r.gap)+'</p>'+(r.gap?btn('vpTopic','用作视频选题',false,JSON.stringify({goal:r.gap,origin:'报告 · '+r.title})): '')+
+      GeoText.md(r.finding)+GeoText.md(r.impact)+chart(c,r)+examples+'<b>待核问题</b>'+GeoText.md(r.gap)+(r.gap?btn('vpTopic','用作视频选题',false,JSON.stringify({goal:r.gap,origin:'报告 · '+r.title})): '')+
       (!readOnly?row(btn('edEdit','修改章节')+btn('edMove','上移',false,'-1')+btn('edMove','下移',false,'1')):'');
     return card(r.title,row(tag(r.author)+tag(r.locked?'已锁定':charts[r.chart])+(!e.report&&!editing&&!e.changed.length?btn('edLock',r.locked?'解锁':'锁定本章'):'')+btn('edBrief','以此追问'))+
       content);
@@ -112,11 +112,11 @@ window.EditionStudy=function(ctx){
       return '<div class="st-line">'+tag(x.changes.join('、'))+' '+esc(x.after?.title||x.before.title)+note((x.before?.finding||'—')+' → '+(x.after?.finding||'—'))+
         changed.map(([t,n,d])=>note(t+'　'+(before.get(t)||'—')+' → '+n+' / '+d)).join('')+'</div>';
     }).join('')+(diff.rows.length?'':note('未发现章节变化')));
-    if(e.summary.length)h+=card('首页综合研判',e.summary.map((z,i)=>'<div class="st-line"><b>'+esc(z.title)+'</b><p>'+esc(z.body)+'</p>'+row(z.keys.map(k=>btn('edUnit',topics[e.charts[k].topic],false,k)).join(''))+'</div>').join('')+
+    if(e.summary.length)h+=card('首页综合研判',e.summary.map((z,i)=>'<div class="st-line"><b>'+esc(z.title)+'</b>'+GeoText.md(z.body)+row(z.keys.map(k=>btn('edUnit',topics[e.charts[k].topic],false,k)).join(''))+'</div>').join('')+
       (draft?'<details><summary>编辑首页文字</summary>'+e.summary.map((z,i)=>field('head'+i,'标题',z.title)+area('body'+i,'观察',z.body)).join('')+btn('edSummary','保存首页')+'</details>':''));
     h+='<div class="ed-layout"><div class="ed-map">'+e.chapters.map((a,i)=>btn('edUnit',(a.locked?'◆ ':'')+(i+1)+'　'+a.title,r===a,a.key)).join('')+'</div><div>'+chapter(e,r)+'</div>'+chapterEvidence(e,r)+'</div>';
     h+=card('审读与交付',note('本版已核对引文、分母及证据编号。'+(now?'独立审读意见 '+e.review.issues.length+' 条。':e.report?'本版经工作台复核确认，以下为前次审读记录。':'正文与最近审读不一致或尚未审读。'))+
-      (e.review?.issues||[]).map(x=>row(btn('edUnit',x.level,false,x.key)+'<span>'+esc(x.note)+'</span>')).join('')+
+      (e.review?.issues||[]).map(x=>row(btn('edUnit',x.level,false,x.key)+GeoText.md(x.note))).join('')+
       (draft&&!editing?row(btn('edRewrite','重写并审读 · 至多 '+(e.spec.mode==='full'?3:2)+' 次')+(e.chapters.length>1?btn('edWeave','仅重组首页并审读 · 2 次'):'')+btn('edReview','重新审读 · 1 次'))+
       area('eResolve','复核说明（未审或有重要意见时必填）','',2)+check('eConfirmed','已核对当前版本、引文及交付范围')+btn('edPublish','冻结并生成 PDF 与交付包',true):note(e.resolution||''))+
       note('证据摘要　'+e.seal));
@@ -133,7 +133,7 @@ window.EditionStudy=function(ctx){
   function body(){
     if(stage().mode!=='live'||!Object.keys(stage().answers).length)return card('报告与交付',note('先取得在线委托的首答。'));
     const e=edition(),tab=panel||(e?'edit':'new');
-    if(detail)return btn('edBack','← 返回')+card(detail.question||detail.title||'核验原页',note([detail.label,detail.model,detail.at,detail.hash].filter(Boolean).join(' · '))+'<div class="st-answer">'+esc(detail.answer||detail.text||detail.error||detail.status)+'</div>')+ruling(e);
+    if(detail)return btn('edBack','← 返回')+card(detail.question||detail.title||'核验原页',note([detail.label,detail.model,detail.at,detail.hash].filter(Boolean).join(' · '))+GeoText.evidence(detail.answer||detail.text||detail.error||detail.status))+ruling(e);
     return tabs({...e?{edit:'报告审阅'}:{},new:'新建报告',history:'版本库',more:'复测与补证'},tab,'edPanel')+
       (tab==='new'?create():tab==='history'?library():tab==='more'?supplement():editor(e));
   }

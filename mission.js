@@ -75,7 +75,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     }else if(e){
       const issues=e.review?.issues?.length;
       const finding=e.chapters.find(c=>c.key==='find')||e.chapters[0];
-      output='<h4>'+esc(finding?.title)+'</h4><p>'+esc(finding?.finding)+'</p>'+
+      output='<h4>'+esc(finding?.title)+'</h4>'+GeoText.md(finding?.finding)+
         (finding?.key==='find'?'<div class="mc-metrics">'+e.charts.find.rows.map(([label,n,d])=>'<div><small>'+esc(label)+'</small><b>'+n+' / '+d+'</b></div>').join('')+'</div><small>各组单列，重合题不相加。'+esc(finding.gap)+'</small><br>':'')+
         '<small>'+e.chapters.length+' 章 · '+(issues===undefined?'独立审读待完成':e.review.hash!==e.stats.hash?'上版审读意见 '+issues+' 条':issues+' 条审读意见')+(e.changed.length?' · 证据有变化，请复核':'')+'</small>'+
         actions(download(e.report)+btn('edition',e.report?'查看交付版':'审阅草稿与冻结',true)+(e.report?link(path('reports/'+e.report.id+'/zip'),'交付包'):link(path('editions/'+e.id+'/preview'),'预览全文'))+btn('fork','另做一轮'));

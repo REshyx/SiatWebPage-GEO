@@ -145,7 +145,7 @@
     let h=card(s.brand,esc(s.goal)+(s.exclude?note('排除范围 · '+s.exclude):'')+docs);
     if(!s.raw.length)h+=card('业务发现','<label><input type="checkbox" id="st-web" checked> 查询百度、360 和必应的品牌联想</label>'+
       btn('discover',s.brief?'重新发现':'开始业务发现',true)+note('业务发现调用模型 1 次。勾选公开联想将额外发出 3 次公开请求。'));
-    h+=card('提供给提问模型的业务简述',!s.raw.length?area('brief','只写必要业务线索，去除具名竞品和个人信息',s.brief,5)+btn('edit','确认简述，进入用户与提问',true):esc(s.brief)+'<p>'+btn('tab','查看用户与提问 →',true,'pool')+'</p>');
+    h+=card('提供给提问模型的业务简述',!s.raw.length?area('brief','只写必要业务线索，去除具名竞品和个人信息',s.brief,5)+btn('edit','确认简述，进入用户与提问',true):GeoText.md(s.brief)+'<p>'+btn('tab','查看用户与提问 →',true,'pool')+'</p>');
     if(s.lines.length)h+=card('业务拆解',s.lines.map(r=>'<div class="st-line"><b>'+esc(r.name)+'</b><p>'+esc(r.basis)+'</p>'+(r.uncertain?note('待核 · '+r.uncertain):'')+'</div>').join(''));
     if(s.gaps.length)h+=card('待核问题',s.gaps.map(x=>'<p>'+esc(x)+'</p>').join(''));
     return window.Geo5?h+btn('tab','管理项目资料',false,'docs'):business(h);
@@ -165,8 +165,8 @@
     const {scope,audit,review}=q;
     let h=note('维度与侧重由模型按业务推演，仅供选题。模拟频次不代表真实市场占比。');
     if(!review)h+=note('复核尚未完成，进度与补跑入口见记录。')+btn('tab','查看记录',false,'log');
-    if(scope)h+='<b>需求假设</b>'+note(scope.hypothesis)+'<details><summary>出题简述与判断依据</summary>'+note(scope.brief)+note(scope.test)+note('待核实　'+scope.unknown)+'</details>';
-    if(audit)h+='<b>题池审查</b>'+note(audit.summary)+
+    if(scope)h+='<b>需求假设</b>'+GeoText.md(scope.hypothesis)+'<details><summary>出题简述与判断依据</summary>'+GeoText.md(scope.brief)+note(scope.test)+note('待核实　'+scope.unknown)+'</details>';
+    if(audit)h+='<b>题池审查</b>'+GeoText.md(audit.summary)+
       '<details><summary>初审依据与建议剔除题</summary>'+audit.checks.map(c=>note(c.target+' · '+(c.ids.join('、')||'缺口')+'　'+c.why)).join('')+note('建议剔除　'+(audit.reject.join('、')||'无'))+'</details>'+
       audit.add.map(x=>'<p>'+tag(x.id)+' '+tag(!review?'待复核':review.keep.includes(x.id)?'采纳为诊断候选':'未采纳')+' '+esc(x.text)+'</p>'+note(x.why)).join('');
     if(review)h+='<b>选题策略</b>'+note(review.strategy)+note(review.limit)+
@@ -228,8 +228,8 @@
     if(r.next&&s.mode==='live')h+=card('模拟用户 · '+r.action,esc(r.next)+'<div class="st-row">'+btn('follow','沿实际回答追问 · 1 次',false,r.id)+'</div>');
     if(r.action&&!r.next)h+=note('模拟用户决定 · '+r.action);
     if(r.kind==='collect'&&s.mode==='live')h+=btn('repeat','原题复测 · 1 次',false,r.id);
-    h+=card('实际原答','<div class="st-answer">'+esc(r.answer)+'</div>');
-    h+=card('判断与复核',esc(r.reason||'尚未评审')+note('随答出现的其他主体 · '+(r.other.join('、')||'未标注'))+
+    h+=card('实际原答',GeoText.evidence(r.answer));
+    h+=card('判断与复核',GeoText.md(r.reason||'尚未评审')+note('随答出现的其他主体 · '+(r.other.join('、')||'未标注'))+
       '<select id="st-label">'+labels.map(k=>opt(k,k,k===r.label)).join('')+'</select>'+area('quote','连续原文摘录（未提及可留空）',r.quote)+btn('label','保存复核并标记旧报告',true,r.id));
     h+=card('来源与检索轨迹',note('检索候选、原生引用与正文链接均待核实。缺少位置时不绑定主张。')+
       r.refs.map(v=>'<p>'+tag(v.depth==='retrieved'?'检索候选':v.via==='text'?'正文链接':'原生引用')+' '+(v.start>=0?'位置 '+v.start:'未绑定')+' '+(/^https?:\/\//i.test(v.url)?'<a target="_blank" rel="noopener noreferrer" href="'+esc(v.url)+'">'+esc(v.title||v.domain||'原始链接')+'</a>':'')+'</p>').join('')+
@@ -262,7 +262,7 @@
       const part=all.filter(a=>a.qid===q.id);
       if(!part.length)continue;
       h+='<div class="obs-block" data-question="'+esc(q.text)+'">'+card(esc(q.id+'　'+q.text),part.map(a=>'<div class="st-line" data-observation="'+esc(a.id)+'"><div class="st-row"><span>'+tag(codes.get(a.id))+' '+esc(channel(a))+' · '+esc(tasks[a.kind])+' · '+esc(a.label)+'</span>'+btn('detail','查看原答 · '+a.refN+' 条来源',false,a.id)+'</div>'+
-        (a.quote?'<p class="st-quote">'+esc(a.quote)+'</p>':'')+note(a.reason||'尚未核定')+'</div>').join(''))+'</div>';
+        (a.quote?'<div class="st-quote">'+GeoText.md(a.quote)+'</div>':'')+note(a.reason||'尚未核定')+'</div>').join(''))+'</div>';
     }
     return h;
   }
@@ -327,7 +327,7 @@
     trigger.title=Guide.title(key);
     $('st-scroll').scrollTop=old;
     if(reset)dialog.querySelector('nav .active')?.scrollIntoView({inline:'nearest',block:'nearest'});
-    if(tab!=='content'&&(live()||['unknown','paused'].includes(s?.status)))dialog.querySelectorAll('#st-scroll button').forEach(b=>{if(!filesPanel.contains(b)&&!['filter','tab','detail','back','prioritize','create','lxPanel','lxRef','lxBack','lxSelect','edPanel','edOpen','edUnit','edBack','edRef','edDiff','edExtra'].includes(b.dataset.act))b.disabled=true;});
+    if(tab!=='content'&&(live()||['unknown','paused'].includes(s?.status)))dialog.querySelectorAll('#st-scroll button').forEach(b=>{if(!b.hasAttribute("data-read")&&!filesPanel.contains(b)&&!['filter','tab','detail','back','prioritize','create','lxPanel','lxRef','lxBack','lxSelect','edPanel','edOpen','edUnit','edBack','edRef','edDiff','edExtra'].includes(b.dataset.act))b.disabled=true;});
   }
 
   function parkFiles(){

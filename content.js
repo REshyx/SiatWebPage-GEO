@@ -145,7 +145,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       (x.file?(x.kind==='image'?'<a class="cs-preview" href="'+file(x.id)+'" target="_blank" rel="noopener"><img loading="lazy" src="'+file(x.id)+'" alt="'+esc(x.title)+'"></a>':
         '<video controls playsinline preload="metadata" src="'+file(x.id)+'"></video>'):'')+
       '<div class="st-row">'+tag(x.origin==='film'?'合成短片':titles[x.kind])+'<small>'+state[x.status]+(media(x.kind)?' · 预估 '+money(x.cost):'')+'</small></div>'+
-      '<h3>'+esc(x.title)+'</h3><p class="cs-excerpt">'+esc(x.prompt)+'</p>'+
+      '<h3>'+esc(x.title)+'</h3><div class="cs-excerpt">'+(x.kind==='copy'?GeoText.md(x.prompt):esc(x.prompt))+'</div>'+
       (x.error?'<p class="st-note">'+esc(x.error)+'</p>':'')+
       '<div class="st-row">'+action('Open',x.file?'制作详情':'打开草稿',x.id)+pack(x.id)+
       (x.file?'<a download href="'+file(x.id)+'">下载'+titles[x.kind]+'</a>':'')+'</div>'+
@@ -190,7 +190,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     return card('关联来源 · '+form.refs.length,
       (list.length?'<div class="cs-sources">'+list.map(([key,r])=>
       '<div class="st-line"><label><input type="checkbox" data-cite="'+key+'" '+(form.refs.includes(key)?'checked':'')+'> '+tag(key)+' '+esc(r.title)+'</label>'+
-      '<details><summary>'+esc(r.type)+' · 查看摘录</summary><div class="st-answer">'+esc(r.excerpt||'无摘录')+'</div>'+
+      '<details><summary>'+esc(r.type)+' · 查看摘录</summary>'+GeoText.evidence(r.excerpt||'无摘录')+
       (r.answer?btn('detail','查看原答',false,r.answer):'')+
       (/^https?:\/\//i.test(r.url||'')?'<a href="'+esc(r.url)+'" rel="noopener noreferrer" target="_blank">打开网页 ↗</a>':'')+'</details></div>').join('')+'</div>':
       note('当前委托还没有资料或原答。可先添加资料，或让主模型查找公开来源。')+btn('tab','业务与资料',false,'scope'))+

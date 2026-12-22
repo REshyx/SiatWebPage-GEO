@@ -13,6 +13,7 @@ function page(t){
   });
   t.after(()=>w.close());
   Object.assign(w,{structuredClone,TextDecoder});
+  w.eval(read('reader.js'));
   return w;
 }
 
@@ -261,4 +262,40 @@ test('V5 excludes pending judgments and repeats from first-answer rates',t=>{
   assert.match(html,/提及率<strong>50%/);
   assert.match(html,/已核 2 \/ 3 份/);
   assert.ok(!html.includes('<unsafe>'));
+});
+
+test('Reading and copying an observation never rewrites the source', async t=>{
+  const w=page(t), box=w.document.createElement('div');
+  const src='**原答**\r\n\n  1. <原样> & "引文"';
+  let copied;
+  Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async text=>{copied=text;}}});
+  w.document.body.append(box);
+  box.innerHTML=w.GeoText.evidence(src);
+  assert.match(box.querySelector('.geo-prose').textContent,/<原样>/);
+  box.querySelector('[data-read=source]').click();
+  assert.equal(box.querySelector('.geo-raw').textContent,src);
+  assert.equal(box.querySelector('.geo-prose').hidden,true);
+  box.querySelector('[data-read=view]').click();
+  box.querySelector('[data-read=copy]').click();
+  await flush();
+  assert.equal(copied,src);
+  assert.equal(box.querySelector('.geo-prose').hidden,false);
+});
+
+test('Model text cannot inject UI actions or load external media',t=>{
+  const w=page(t),d=w.document.createElement('div');
+  w.marked={Renderer:class{},parse:()=>'<button data-go5="projects">X</button><img src="https://example.org/img"><a href="javascript:alert(1)">x</a><a onclick="test()" data-act="start" href="https://example.org/">ok</a>'};
+  d.innerHTML=w.GeoText.md('text');
+  assert.equal(d.querySelectorAll('a').length,1);
+  assert.equal(d.querySelectorAll('button,img,[data-act],[data-go5],[onclick]').length,0);
+  assert.equal(d.querySelector('a').rel,'noopener noreferrer');
+});
+
+test('Marked renders lists, code, links and horizontally scrollable tables',t=>{
+  const w=page(t),d=w.document.createElement('div');
+  const path=process.env.MARKED_JS||'../example_app/vendor/marked.min.js';
+  if(!require('node:fs').existsSync(path))return t.skip('Set MARKED_JS to the deployed marked.min.js');
+  w.eval(read(path));
+  d.innerHTML=w.GeoText.evidence('## 对照\n\n- **测试**\n- [引用](https://example.org)\n\n| 问 | 答 |\n|---|---|\n|一|二|\n\n    hello');
+  assert.equal(d.querySelectorAll('h2,li,strong,a,.md-table-scroll table,pre code').length,7);
 });

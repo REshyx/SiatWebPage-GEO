@@ -81,7 +81,7 @@ window.SpecialStudy = function (ctx) {
       card('逐字核对',note('只统计主体相符的首答，按检索状态列出次数和实际分母。否定和引用也会命中，不能直接判断认同。修改不调用模型。')+
         field('lxTerms','用逗号分隔，最多十个词',l.terms.map(x=>x.term).join('，'))+btn('lxTerms','更新核对词')+
         rows(l.terms.map(r=>'<b>'+esc(r.term)+'</b>'+r.hits.map(x=>row(esc(search(x.mode))+'　'+x.ids.map(link).join(' '),tag(x.ids.length+' / '+x.total))).join(''))))+
-      (a?a.themes.map(t=>card(t.dimension,tag('期望')+' '+esc(t.expected)+'<p>'+esc(t.observation)+'</p>'+
+      (a?a.themes.map(t=>card(t.dimension,tag('期望')+' '+esc(t.expected)+GeoText.md(t.observation)+
         ['matches','limits'].map(k=>'<b>'+(k==='matches'?'呼应':'边界与反例')+'</b>'+rows(t[k].map(r=>link(r.code)+' '+esc(r.text)))).join(''))).join(''):'')+
       card('需单独核实的主体表述',note('即使双审一致，也要对照原文中的经营主体、同名或归属措辞。关键词命中仅作提示。')+rows(Object.entries(l.alerts).map(([k,texts])=>link(k)+' '+tag(l.results[k].via)+note(texts[0]))))+
       card('主体归属与分歧',rows(Object.entries(l.results).filter(([k,v])=>v.via==='双审分歧'||['混合','存疑','错位'].includes(v.identity)).map(([k,v])=>row(link(k)+' '+esc(l.answers[k].question),tag(v.identity+' · '+v.via)))));
@@ -125,11 +125,11 @@ window.SpecialStudy = function (ctx) {
     if(a){
       return back+'<h2>'+esc(item+' · '+a.question)+'</h2>'+tag(short(a.model))+' '+tag(search(a.searchMode))+note(a.at+'　原答摘要 '+a.sha)+
       (item.startsWith('F')?'':card('独立判断 · '+d.via,'<div class="st-grid">'+Object.entries(data.judges).map(([m,x])=>card(short(m),tag(x.identity)+' '+tag(x.choice)+' '+tag(x.grade)+
-          '<p>'+esc(x.impression)+'</p><p class="st-quote">'+esc(x.quote)+'</p>'+note(x.reason)+note('限制 '+(x.risk||'未摘录')))).join('')+'</div>'+
+          GeoText.md(x.impression)+'<div class="st-quote">'+GeoText.md(x.quote)+'</div>'+GeoText.md(x.reason)+note('限制 '+(x.risk||'未摘录')))).join('')+'</div>'+
           '<details><summary>复核主体、选择或档位</summary>'+
           select('lxI','主体',['相符','未现','存疑','混合','错位','缺失'],d.identity)+select('lxChoice','选择',['未提及','提及','候选','条件推荐','明确推荐','劝退','不明'],d.choice)+select('lxGrade','配对档位',['劝退','保留','条件','推荐','排除'],d.grade)+
           area('lxQuote','连续原答摘录',d.quote||'')+field('lxReason','复核依据')+btn('lxCorrect','保存复核',true)+'</details>'))+
-      card('原答','<div class="st-answer">'+esc(a.answer)+'</div>')+
+      card('原答',GeoText.evidence(a.answer))+
       card('引用与检索',rows(a.refs.map(r=>esc(r.title||r.domain)+' '+tag(r.depth)+' '+esc(r.via)+' '+(r.start>=0?'位置 '+r.start:'未绑定')+note(r.url)))+
       '<details><summary>检索轨迹</summary><div class="st-answer">'+esc(JSON.stringify(a.trace,null,2))+'</div></details>')+
       note('保留 '+data.history.length+' 次复核。');
@@ -137,11 +137,11 @@ window.SpecialStudy = function (ctx) {
     const p=data.page,c=data.check||{},r=l.plan.pages.find(x=>x.key===item);
     return back+'<h2>'+esc(r.key+'　'+(p.title||r.title))+'</h2>'+card('原页证据',tag(p.status)+' '+esc(p.at)+note(p.final||r.url)+note('页面日期 '+(p.date||'未识别')+' · 内容摘要 '+(p.hash||'未获取'))+
       note('同网址的原答及引用位置')+rows(r.links.map(x=>link(x.code)+' '+esc(x.via+' / '+x.depth+'　'+(x.offset>=0?'位置 '+x.offset:'未绑定')))))+
-      card('主张与支撑',esc(c.claim)+note(c.note)+tag(c.level||'尚未核验')+' '+tag(c.identity||'未确认')+'<p class="st-quote">'+esc(c.quote)+'</p>'+
+      card('主张与支撑',GeoText.md(c.claim)+GeoText.md(c.note)+tag(c.level||'尚未核验')+' '+tag(c.identity||'未确认')+'<p class="st-quote">'+esc(c.quote)+'</p>'+
       '<details><summary>调整核验</summary>'+select('lxCode','原答编号',[...new Set(r.links.map(t=>t.code))],c.code)+
       select('lxLevel','关系',['不足','支持','冲突','不相关'],c.level)+select('lxMatch','主体',['不明','相符','异主体'],c.identity)+
       area('lxClaim','原答中的具体主张',c.claim||'')+area('lxQuote','原页中的依据',c.quote||'')+field('lxReason','地域、时点与核验依据')+btn('lxSaveSource','保存核验',true)+'</details>')+
-      card('已抓取的正文','<div class="st-answer">'+esc(p.text||p.error||'无可读原文')+'</div>');
+      card('已抓取的正文',GeoText.evidence(p.text||p.error||'无可读原文'));
   }
   function body(){
     const s=stage();fresh(s);
