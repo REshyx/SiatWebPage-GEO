@@ -1,7 +1,31 @@
-scripts/.env
-scripts/.env.*
-!scripts/.env.example
-scripts/__pycache__/
-scripts/run/
+# Secrets and environment overrides. Keep only the reviewed settings template.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Runtime state, logs and database sidecars
 logs/
-*.pyc
+scripts/run/
+*.log
+*.log.*
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Python caches, virtual environments and local backups
+__pycache__/
+*.py[cod]
+.venv/
+*.bak
+*.bak-*
+*.bak.*
+*~
