@@ -92,6 +92,9 @@ def extract(db,r,keys,plan,book=None):
         for row in db.sample('behavior',12,passages):
             add(db.example(row['code'],145))
     ref=r.get('reference') or {}
+    if ref.get('id','').startswith('compete-'):
+        results.append(dict(competition=[add(db.example(code,240)) for code in ref['examples'] if code in db.rows],
+                            caution=ref['guidance']))
     if ref.get('id','').startswith('recall-'):
         # Raw ledger labels stay independent of the selected recall study.
         results.append(dict(recallExamples=[add(db.example(code,240)) for code in ref['examples'] if code in db.rows],

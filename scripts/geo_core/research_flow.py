@@ -57,8 +57,10 @@ def change(w,s,b,c=None,snapshot=None):
         run=r['id']
         books=b.get('books')
     else:
-        from . import brand_research, demand, recall
-        if str(b.get('reference','')).startswith('recall-'):
+        from . import brand_research, demand, recall, competition
+        if str(b.get('reference','')).startswith('compete-'):
+            ref=competition.reference(s,b['reference'],b.get('referenceGroup'))
+        elif str(b.get('reference','')).startswith('recall-'):
             ref=recall.reference(s,b['reference'],b.get('referenceGroup'))
         elif str(b.get('reference','')).startswith('demand-'):
             ref=demand.reference(s,b['reference'],b.get('referenceGroup'))
@@ -73,7 +75,7 @@ def change(w,s,b,c=None,snapshot=None):
         checked(any(a['kind']=='collect' for a in s['answers'].values()),'请先采集首答')
         if mode=='local':
             checked(not b.get('calls') and not b.get('books'),'本地统计不调用模型或成书')
-            archive(s,recall.apply_reference(s,dict(iq.build(s,keys,run,focus),snapshot=snapshot),ref))
+            archive(s,project_reference(s,dict(iq.build(s,keys,run,focus),snapshot=snapshot),ref))
             return
         if mode=='review' and set(keys)&iq.ROLE_MODULES:
             ids=iq.pending(s)
@@ -174,8 +176,7 @@ def safe(text,n=450):
 
 
 def finish(s,j,p):
-    from . import recall
-    r=recall.apply_reference(s,iq.build(s,p['keys'],j['run'],p['focus']),p.get('reference'))
+    r=project_reference(s,iq.build(s,p['keys'],j['run'],p['focus']),p.get('reference'))
     r.update(snapshot=p.get('snapshot'),reference=p.get('reference'),model=j['model'],depth=p['depth'],coverage=[],protocol=2)
     for result in p['finished'].values():
         r['coverage'].append(result['coverage'])
@@ -200,8 +201,7 @@ def execute(g,s,j,log):
         p=s['geoPending'][j['run']]
         r=iq.build(s,j['keys'],j['run'],p['focus'])
         r['snapshot']=p.get('snapshot')
-        from . import recall
-        recall.apply_reference(s,r,p.get('reference'))
+        project_reference(s,r,p.get('reference'))
         checked(p['hash']==r['hash'],'研究依据已变化，请重新核算')
         if k=='geoPlan':
             return agents.make_plan(g,s,r,j,log)
@@ -275,3 +275,10 @@ def present(s,batches=0):
                    **{k:r[k] for k in ('focus','findings','gaps','notes','valid','first','repeat')}) for r in reversed(runs)])
     s.pop('geoDrafts',None)
     s['geoExtras']=[{k:x[k] for k in ('id','source','question','model','gap','at','origin')} for x in s.get('geoExtras',[])]
+
+def project_reference(s,r,ref):
+    from . import recall, competition
+    if (ref or {}).get('id','').startswith('compete-'):
+        r['reference']=ref
+        return competition.apply_reference(r,ref)
+    return recall.apply_reference(s,r,ref)
