@@ -1,6 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="geo-heading geo-detail" viewBox="-24 -17 784 678" height="678" width="784" font-family="&quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, system-ui, sans-serif" xmlns:xlink="http://www.w3.org/1999/xlink">
     <title id="geo-heading">GEO 双向驱动图（GEO-ARCH-01）</title>
-    <desc id="geo-detail">品牌与资料、提问与采集共同汇入事实数据库，保留品牌原件、原始提问及平台返回的检索词、原答和引用。GEO 研究中的策略可按需组合，省略号表示可继续扩展研究方向。研究支撑效果监测、平台内容生产和客户交付。成效异常、创作缺少依据或报告证据不足时，返回研究定位关键问题，再补充提问与采集。新增记录汇入事实数据库，供研究和输出复用。</desc>
+    <desc id="geo-detail">
+      蓝色实线表示正向驱动。品牌与资料、提问与采集 → 事实数据库 → GEO 研究 → 效果监测、内容生产、交付中心。
+      事实数据库保留品牌原件、用户原问、平台返回的检索词、原始回答和引用来源。
+      扁平化指 GEO 研究内的用户行为、AI 召回、品牌与竞品、专项研究、证据复核、优化策略并列组合，省略号表示还可扩展。
+      效果监测通过同题复测查看成效，内容生产面向平台，交付中心面向客户。
+      橙色虚线表示反向驱动。效果未达预期、创作缺少依据或报告证据不足 → GEO 研究定位关键问题 → 提问与采集补充问题并定向采集 → 新记录汇入事实数据库，供研究和输出复用。
+    </desc>
     <defs>
       <marker id="geo-tip" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto" markerUnits="userSpaceOnUse">
         <path d="M2 1.5 9 6 2 10.5" fill="none" stroke="#339cff" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
