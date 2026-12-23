@@ -218,7 +218,7 @@ def ark_search(params):
 
 def qwen_search(params):
     value=params.get('qwenSearch','auto')
-    checked(value in ('auto','light'),'未知千问搜索方式')
+    checked(value in ('auto','light','medium','low'),'未知千问搜索方式')
     return value
 
 

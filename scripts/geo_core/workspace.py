@@ -2,7 +2,7 @@
 import contextlib
 import sys
 from . import research_flow as rf, vl_search as vl, monitor, brand_research as br, demand, recall, competition, source_study
-from . import director, cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
+from . import rolling, director, cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
 import json
 import os
 from pathlib import Path
@@ -535,6 +535,40 @@ def kick(sid):
             workers.submit(drain,sid)
 
 
+def can_roll(j):
+    return j['kind']=='collect' or (j['kind']=='repeat' and j.get('manifest') and 'batch' in j)
+
+
+def boundary(j):
+    return tuple(j.get(k) for k in ('kind','manifest','batch','grant','mission'))
+
+
+def dispatch(c,s,batch):
+    for cell in batch:
+        cell.update(state='running',at=now(),attempt=uid('try'))
+    s['status']='running'
+    save(c,s,'派发 · '+batch[0]['kind']+' · '+str(len(batch))+' 个请求')
+
+
+def refill(sid,key):
+    # Re-read under the write lock. A paused, cancelled or expired run cannot refill.
+    with db(True) as c:
+        s=get(c,sid)
+        if s['status'] not in ('running','queued'):
+            return
+        queue=[x for x in s['cells'] if x['state']=='queued']
+        if not queue or boundary(queue[0])!=key:
+            return
+        j=queue[0]
+        if os.getenv('GEO_V3_EXEC','on')!='on' or (j.get('mission') and
+                (s['mission']['state']!='running' or not mission.valid(s))):
+            # The main loop handles the pause once all in-flight work finishes.
+            return
+        batch=[x for x in queue if boundary(x)==key and x['qid']==j['qid']]
+        dispatch(c,s,batch)
+        return [(s,x) for x in batch]
+
+
 def drain(sid):
     try:
         while True:
@@ -620,19 +654,19 @@ def drain(sid):
                            and not director.blocked(s,x)][:3]
                 if j['kind']=='review':
                     batch=[x for x in queue if x['kind']=='review'][:3]
-                if j['kind']=='collect' or (j['kind']=='repeat' and j.get('manifest') and 'batch' in j):
-                    # Window bounds simultaneous question groups and never crosses a manifest batch.
-                    candidates=[x for x in queue if x['kind']==j['kind'] and x.get('batch')==j['batch'] and x.get('manifest')==j.get('manifest')]
+                rolling_batch=can_roll(j)
+                if rolling_batch:
+                    candidates=[x for x in queue if boundary(x)==boundary(j)]
                     window=max(1,min(3,int(os.getenv('GEO_V3_GROUPS','3'))))
                     ids=list(dict.fromkeys(x['qid'] for x in candidates))[:window]
                     batch=[x for x in candidates if x['qid'] in ids]
-                for cell in batch:
-                    cell.update(state='running',at=now(),attempt=uid('try'))
-                    save(c,s,'派发 · '+cell['kind']+' '+f.short(cell['model']))
-                s['status']='running'
-                save(c,s,'本组请求 '+str(len(batch)))
-            with ThreadPoolExecutor(max_workers=min(9,len(batch))) as group:
-                list(group.map(lambda cell:settle(sid,s,cell),batch))
+                dispatch(c,s,batch)
+            if rolling_batch:
+                groups=[[(s,x) for x in batch if x['qid']==qid] for qid in ids]
+                rolling.run(groups,lambda:refill(sid,boundary(j)),lambda item:settle(sid,*item))
+            else:
+                with ThreadPoolExecutor(max_workers=min(9,len(batch))) as group:
+                    list(group.map(lambda cell:settle(sid,s,cell),batch))
     except Exception:
         G.log.exception('study worker failed %s',sid)
         with db(True) as c:

@@ -2,7 +2,7 @@
 window.GeoNative=(()=>{
   const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const providers={deepseek_server_tool:'DeepSeek',dashscope_responses_web_search:'千问', 'doubao_app.ai_search':'豆包助手',ark_web_search_options:'豆包原搜索'};
-  const title=r=>(providers[r.provider]||r.model)+(r.provider==='dashscope_responses_web_search'?' · '+(r.observation?.thinking==='平台默认'?'平台默认':r.observation?.thinking==='关闭'?'轻量':'历史'):'');
+  const title=r=>(providers[r.provider]||r.model)+(r.provider==='dashscope_responses_web_search'?' · '+(r.observation?.thinking==='平台默认'?'平台默认':r.observation?.thinking==='关闭'?'轻量':r.observation?.effort||'历史'):'');
   const tag=t=>`<span class="no-tag">${e(t)}</span>`;
   const formal=x=>x.depth==='cited'&&x.via!=='text';
   const candidate=x=>!!x.retrieval?.length||x.depth==='retrieved'||x.candidate;

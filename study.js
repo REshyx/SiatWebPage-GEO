@@ -282,7 +282,7 @@
         area(proposed?'proposedRows':'standardRows','示例　选购比较 | 求推荐 | *预算有限，有哪些选择？',proposed,proposed?12:4)+
         '<p id="st-mix" aria-live="polite">'+esc(questionMix(s.proposedQuestions||[]))+'</p>'+
         note('检查后锁定题单。下一步可一次确认 120 份首答、24 份复测、最多 24 次补标、联合研判 2 次、双册各 1 次总编取证、1 次写作和 1 次设计。')+
-        '<div class="st-row"><label>千问<select id="st-stdThinking">'+opt('auto','平台默认 · 自主搜索')+opt('light','轻量对照 · 关闭思考')+'</select></label><label>豆包<select id="st-stdArk">'+opt('ai_search','豆包助手联网')+opt('web_search','原搜索 · 对照')+'</select></label></div>'+
+        '<div class="st-row"><label>千问<select id="st-stdThinking">'+opt('auto','平台默认 · 自主搜索')+opt('medium','中等思考 · medium')+opt('low','低思考 · low')+opt('light','轻量对照 · 关闭思考')+'</select></label><label>豆包<select id="st-stdArk">'+opt('ai_search','豆包助手联网')+opt('web_search','原搜索 · 对照')+'</select></label></div>'+
         note('平台默认思考可能增加延迟与检索费用。豆包助手和原搜索独立采集，不自动追加请求。')+
         btn('standardPlan','检查并锁定题单',!!proposed)));
     }
@@ -335,7 +335,7 @@
       '<details><summary>另加顾问问题</summary>'+field('extra','问题')+field('intent','主意图')+btn('extra','加入候选')+'</details>')+'</details>';
       h+=card('冻结抽样范围 · '+s.pool.length+' 条候选',(s.questionSkill?note('提问研究建议排除 '+s.questionSkill.excluded.length+' 题。可在逐题调整中勾选恢复。补题只参加诊断，先按复核建议选题，不足时沿用原评分排序。')+btn('tab','查看研究依据',false,'pool'):'')+note('按来源和点名条件分层，层内按意图规模的平方根分配基准题。诊断题独立选，重合题只采一次。')+
         '<div class="st-row">'+field('base','基准题数',m?.rows.filter(x=>x.base).length??6,'number')+field('diag','诊断题数',m?.rows.filter(x=>x.diagnostic).length??2,'number')+field('seed','随机种子',m?.seed||20261216,'number')+'</div>'+
-        '<label>千问联网方式<select id="st-qwenSearch">'+opt('auto','平台默认思考 · 自主搜索',!m||m.qwenSearch==='auto')+opt('light','轻量对照 · 关闭思考',m&&m.qwenSearch!=='auto')+'</select></label>'+
+        '<label>千问联网方式<select id="st-qwenSearch">'+opt('auto','平台默认思考 · 自主搜索',!m||m.qwenSearch==='auto')+opt('medium','中等思考 · medium',m&&m.qwenSearch==='medium')+opt('low','低思考 · low',m&&m.qwenSearch==='low')+opt('light','轻量对照 · 关闭思考',m&&(!m.qwenSearch||m.qwenSearch==='light'))+'</select></label>'+
         '<label>豆包联网方式<select id="st-arkSearch">'+opt('ai_search','豆包助手联网（约 ¥0.20/次）',!m||m.arkSearch==='ai_search')+opt('web_search','原搜索（对照）',m&&m.arkSearch!=='ai_search')+'</select></label>'+
         (s.questionSkill?'<label><input type="checkbox" id="st-fill" '+(!m||m.fill?'checked':'')+'> 优先补基准题未覆盖的目标，题目不重复</label><label><input type="checkbox" id="st-spread" '+(m?.spread?'checked':'')+'> 关闭补缺后，诊断题分散覆盖</label>'+note('按模型优先顺序，先选能增加诊断目标的题，再按原顺序补足。基准题保持独立。'):'')+
         field('criteria','入选依据',m?.criteria||'')+'<details><summary>逐题调整范围 · 勾选纳入</summary>'+s.pool.map(x=>'<label><input type="checkbox" id="st-sel-'+esc(x.id)+'" '+((m?.excluded??s.questionSkill?.excluded??[]).includes(x.id)?'':'checked')+'> '+esc(x.id+'　'+x.text)+(s.questionSkill?.excluded.includes(x.id)?' '+tag('建议排除 · 勾选恢复'):'')+'</label>').join('')+'</details>'+

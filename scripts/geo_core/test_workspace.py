@@ -221,6 +221,43 @@ class TestStage(TestCase):
         self.cmd('resume')
         self.assertEqual(self.load()['cells'][0]['state'],'failed')
 
+    def test_rolling_pause_and_boundary(self):
+        from threading import Event
+        import os
+        started,release,refilled=Event(),Event(),Event()
+        s=self.load()
+        s['cells']=[w.make('collect',model=m,qid=str(q),batch=int(q>=3),grant='g',manifest='m')
+                    for q in range(5) for m in ['qwen/q','ark/a']]
+        s['status']='queued'
+        with w.db(True) as c:
+            w.save(c,s,'rolling')
+        def run(stage,j,log):
+            if j['qid']=='0' and j['model']=='ark/a':
+                started.set()
+                release.wait(8)
+            if j['qid']=='2':
+                refilled.set()
+            return dict(id=j['id'])
+        with patch.dict(os.environ,GEO_V3_GROUPS='2'),patch.object(w,'execute',side_effect=run) as execute,patch.object(w,'merge'):
+            with ThreadPoolExecutor(1) as pool:
+                future=pool.submit(w.drain,self.sid)
+                try:
+                    self.assertTrue(started.wait(4) and refilled.wait(4))
+                    with w.db(True) as c:
+                        live=w.get(c,self.sid)
+                        w.change(c,self.p,live,dict(action='pause'))
+                        w.save(c,live,'pause')
+                finally:
+                    release.set()
+                future.result()
+            self.assertEqual(execute.call_count,6)
+            self.assertEqual(self.load()['status'],'paused')
+            self.cmd('resume')
+            w.drain(self.sid)
+            self.assertEqual(execute.call_count,10)
+            self.assertEqual(len(set(j['attempt'] for j in self.load()['cells'])),10)
+            self.assertEqual(self.load()['status'],'done')
+
     def test_commit_once(self):
         self.cmd('discover',calls=1)
         with patch.object(w,'execute',return_value=dict(brief='已确认')) as task:

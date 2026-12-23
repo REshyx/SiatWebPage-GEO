@@ -54,8 +54,10 @@ def diagnosis(provider,payload,data,query,trace,refs,omitted,types):
     return dict(version=1,provider=provider,requestModel=payload.get('model',''),responseModel=data.get('model',''),
         inputHash=hashlib.sha256(prompt.encode()).hexdigest(),unchanged=query==prompt,
         tools=[x.get('type') for x in items(payload.get('tools'))],
-        thinking=('关闭' if payload.get('enable_thinking') is False or obj(payload.get('thinking')).get('type')=='disabled'
-                  else '开启' if payload.get('enable_thinking') is True or obj(payload.get('thinking')).get('type')=='enabled' else '平台默认'),
+        effort=obj(payload.get('reasoning')).get('effort',''),
+        returnedEffort=obj(data.get('reasoning')).get('effort',''),
+        thinking=(obj(payload.get('reasoning')).get('effort') or ('关闭' if payload.get('enable_thinking') is False or obj(payload.get('thinking')).get('type')=='disabled'
+                  else '开启' if payload.get('enable_thinking') is True or obj(payload.get('thinking')).get('type')=='enabled' else '平台默认')),
         toolChoice=payload.get('tool_choice','平台默认'),status=status,outputTypes=sorted(types),
         completed=success,failed=len(trace)-success,counts=usage,cited=cited,retrieved=retrieved,located=located,
         spans=sum(len(x.get('spans',[])) for x in refs),omitted=omitted,

@@ -4398,8 +4398,12 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
             "tools": [{"type": "web_search"}],
             "stream": False,
         }
-        if scope.get("lightQuery") and scope.get("qwenSearch") != "auto":
-            payload["enable_thinking"] = False
+        if scope.get("lightQuery"):
+            mode_qw = scope.get("qwenSearch", "light")
+            if mode_qw in ("medium", "low"):
+                payload["reasoning"] = {"effort": mode_qw}
+            elif mode_qw != "auto":
+                payload["enable_thinking"] = False
         data = provider_post(route["base"] + "/responses", route["key"], payload, timeout=120 if payload.get("enable_thinking") is False else 300)
         return ns.parse(ns.QW, payload, data, query)
     if kind == "ark_plugin" and scope.get("arkSearch") == "ai_search":
