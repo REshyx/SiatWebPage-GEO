@@ -5,7 +5,7 @@ from . import study, research5, specialist, publication
 from .study import digest, checked, short, now, dump
 
 MODULES={
-    'behavior':('用户行为','程序','原问任务、场景、真实信号与模拟覆盖'),
+    'behavior':('提问洞察','混合','业务场景、服务对象、决策问题与用户记录覆盖'),
     'recall':('AI 召回','混合','按平台、点名条件和角色计算，分离未判定项'),
     'roles':('品牌与竞品','混合','同题候选、别名归并与品牌事实冲突'),
     'evidence':('信源与证据','程序','链接层级、域名、原页检查与事实核对'),
@@ -106,17 +106,20 @@ def build(s,keys,run_id,focus=''):
             gaps.append(dict(key=k,text=text,target=target,refs=[code(a) for a in rows[:6]]))
     if 'behavior' in keys:
         signals=[x for x in journal if x['kind']=='signal']
-        real={x['qid'] for x in signals}
+        counts=Counter(x['qid'] for x in signals if x['qid'] in scope)
+        real=set(counts)
+        evidence=('关联用户记录 %d 条，其中 %d 道原问有多条记录。'%(sum(counts.values()),sum(n>1 for n in counts.values()))
+                  if counts else '缺少对应用户记录，问题常见程度未知。')
         tab=[]
         for t,rows in topics.items():
             ids={a['qid'] for a in rows}
             tab.append([t,len(ids),sum(not qs[q]['named'] for q in ids),len(ids&real)])
         tasks=Counter(qs[q].get('task') or qs[q].get('phase','待核') for q in scope)
-        add('behavior','哪些问题有真实需求线索？',
-            '覆盖 %d 道原问、%d 个主题，有用户记录的原问 %d 道。'%(len(scope),len(topics),len(real&scope.keys()))+
+        add('behavior','哪些业务问题有用户记录支持？',
+            '覆盖 %d 道原问、%d 个主题，有用户记录的原问 %d 道。'%(len(scope),len(topics),len(real))+evidence+
             '任务分布为'+'、'.join('%s %d 道'%p for p in tasks.most_common(8))+'。',
-            first, [['主题','原问','未点名','有记录']]+tab,'按原问去重。模拟题频次不能解释为市场搜索量。')
-        if not real&scope.keys():
+            first, [['主题','原问','未点名','有记录']]+tab,'原问按题号去重，记录条数不等于独立用户数。模拟题量、业务优先级均不能代表市场搜索量。')
+        if not real:
             gap('behavior','缺少对应原问的用户记录，可补客服原话、来源和优先级。','behavior',first)
     if 'recall' in keys:
         tab=[]

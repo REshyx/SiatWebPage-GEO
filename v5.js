@@ -53,7 +53,7 @@ window.Geo5=(()=>{
     ['工作台','layout-grid',{chat:'AI 工作台',overview:'项目概览',plan:'研究委托',sessions:'研究会话'}],
     ['品牌与资料','folder-open',{scope:'品牌档案',docs:'项目资料',facts:'事实核验'}],
     ['提问与采集','messages-square',{pool:'问题仿真',sample:'事实采集',answer:'原始记录'}],
-    ['GEO 研究','scan-search',{inquiry:'研究组合',behavior:'用户行为研究',recall:'AI 召回研究',roles:'品牌与竞品',special:'专项研究',strategy:'优化策略',evidence:'证据复核'}],
+    ['GEO 研究','scan-search',{inquiry:'研究组合',behavior:'提问洞察',recall:'AI 召回研究',roles:'品牌与竞品',special:'专项研究',strategy:'优化策略',evidence:'证据复核'}],
     ['内容生产','clapperboard',{library:'作品库',copy:'图文创作',image:'图片生成',video:'视频制作',assets:'素材与标杆'}],
     ['效果监测','chart-no-axes-combined',{monitor:'监测计划',compare:'基线与复测'}],
     ['交付中心','files',{books:'报告库',editions:'报告编制',versions:'版本与审读'}],
@@ -274,6 +274,19 @@ window.Geo5=(()=>{
     for(const key of list)counts.set(key,(counts.get(key)||0)+1);
     return [...counts].sort((a,b)=>b[1]-a[1]).map(([name,n])=>'<div class="bar5"><span>'+esc(name)+'</span><i><b style="width:'+pct(n,list.length)+'"></b></i>'+n+' · '+pct(n,list.length)+'</div>').join('');
   }
+  function questionInsights(){
+    const rows=s.pool.map(q=>({q,records:items('signal').filter(x=>x.qid===q.id)}))
+      .filter(x=>x.records.length).sort((a,b)=>b.records.length-a.records.length);
+    const context=[s.goal,s.region,s.brief].filter(Boolean).join(' · ');
+    return box('提问洞察 · 业务与服务对象',
+      (context?note(context.slice(0,420)):note('尚未登记业务背景。'))+
+      note('从服务对象、业务场景和决策条件核对问题。推测的人群需结合用户原话验证。')+
+      (rows.length?'<details open><summary>用户记录覆盖 '+rows.length+' / '+s.pool.length+' 道候选题</summary>'+
+        rows.map(({q,records})=>row('<b>'+esc(q.text)+'</b>'+note([q.intent,q.task||q.phase,records.length+' 条记录','业务优先级 '+(records.at(-1).priority||'未设定')].filter(Boolean).join(' · '))+
+          '<details><summary>来源与原话</summary>'+records.map(x=>note(x.source+' · '+x.text)).join('')+'</details>')).join('')+'</details>'+
+        note('按关联记录条数排序。记录未按用户去重，跨来源样本量可能不同，不能据此推算市场搜索量。'):
+        note('提问常见程度未知。请关联客服咨询、检索记录等用户证据。题单里的题量只说明研究覆盖。')));
+  }
   function simulation(){
     const q=s.questionSkill,steps=[['需求推演',q?.scope],['独立出题',s.raw.length],['意图归纳',s.pool.length],['查漏补题',q?.audit],['选题复核',q?.review]];
     if(!s.pool.length&&!q)return '';
@@ -310,7 +323,7 @@ window.Geo5=(()=>{
   function page(k){
     const all=answers(),a=first(),list=(kind,fn)=>items(kind).reverse().map(x=>row(fn(x))).join('');
     if(k==='facts')return factsPanel();
-    if(k==='behavior')return simulation()+box('用户需求与决策阶段',bars(s.pool.map(x=>x.phase||'未归类'))+note('模拟问句 '+s.raw.length+' · 用户记录 '+items('signal').length+' · 公开联想 '+s.signals.reduce((n,r)=>n+r.items.length,0))+
+    if(k==='behavior')return questionInsights()+simulation()+box('问题任务与决策阶段',bars(s.pool.map(x=>x.phase||'未归类'))+note('模拟问句 '+s.raw.length+' · 用户记录 '+items('signal').length+' · 公开联想 '+s.signals.reduce((n,r)=>n+r.items.length,0))+
       s.signals.map(x=>note(x.channel+' · '+(x.items.join('、')||x.error||'未返回'))).join('')+to('pool')+to('sample','完整标准研究')+to('editions','编制用户研究报告'));
     if(k==='recall')return box('AI 召回 · 首答分布',performance()+bars(a.map(x=>x.label))+to('special','改写实验'))+pairs();
     if(k==='roles'){

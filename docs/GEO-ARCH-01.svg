@@ -3,7 +3,7 @@
     <desc id="geo-detail">
       蓝色实线表示正向驱动。品牌与资料、提问与采集 → 事实数据库 → GEO 研究 → 效果监测、内容生产、交付中心。
       事实数据库保留品牌原件、用户原问、平台返回的检索词、原始回答和引用来源。
-      扁平化指 GEO 研究内的用户行为、AI 召回、品牌与竞品、专项研究、证据复核、优化策略并列组合，省略号表示还可扩展。
+      扁平化指 GEO 研究内的提问洞察、AI 召回、品牌与竞品、专项研究、证据复核、优化策略并列组合，省略号表示还可扩展。
       效果监测通过同题复测查看成效，内容生产面向平台，交付中心面向客户。
       橙色虚线表示反向驱动。效果未达预期、创作缺少依据或报告证据不足 → GEO 研究定位关键问题 → 提问与采集补充问题并定向采集 → 新记录汇入事实数据库，供研究和输出复用。
     </desc>
@@ -141,7 +141,7 @@
 <text x="451" y="284" class="desc" text-anchor="end" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="14px" font-weight="400" letter-spacing="normal">策略并列，按需组合</text>
 <path d="M287 269v18" stroke="#b6dbff" fill="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
 <use href="#geo-user" class="glyph" transform="translate(35.5 306) scale(0.9)" stroke="#2a6eae" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none" xlink:href="#geo-user"/>
-<text x="53.5" y="366" class="strategy" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="16px" font-weight="650" letter-spacing="normal">用户行为</text>
+<text x="53.5" y="366" class="strategy" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="16px" font-weight="650" letter-spacing="normal">提问洞察</text>
 <text x="53.5" y="389" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">识别用户意图</text>
 <use href="#geo-radar" class="glyph" transform="translate(130.5 306) scale(0.9)" stroke="#2a6eae" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none" xlink:href="#geo-radar"/>
 <text x="148.5" y="366" class="strategy" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="16px" font-weight="650" letter-spacing="normal">AI 召回</text>

@@ -44,6 +44,18 @@ class Research(unittest.TestCase):
             with self.assertRaises(ValueError):
                 iq.select(keys)
 
+    def test_question_signals_are_separate_from_model_answers(self):
+        s=self.s
+        f=self.run_local(['behavior'])['findings'][0]
+        self.assertEqual(f['name'],'提问洞察')
+        self.assertIn('常见程度未知',f['summary'])
+        s['journal']=[dict(kind='signal',qid=q,source='课堂',priority='高',text='怎么选') for q in ('Q1','Q1','unused')]
+        r=self.run_local(['behavior'])
+        f=r['findings'][0]
+        self.assertIn('关联用户记录 2 条，其中 1 道原问有多条记录',f['summary'])
+        self.assertEqual(f['table'][1][1:], [1,1,1])
+        self.assertEqual(len(r['context']['signals']),2)
+
     def test_seal_and_sources(self):
         r=self.run_local(['behavior'])
         s=json.loads(dump(self.s))

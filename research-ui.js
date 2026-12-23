@@ -14,14 +14,15 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     const run=info.runs.find(r=>!r.stale&&(!mod||r.keys.includes(k)));
     const f=run?.findings.find(x=>x.key===k);
     const label=f?f.summary:run?'可用研究 · '+run.keys.map(x=>info.modules[x][0]).join('、'):'选择研究方向，复算现有证据，或把新问题带回研究。';
-    return '<div class="iq-cue"><span>'+esc(label)+'</span>'+btn('geoOpen',mod?'查看研究组合':'研究与补问',false,k)+'</div>';
+    return '<div class="iq-cue"><span>'+esc(label)+'</span>'+btn('geoOpen',mod?'查看研究组合':'研究与补问',false,k)+'</div>'+
+      (k==='monitor'?explorer(true):'');
   }
   function findings(r){
     const ev=sources();
     return r.findings.map((f,i)=>{
       const n=r.notes.find(x=>x.key===f.key), refs=[...new Set([...(n?.refs||[]),...f.refs])].filter(c=>ev[c]);
       const first=refs.filter(c=>ev[c].kind==='collect');
-      return '<details class="iq-result"'+(i?'':' open')+'><summary>'+esc(f.name+'　'+f.title)+'</summary><p>'+esc(f.summary)+'</p>'+table(f.table)+note(f.limit)+
+      return '<details class="iq-result"'+(i?'':' open')+'><summary>'+esc((stage().inquiry.modules[f.key]?.[0]||f.name)+'　'+f.title)+'</summary><p>'+esc(f.summary)+'</p>'+table(f.table)+note(f.limit)+
         (n?'<p><b>研究判断　</b>'+esc(n.finding)+'</p><p><b>反例与限制　</b>'+esc(n.counter)+'</p><p><b>验证建议　</b>'+esc(n.action)+'</p>'+note('引用　'+n.refs.join(' · ')):'')+
         (refs.length?'<details><summary>查原答 · '+refs.length+'</summary>'+refs.map(c=>btn('stdEvidence',c,false,ev[c].id)).join('')+'</details>':'')+
         (!r.stale&&first.length?'<details><summary>转为行动或监测计划</summary>'+menu('iqEv'+i,'选择首答',first.map(c=>opt(c,c+' '+short(ev[c].model)+' '+ev[c].question)).join(''))+
@@ -56,20 +57,20 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     if(!x?.final)return '';
     return note((x.image?(x.method==='rerank'?'图片向量后重排':'图片向量'):labelFor(x.method))+' · '+x.query+' · 范围 '+x.size+' 条，候选 '+x.pool.length+' 条 · 接口 '+Math.round(x.latency.reduce((a,b)=>a+b,0))+' ms · 按标价约 ¥'+x.fees.reduce((a,b)=>a+b,0).toFixed(6));
   }
-  function explorer(){
+  function explorer(monitor=false){
     const s=stage(),index=s.inquiry.index,ev=sources();
     const choices=Object.entries(axes).map(([k,t])=>opt(k,t)).join('');
     const options=values=>opt('','全部')+values.map(x=>opt(x,x)).join('');
     const retrieval=s.geoSearch?.retrieval;
     const results=retrieval?.final?receipt(retrieval)+retrieval.final.filter(k=>ev[k]).map((k,i)=>'<p>'+btn('stdEvidence',(i+1)+' · '+k,false,ev[k].id)+' '+esc(short(ev[k].model)+'　'+ev[k].question)+'</p>').join(''):'';
-    const vl=!index?'':note('Qwen3-VL · 回答索引 '+index.indexed+' / '+index.total+' · 仅首答及复测，使用原文摘要校验。')+
+    const vl=monitor||!index?'':note('Qwen3-VL · 回答索引 '+index.indexed+' / '+index.total+' · 仅首答及复测，使用原文摘要校验。')+
       (index.warning?note(index.warning):!index.enabled?note('当前不可调用百炼'):index.batches?btn('geoIndex','补齐回答向量 · '+index.batches+' 次'):
        field('iqQuery','语义问题')+(s.inquiry.images?.length?menu('iqImage','或选一张资料图片作为查询（优先使用图片）',opt('','使用文字')+s.inquiry.images.map(n=>opt(n,n)).join('')):'')+
        note('只检索首答或复测。沿用上方结构化筛选，独立于关键词框。图片可用纯向量或重排。候选不作统计分母。')+
        btn('geoSearch','纯向量 · 1 次',false,'dense')+btn('geoSearch','混合召回 · 1 次',false,'hybrid')+btn('geoSearch','召回并重排 · 2 次',true,'rerank'));
-    return '<details class="st-card" id="iq-explorer" '+(s.geoSearch&&s.cells.some(x=>x.grant===s.taskId&&x.search===s.geoSearch.id)?'open':'')+'><summary>查询全部回答 · 条件、原文与语义</summary>'+
+    return '<details class="st-card" id="iq-explorer" '+(!monitor&&s.geoSearch&&s.cells.some(x=>x.grant===s.taskId&&x.search===s.geoSearch.id)?'open':'')+'><summary>'+(monitor?'查监测记录 · 首答、复测与角色':'查询全部回答 · 条件、原文与语义')+'</summary>'+
       '<div class="iq-grid">'+menu('iqPlatform','平台',options(s.models.map(short)))+
-      menu('iqKind','类型',opt('collect','首答')+opt('repeat','复测')+opt('follow','追问')+opt('probe','独立补问')+opt('lab','专项实验'))+
+      menu('iqKind','类型',opt('collect','首答')+opt('repeat','复测')+(monitor?'':opt('follow','追问')+opt('probe','独立补问')+opt('lab','专项实验')))+
       menu('iqNamed','提问条件',opt('','全部')+opt(0,'未点名')+opt(1,'点名'))+
       menu('iqLabel','角色',options(['不可判定','未提及','提及','候选','明确推荐','劝退']))+
       menu('iqAnnotation','标注来源',options(['未标注','人工','模型','已复核']))+
@@ -82,7 +83,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
       menu('iqField','检索字段',opt('body','回答')+opt('question','提问'))+
       menu('iqAxis','分组一',choices)+menu('iqAxisB','分组二',opt('topic','主题')+opt('','不分组')+choices.replace(opt('topic','主题'),''))+'</div>'+
       btn('geoFind','查原文',true)+btn('geoCount','交叉统计')+btn('geoCross','对照本项目最近 12 个委托')+
-      '<div id="iq-results" aria-live="polite"></div></details><h4>语义检索 · 百炼</h4>'+vl+results+'</details>';
+      '<div id="iq-results" aria-live="polite"></div></details>'+(monitor?'':'<h4>语义检索 · 百炼</h4>'+vl+results)+'</details>';
   }
   function scope(){
     const where={kind:val('iqKind')};
