@@ -122,6 +122,7 @@ def render(s,d):
     flips=[(x,y) for x,y in good if x['role']!=y['role']]
     accent='136C74' if e['art']=='water' else '245997'
     warm='A85329'
+    from .strategy_editor import contrast,crosscheck,sensitivity
     def opener(p,z):
         p(e['decision'],True)
         for j,(a,v,n) in enumerate([('开放选购首答',len(opened),'份'),('出现品牌全名',full(opened),'份'),('明确推荐',rec(valid) if valid else '—','份')]):
@@ -133,7 +134,13 @@ def render(s,d):
         b.note('共 %d 道题、%d 份首答。开放选购排除点名与明确排除品牌的题目，其中 %d 份可判定推荐角色。'%(len(questions),len(first),len(valid)))
         b.sub('哪一类问题值得先做')
         p(e['case'])
+        if d.get('autoProof'):
+            b.note(contrast(d))
         b.sub('会改变判断的反例')
+        if d.get('verifiedEdition'):
+            comparison=sensitivity(s['brand'],d)
+            if comparison:
+                p(comparison)
         p(e['alternative'])
         p(e['guard'])
     def identity(p,z):
@@ -272,6 +279,10 @@ def render(s,d):
             else:
                 b.sub('哪些线索会误导判断')
             p(ch['counter'])
+            if d.get('verifiedEdition'):
+                contrast_note=crosscheck(d,t)
+                if contrast_note:
+                    b.note(contrast_note)
             b.sub('建议交付与验证')
             p(ch['action'])
             p(ch['test'])
@@ -356,6 +367,8 @@ def render(s,d):
                 p('例如，题目“'+excluded[0]['question']+'”明确排除了相关范围。排除对照共 %d 份，从开放选购单独拆出，避免把遵守用户限制的回答计入推荐机会。'%len(excluded))
         b.sub('版本与阅读方法')
         p('S 编号对应问题，E 编号对应一次具体回答。相同题号下不同平台的答案分开保存。监测、原始采集和研究版本分别留档，可在交付中心核对本次查询与产物。模型接口能观察到的检索和引用范围各异，不能直接代表各消费端应用的展示。')
+        if d.get('autoProof'):
+            b.note('编校范围    %d 个专题逐一回查首答，按题号和平台核对证据。引用 %d 项上游研究成果。'%(len(d['proofs']),len(d['refs'])))
         b.note('样本指纹    '+d['hash'][:16]+'        总编稿    '+d['id'][-10:]+'        策略    '+(d['version'][-10:] or '未绑定')+'\n')
     def compose():
         cover(b,questions,models,e['art'])
@@ -378,8 +391,8 @@ def render(s,d):
         section(b,'方法与版本','样本、监测与证据索引',audit)
         return b
     html,pdf=f.publish(compose)
-    snap=dict(layout='strategy-v1',title=b.title,at=date,pages=len(b.pages),figures=b.fig,evidence=raw,
+    snap=dict(layout='strategy-v3' if d.get('verifiedEdition') else 'strategy-v2' if d.get('finalPass') else 'strategy-v1',title=b.title,at=date,pages=len(b.pages),figures=b.fig,evidence=raw,
               stats=dict(questions=len(questions),first=len(first),repeats=len(repeats),eligible=len(opened),
-                         valid=len(valid),recommended=rec(valid),matched=len(good),changed=len(flips)),draft=d['id'],
+                         valid=len(valid),recommended=rec(valid),matched=len(good),changed=len(flips)),draft=d['id'],proofs=d.get('proofs',{}),manual=d.get('manual',False),
               version=d['version'],refs=d['refs'],plan=plan,frame=frame,editor=e,chapters=d['chapters'],input=inputs)
     return snap,html,pdf

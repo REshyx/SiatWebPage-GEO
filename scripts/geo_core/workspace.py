@@ -627,6 +627,9 @@ def drain(sid):
                         j.update(state='blocked',error='待上一步完成后补齐提问研究')
                         save(c,s,j['error'])
                         continue
+                if j['kind'] in ('pressEdit','pressPolish') and not press.route(s,j):
+                    save(c,s,j.get('skip') or j.get('error'))
+                    continue
                 if j['kind']=='classify' and len(s['raw'])!=s['count']*len(s['models']):
                     j.update(state='blocked',error='三家未收齐，补齐后重新归纳')
                     save(c,s,j['error'])
@@ -676,8 +679,8 @@ def drain(sid):
                     window=max(1,min(3,int(os.getenv('GEO_V3_GROUPS','3'))))
                     ids=list(dict.fromkeys(x['qid'] for x in candidates))[:window]
                     batch=[x for x in candidates if x['qid'] in ids]
-                if j['kind']=='pressRead':
-                    batch=[x for x in queue if x['kind']=='pressRead' and x.get('press')==j['press']][:3]
+                if j['kind'] in ('pressRead','pressProof'):
+                    batch=[x for x in queue if x['kind']==j['kind'] and x.get('press')==j['press']][:3]
                 if any(x.get('checkpoint') for x in batch):
                     batch=[j]
                 dispatch(c,s,batch)
