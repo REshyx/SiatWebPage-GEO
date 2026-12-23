@@ -342,11 +342,21 @@ def handoff(w,c,p,s,b):
         checked(orig or src=='manual','未知题号')
         text=line(x.get('text'),200)
         checked(clean(text)==text and norm(text) and norm(text) not in used,'题面重复或含联系方式，请检查')
-        if norm(text) in known:
+        if norm(text) in known and not x.get('recall'):
             checked(src=='q/'+known[norm(text)],'已有该题，请直接选择原问')
         used.add(norm(text))
         gid=orig['group'] if orig else x.get('group')
         group=checked(groups.get(gid),'请核对业务组')
+        if x.get('recall'):
+            from . import recall
+            version=recall.usable(s,recall.get(s,x['recall']))
+            checked(src=='manual' and version['ref']==d['id'] and gid in version['notes'],'请核对召回版本和提问依据')
+            orig=dict(text=version['notes'][gid]['test'],origin='召回推演')
+            src='recall/'+version['id']+'/'+gid
+            if norm(text) in known:
+                checked(norm(text)==norm(orig['text']),'已存在其他原题，请直接选择原问')
+                orig['origin']='召回复采'
+                src+='/q/'+known[norm(text)]
         why=line(x.get('why'),300)
         id='D%02d'%(i+1)
         edited=bool(orig and text!=orig['text'])

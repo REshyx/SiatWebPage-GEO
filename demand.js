@@ -10,7 +10,7 @@ window.GeoDemand=({stage,read,send,answer,prepare,openStage,offline=false})=>{
   const label=t=>`<span class="dm-tag">${e(t)}</span>`;
   const time=t=>new Date(t).toLocaleString('zh-CN',{hour12:false});
   const model=m=>({deepseek:'DeepSeek',qwen:'千问',ark:'豆包'})[m.split('/')[0]]||m;
-  let root,v,d,owner='',version='',section='map',gid='',seq=0,basket=new Map(),models=[],ark='',title='',drafts={},pending=false;
+  let root,v,d,suggestion,owner='',version='',section='map',gid='',seq=0,basket=new Map(),models=[],ark='',title='',drafts={},pending=false;
   const find=(k,at=root)=>at.querySelector('[data-f="'+k+'"]');
   const val=(k,at)=>find(k,at)?.value.trim()||'';
   const group=id=>v.groups.find(x=>x.id===id);
@@ -129,7 +129,7 @@ window.GeoDemand=({stage,read,send,answer,prepare,openStage,offline=false})=>{
     <div class="dm-pane"><h3>诊断题单 · ${basket.size} 题</h3>
     ${hint('可以改写、删除和补充。平台共用这份题单。只发最终题面，客户资料、品牌判断和补题理由留在研究中。')}
     ${[...basket].map(([k,q])=>`<div class="dm-question dm-form" data-item="${e(k)}">
-      ${k==='manual'?select('manual',groups(),q.group):hint('来自 '+k.slice(2)+' · '+source(k).text)}
+      ${k==='manual'?(q.recall?hint('来自召回研究 '+q.recall.slice(-6)+' · '+group(q.group).business):select('manual',groups(),q.group)):hint('来自 '+k.slice(2)+' · '+source(k).text)}
       ${area('text',q.text,'最终题面',200)}${input('why',q.why,'选题理由',300)}${btn('remove','移除',k)}</div>`).join('')}
     <div class="dm-row">${btn('manual','＋ 自拟一题','','',basket.has('manual')||!saved()||!v.groups.length)}
     ${stage().models.map(m=>`<label><input type="checkbox" data-model="${e(m)}" ${models.includes(m)?'checked':''}> ${e(model(m))}</label>`).join('')}</div>
@@ -154,6 +154,7 @@ window.GeoDemand=({stage,read,send,answer,prepare,openStage,offline=false})=>{
     root=el;
     const id=stage().id,token=++seq;
     if(id!==owner){owner=id;version='';gid='';section='map';d=null}
+    if(suggestion?.owner===id)version=suggestion.ref;
     el.innerHTML=hint('正在核对题库与回答…');
     try{
       const res=await read({version});
@@ -164,6 +165,10 @@ window.GeoDemand=({stage,read,send,answer,prepare,openStage,offline=false})=>{
         ark=stage().manifests.at(-1)?.arkSearch||'ai_search';
       }
       d=v.study;
+      if(suggestion?.owner===id&&suggestion.ref===d.id){
+        section='plan';basket.set('manual',suggestion);suggestion=null;
+        setTimeout(()=>el.querySelector('[data-item="manual"]')?.scrollIntoView({block:'center'}),0);
+      }
       el.onclick=event=>{
         const b=event.target.closest('[data-dm]');
         if(b){event.stopPropagation();action(b).catch(err=>alert(err.message))}
@@ -232,12 +237,15 @@ window.GeoDemand=({stage,read,send,answer,prepare,openStage,offline=false})=>{
     }else if(a==='bind'){
       cmd='demandBind';args={id:k,qid:val('bind',b.parentElement)};
     }else if(a==='send'){
-      cmd='demandHandoff';args={title,version:d.id,items:[...basket.values()],expected:models.length*basket.size,models,arkSearch:ark};target='sample';
+      cmd='demandHandoff';args={title,version:d.id,items:[...basket.values()].map(({source,group,text,why,recall})=>({source,group,text,why,recall})),expected:models.length*basket.size,models,arkSearch:ark};target='sample';
       if(args.items.some(x=>!x.text.trim()||!x.why.trim()))throw Error('请填写题面和选题依据');
     }else return;
     if(basket.size&&a!=='send'&&!confirm('更新研究会清空未移交选题，继续吗？'))return;
     pending=true;
     try{version='';if(await send(cmd,args,target)){basket.clear();if(a==='log'){delete drafts.log;if(find('log'))find('log').value=''}}}finally{pending=false}
   }
-  return {mount};
+  return {mount,suggest(ref,group,text,why,recall){
+    if(stage().id===owner&&basket.size&&(ref!==d?.id||basket.has('manual'))&&!confirm('已有未移交题面，确认切换到这条验证题？'))return false;
+    suggestion={source:'manual',owner:stage().id,ref,group,text,why,recall};return true;
+  }};
 };

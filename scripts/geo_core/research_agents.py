@@ -91,6 +91,11 @@ def extract(db,r,keys,plan,book=None):
     if len(keys)>1:
         for row in db.sample('behavior',12,passages):
             add(db.example(row['code'],145))
+    ref=r.get('reference') or {}
+    if ref.get('id','').startswith('recall-'):
+        # Raw ledger labels stay independent of the selected recall study.
+        results.append(dict(recallExamples=[add(db.example(code,240)) for code in ref['examples'] if code in db.rows],
+                            caution='共享标注和本次召回判读相互独立，原文为准。'))
     # Carry at most two whole question comparisons without narrowing population statistics.
     group=(r.get('reference') or {}).get('focusGroup')
     if group:
@@ -200,6 +205,10 @@ def pack(s,r,keys,plan,book=None):
                 evidence={k:[x['qid'],x['question'][:110],x['platform'],x['kind'],x['label'],x['literal'],
                              x['truncated'],x['comparable'],x['quote']] for k,x in passages.items()},
                 gapsInReading=cov['missing'])
+    if (r.get('reference') or {}).get('id','').startswith('recall-'):
+        from . import recall
+        rows=recall.records(s,recall.get(s,r['reference']['id']))
+        data['recallEvidence']={x['code']:[x['scope'],x['role'],x['quote'][:140],x['risk']] for x in rows if x['code'] in passages}
     if book:
         data['previous']=[{k:v for k,v in n.items() if k!='passages'} for n in r['notes']]
     # Keep each selected direction represented in the remaining context.
