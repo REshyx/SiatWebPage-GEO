@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import research_flow as rf, vl_search as vl, monitor, brand_research as br
+from . import research_flow as rf, vl_search as vl, monitor, brand_research as br, demand
 from . import director, cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
 import json
 import os
@@ -252,6 +252,8 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a in demand.ACTIONS:
+        return demand.change(sys.modules[__name__],s,b)
     if a=='brandStudy':
         return br.start(sys.modules[__name__],s,b)
     if a=='researchDecision':
@@ -309,7 +311,7 @@ def change(c,p,s,b):
     if a.startswith('lab') and a!='label':
         return lab.change(sys.modules[__name__],c,s,b)
     if a=='documents':
-        checked(not s['raw'] and not s['answers'] and not s['manifests'] and not any(x['kind'] not in br.JOBS for x in s['cells']),'委托已开始执行，请保留快照并另建委托')
+        checked(not s['raw'] and not s['answers'] and not s['manifests'] and not any(x['kind'] not in br.JOBS+demand.JOBS for x in s['cells']),'委托已开始执行，请保留快照并另建委托')
         s.update(documents(p,b))
         return
     if s.get('questionSkill') and a in ('edit','discover','questions','candidate') and not s['questionSkill'].get('review'):
@@ -423,7 +425,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
-            checked(j['kind'] not in br.JOBS,'请从品牌研究新建调查')
+            checked(j['kind'] not in br.JOBS+demand.JOBS,'请从对应研究页新建调查')
             checked(j['kind']!=monitor.JOB,'请新建快照，自动复用成功的判读')
             checked(j['kind'] not in rf.JOBS,'请在研究组合中按缺项继续')
             checked(j['kind'] not in standard.JOBS,'请用标准研究补齐缺少的主题')
@@ -495,9 +497,12 @@ def command(p,b):
                 s=get(c,b['stage'],project)
                 if b.get('rev')!=s['rev']:
                     raise Conflict('计划已变更，请刷新后操作')
-                if b['action'] in ('snapshotCreate','brandStudy','researchDecision'):
+                if b['action'] in ('snapshotCreate','brandStudy','researchDecision','demandHandoff')+demand.ACTIONS:
                     checked(s.get('mission',{}).get('state') not in mission.LIVE,'工作台正在运行')
-                    change(c,p,s,b)
+                    if b['action']=='demandHandoff':
+                        s=demand.handoff(sys.modules[__name__],c,p,s,b)
+                    else:
+                        change(c,p,s,b)
                 elif b['action']=='suite':
                     s=suite.change(sys.modules[__name__],c,p,s,b)
                 elif b['action'].startswith('mission'):
@@ -671,6 +676,8 @@ def settle(sid,s,j):
 
 def execute(s,j,log):
     k=j['kind']
+    if k in demand.JOBS:
+        return demand.execute(G,s,j,log)
     if k in br.JOBS:
         return br.execute(G,s,j,log)
     if k==monitor.JOB:
@@ -724,6 +731,8 @@ def execute(s,j,log):
 
 def merge(c,s,j,r):
     kind=j['kind']
+    if kind in demand.JOBS:
+        return demand.merge(s,j,r)
     if kind in br.JOBS:
         return br.merge(s,j,r)
     if kind==monitor.JOB:
@@ -812,9 +821,13 @@ def view(p,sid,after=0):
         if not response['stages']:
             return response
         s=get(c,sid or response['stages'][0]['id'],project)
+        if not sid and s.get('fromDemand'):
+            s=get(c,s['fromDemand']['stage'],project)
         s.pop('featureDraft',None)
         index=vl.status(c,G,s)
-        references=br.menu(s)
+        references=demand.menu(s)+br.menu(s)
+        for field in ('demandRuns','demandLog','demandBindings'):
+            s.pop(field,None)
         s.pop('brandStudies',None)
         s.pop('researchDecisions',None)
         rf.present(s,index['batches'])
@@ -882,6 +895,8 @@ def chat(p,stage_id='',question=''):
         if not row:
             return ''
         s=get(c,stage_id,marker(p)) if stage_id else json.loads(row[0])
+        if not stage_id and s.get('fromDemand'):
+            s=get(c,s['fromDemand']['stage'],marker(p))
         from .publication import facts
         stats,ev=facts(s)
         special=None
@@ -922,6 +937,8 @@ def http(h,parts,qs,body=None):
             return h._json(200,view(p,sid,after))
         with db() as c:
             s=get(c,sid,marker(p) or 'missing')
+            if op=='demand':
+                return h._json(200,dict(ok=True,desk=demand.view(sys.modules[__name__],c,s,qs.get('version',[''])[0])))
             if op=='research-desk':
                 if 'answer' in qs:
                     from .publication import codes

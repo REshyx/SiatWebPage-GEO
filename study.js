@@ -19,13 +19,13 @@
   const search=v=>({ai_search:'豆包助手 · 有检索轨迹',ai_search_unconfirmed:'豆包助手 · 未确认检索',native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
   const channel=a=>a.provider==='doubao_app.ai_search'?'豆包助手联网':a.provider==='ark_web_search_options'?'豆包原搜索':short(a.model);
   const names={create:'委托',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',methods:'方法与工具',log:'记录'};
-  const tasks={brandSearch:'品牌公开检索',brandPage:'品牌原页核对',brandRead:'品牌诊断',snapshotRead:'快照判读',geoIndex:'回答向量化',geoVector:'语义检索',geoRerank:'候选重排',geoPlan:'研究取证计划',geoEditor:'总编复查计划',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
+  const tasks={demandMap:'提问 · 需求归组',demandAudit:'提问 · 补题复核',brandSearch:'品牌公开检索',brandPage:'品牌原页核对',brandRead:'品牌诊断',snapshotRead:'快照判读',geoIndex:'回答向量化',geoVector:'语义检索',geoRerank:'候选重排',geoPlan:'研究取证计划',geoEditor:'总编复查计划',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
   const failText=x=>x==='TimeoutError'?'接口超时，已发费用待核':x;
   const status={ready:'待规划',queued:'排队中',running:'执行中',paused:'已暂停',cancelled:'已取消',done:'本轮结束',failed:'失败',unknown:'待对账',blocked:'待补齐'};
   let project='',stage='',data={},s=null,tab='',timer=0,sequence=0,pending=false,current='',detail=null,draft={},lastError='';
   const labels=['未提及','提及','候选','明确推荐','劝退','主体待核','待复核'];
   const live=()=>['running','queued'].includes(s?.status)||s?.cells.some(j=>j.state==='running');
-  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced&&!j.kind.startsWith('brand')&&j.kind!=='snapshotRead'&&!j.kind.startsWith('method')&&!j.kind.startsWith('std')&&!j.kind.startsWith('geo'))||[];
+  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced&&!j.kind.startsWith('brand')&&!j.kind.startsWith('demand')&&j.kind!=='snapshotRead'&&!j.kind.startsWith('method')&&!j.kind.startsWith('std')&&!j.kind.startsWith('geo'))||[];
   const answers=()=>Object.values(s?.answers||{}).sort((a,b)=>[a.qid,a.kind,a.model].join('|').localeCompare([b.qid,b.kind,b.model].join('|'),'en'));
   const manifest=()=>s?.manifests.at(-1);
   const next=()=>!s?'create':s.reports.length?'report':answers().length?'answer':s.pool.length?'sample':s.brief?'pool':'scope';
@@ -48,15 +48,26 @@
   status.skipped='条件未触发';
   const monitorUI=window.GeoMonitor({stage:()=>s,read:(id,modes)=>request(path('snapshots/'+encodeURIComponent(id))+(modes?'&modes='+encodeURIComponent(JSON.stringify(modes)):'')),
     save:args=>send('snapshotCreate',args)});
-  const researchDesk=window.GeoResearchDesk({stage:()=>s,send,go:switchTab,read:args=>request(path('research-desk')+'&'+new URLSearchParams(args)),prepare(ref,k,focus){
+  const researchDesk=window.GeoResearchDesk({stage:()=>s,send,go:switchTab,read:args=>request(path('research-desk')+'&'+new URLSearchParams(args)),prepare:prepareResearch});
+  function prepareResearch(ref,k,focus,group){
     switchTab('inquiry');
     if(!$('st-iqReference'))return;
     $('st-iqReference').value=ref;
     if(focus)$('st-iqFocus').value=focus.slice(0,200);
     if(s.inquiry.modules[k])for(const key of Object.keys(s.inquiry.modules))$('st-iqK'+key).checked=k===key;
     researchUI.update();
+    if($('st-iqGroup')&&group)$('st-iqGroup').value=group;
     $('st-iqReference').scrollIntoView({block:'center'});
-  }});
+  }
+  function demandStage(id,target){
+    const picker=$('st-switch');
+    picker.value=id;
+    if(!picker.value){picker.value=stage;throw Error('请刷新批次列表');}
+    picker.dispatchEvent(new CustomEvent('change',{detail:{target}}));
+  }
+  const demandUI=window.GeoDemand({stage:()=>s,send,prepare:prepareResearch,openStage:demandStage,
+    read:args=>request(path('demand')+'&'+new URLSearchParams(args)),
+    answer:(code,id)=>request('/geo/api/'+addr()+'research-desk?stage='+encodeURIComponent(id||stage)+'&answer='+encodeURIComponent(code))});
   const researchUI=window.GeoResearch({stage:()=>s,esc,btn,tag,note,card,opt,field,area,short,val,send,links,
     read:(k,spec,projectWide)=>request(path(k)+(spec?'&spec='+encodeURIComponent(JSON.stringify(spec)):'')+(projectWide?'&compare=project':'')),redraw(open){
       if(open)return switchTab('inquiry');
@@ -104,7 +115,7 @@
   }
   async function send(action,args={},target=''){
     if(pending)return;
-    const newStage=action==='create'||action==='missionFork'||action==='suite'&&['batch','fork'].includes(args.op);
+    const newStage=action==='demandHandoff'||action==='create'||action==='missionFork'||action==='suite'&&['batch','fork'].includes(args.op);
     if(newStage&&!studio.canLeave())return;
     pending=true;
     clearTimeout(timer);
@@ -132,7 +143,7 @@
   }
   const filesPanel=$('files-panel');
   let files=[], selected=new Set(), selectionOwner='', intent='';
-  const frozen=()=>!!(s.cells.some(x=>!x.kind.startsWith('brand'))||s.raw.length||s.answers&&Object.keys(s.answers).length||s.manifests.length);
+  const frozen=()=>!!(s.cells.some(x=>!x.kind.startsWith('brand')&&!x.kind.startsWith('demand'))||s.raw.length||s.answers&&Object.keys(s.answers).length||s.manifests.length);
   const picked=()=>s?.attachments.map(a=>a.name)||[];
   function choose(){
     const holder=$('file-options');
@@ -294,7 +305,7 @@
 
   function sample(){
     if(manifest()?.standard)return standardCard();
-    const manager=standardCard()+(questions?.sample()||'');
+    const manager=s.fromDemand?'':standardCard()+(questions?.sample()||'');
     if(s.questionSkill&&!s.questionSkill.review)return manager+card('等待提问研究复核',btn('tab','查看研究进度',true,'pool'));
     if(!s.pool.length)return manager+btn('tab','其他方式拟题',false,'pool');
     const m=manifest();
@@ -304,7 +315,7 @@
       h+='<details class="q-config"><summary>补充候选题 · 公开联想与人工输入</summary>'+card('独立公开信号',note('联想不能证明真实搜索量或投诉。核实相关性后可将原文加入候选。')+s.signals.map((r,i)=>'<details><summary>'+esc(r.channel)+' · '+(r.error?'未采到':r.items.length+' 条')+'</summary>'+note(r.at+' · '+(r.sha256||r.error))+'<a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">复查来源</a>'+r.items.map((x,n)=>Suite.blocked(r.channel,x)?note(x+' · 已排除'):'<div class="st-row"><span>'+esc(x)+'</span>'+btn('signal',s.pool.some(q=>q.text===x)?'已收录':'加入',false,i+'-'+n)+'</div>').join('')+'</details>').join('')+
       '<details><summary>另加顾问问题</summary>'+field('extra','问题')+field('intent','主意图')+btn('extra','加入候选')+'</details>')+'</details>';
       h+=card('冻结抽样范围 · '+s.pool.length+' 条候选',(s.questionSkill?note('提问研究建议排除 '+s.questionSkill.excluded.length+' 题。可在逐题调整中勾选恢复。补题只参加诊断，先按复核建议选题，不足时沿用原评分排序。')+btn('tab','查看研究依据',false,'pool'):'')+note('按来源和点名条件分层，层内按意图规模的平方根分配基准题。诊断题独立选，重合题只采一次。')+
-        '<div class="st-row">'+field('base','基准题数',m?.rows.filter(x=>x.base).length||6,'number')+field('diag','诊断题数',m?.rows.filter(x=>x.diagnostic).length??2,'number')+field('seed','随机种子',m?.seed||20261216,'number')+'</div>'+
+        '<div class="st-row">'+field('base','基准题数',m?.rows.filter(x=>x.base).length??6,'number')+field('diag','诊断题数',m?.rows.filter(x=>x.diagnostic).length??2,'number')+field('seed','随机种子',m?.seed||20261216,'number')+'</div>'+
         '<label>豆包联网方式<select id="st-arkSearch">'+opt('ai_search','豆包助手联网（约 ¥0.20/次）',!m||m.arkSearch==='ai_search')+opt('web_search','原搜索（对照）',m&&m.arkSearch!=='ai_search')+'</select></label>'+
         (s.questionSkill?'<label><input type="checkbox" id="st-fill" '+(!m||m.fill?'checked':'')+'> 优先补基准题未覆盖的目标，题目不重复</label><label><input type="checkbox" id="st-spread" '+(m?.spread?'checked':'')+'> 关闭补缺后，诊断题分散覆盖</label>'+note('按模型优先顺序，先选能增加诊断目标的题，再按原顺序补足。基准题保持独立。'):'')+
         field('criteria','入选依据',m?.criteria||'')+'<details><summary>逐题调整范围 · 勾选纳入</summary>'+s.pool.map(x=>'<label><input type="checkbox" id="st-sel-'+esc(x.id)+'" '+((m?.excluded??s.questionSkill?.excluded??[]).includes(x.id)?'':'checked')+'> '+esc(x.id+'　'+x.text)+(s.questionSkill?.excluded.includes(x.id)?' '+tag('建议排除 · 勾选恢复'):'')+'</label>').join('')+'</details>'+
@@ -409,9 +420,11 @@
     const snapshotPage=s&&['monitor','compare'].includes(tab);
     if(!snapshotPage)h+=Suite.header(tab,detail);
     if(s&&researchDesk.supports(tab))h+='<div class="br7" id="br7"></div>';
-    if(s&&!snapshotPage)h+=researchUI.cue(tab);
+    if(s&&!snapshotPage&&tab!=='behavior')h+=researchUI.cue(tab);
+    if(s?.fromDemand&&['answer','sample','pool'].includes(tab))h+=card('提问洞察 · 独立诊断',note(s.fromDemand.title)+btn('demandBack','返回原委托的提问洞察'));
     if(s&&!(tab==='answer'&&detail)&&!(questions&&tab==='pool'))h+=window.Geo5?.extra(tab)||'';
     if(snapshotPage)h+='<div id="geo-monitor" class="geom"></div>';
+    else if(s&&tab==='behavior')h+='<div id="dm7"></div><details><summary>其他研究记录与原有问句分布</summary>'+researchUI.cue(tab)+Geo5.page(tab)+'</details>';
     else if(s&&tab==='inquiry')h+=researchUI.page();
     else if(s&&['editions','report'].includes(tab)&&manifest()?.standard)h+=standardCard();
     else{
@@ -430,6 +443,7 @@
     if($('src-slot')){
       $('src-slot').append(filesPanel);filesPanel.hidden=false;choose();
     }
+    if($('dm7'))demandUI.mount($('dm7'));
     if($('br7'))researchDesk.mount($('br7'),tab);
     if(snapshotPage)monitorUI.mount($('geo-monitor'),tab==='compare'?1:0);
     researchUI.update();
@@ -466,6 +480,7 @@
     if(dialog.open&&tab)remember();tab=key;detail=null;current='';lastError='';render(true);
   }
   async function act(a,k){
+    if(a==='demandBack')return demandStage(s.fromDemand.stage,'behavior');
     if(a==='brReview')return researchDesk.finding(k);
     if(a.startsWith('geo'))return researchUI.act(a,k);
     if(a==='standardNew')return send('create',{brand:s.brand,goal:s.goal,region:s.region,exclude:s.exclude,taskName:'标准研究 · '+s.brand},'sample');
@@ -604,7 +619,7 @@
       request(path('workspace').split('?')[0]+'?stage='+encodeURIComponent(wanted)).then(result=>{
         if(!data.stages?.some(x=>x.id===wanted))return;
         ++sequence;clearTimeout(timer);addon.reset();editions.reset();methods.reset();draft={};intent=selectionOwner='';
-        studio.reset();stage=wanted;if(['pool','sample','answer','recall'].includes(e.detail?.target))tab=e.detail.target;else if(!tab||tab==='create')tab='scope';detail=null;lastError='';s=result.stage;data=result;lastStage=stage;
+        studio.reset();stage=wanted;if(['pool','sample','answer','recall','behavior'].includes(e.detail?.target))tab=e.detail.target;else if(!tab||tab==='create')tab='scope';detail=null;lastError='';s=result.stage;data=result;lastStage=stage;
         GeoHome.draw(s,project,data);document.dispatchEvent(new CustomEvent('geo-context'));
         if(dialog.open)render(true);
         if(live())timer=setTimeout(refresh,3000);

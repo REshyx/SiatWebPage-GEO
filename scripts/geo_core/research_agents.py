@@ -91,6 +91,18 @@ def extract(db,r,keys,plan,book=None):
     if len(keys)>1:
         for row in db.sample('behavior',12,passages):
             add(db.example(row['code'],145))
+    # Carry at most two whole question comparisons without narrowing population statistics.
+    group=(r.get('reference') or {}).get('focusGroup')
+    if group:
+        pinned=[]
+        for qid in group['ids']:
+            codes=[x['code'] for x in db.base if x['qid']==qid and x['kind']=='collect']
+            if codes:
+                pinned.append([qid,[add(db.example(code,210)) for code in codes]])
+            if len(pinned)==2:
+                break
+        results.append(dict(focus=group['business'],primaryQuestions=pinned,total=len(group['ids']),
+                            caution='按原题顺序取前两题有首答的同题对照，业务假设需复核，不改变全量统计。'))
     # Pin the human-selected answer and its peers before spending the query budget.
     selected=(r.get('reference') or {}).get('decision',{})
     anchor=selected.get('answer')

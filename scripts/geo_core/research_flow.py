@@ -57,8 +57,11 @@ def change(w,s,b,c=None,snapshot=None):
         run=r['id']
         books=b.get('books')
     else:
-        from . import brand_research
-        ref=brand_research.reference(s,b['reference']) if b.get('reference') else None
+        from . import brand_research, demand
+        if str(b.get('reference','')).startswith('demand-'):
+            ref=demand.reference(s,b['reference'],b.get('referenceGroup'))
+        else:
+            ref=brand_research.reference(s,b['reference']) if b.get('reference') else None
         keys=iq.select(b.get('keys'))
         focus=b.get('focus','')
         checked(isinstance(focus,str) and len(focus)<=300,'研究目标限三百字')
