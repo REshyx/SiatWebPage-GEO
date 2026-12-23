@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
+from . import director, cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
 import json
 import os
 from pathlib import Path
@@ -236,6 +236,8 @@ def change(c,p,s,b):
         s['status']=dict(pause='paused',resume='queued',cancel='cancelled',resolve='paused')[a]
         for j in s['cells']:
             if a=='cancel' and j['state']=='queued':
+                if s.get('standardFlow'):
+                    s['standardFlow']['phase']='stopped'
                 j['state']='cancelled'
                 methods.failed(s,j,'已取消')
             if a=='resolve' and j['state']=='unknown':
@@ -249,6 +251,17 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a in ('standardPlan','standardLaunch','standardQuestions','standardRepeat','standardReports'):
+        import sys
+        checked(s['mode']=='live','仅支持在线委托')
+        if a=='standardLaunch':
+            return director.launch(sys.modules[__name__],c,p,s,b)
+        if a=='standardQuestions':
+            checked(director.fresh(s),'请在新委托拟题')
+            for j in s['cells']:
+                if j['kind']=='stdQuestions' and j['state']=='failed':
+                    j['replaced']='standardQuestions'
+            return authorize(s,b,[make('stdQuestions',model=s['models'][0])])
     if a=='standardPlan':
         import sys
         return standard.freeze(sys.modules[__name__],s,b)
@@ -286,7 +299,7 @@ def change(c,p,s,b):
     if a.startswith('ed') and a!='edit':
         import sys
         return ed.change(sys.modules[__name__],c,s,b)
-    if a.startswith('lab'):
+    if a.startswith('lab') and a!='label':
         import sys
         return lab.change(sys.modules[__name__],c,s,b)
     if a=='documents':
@@ -507,6 +520,13 @@ def drain(sid):
                 queue=[x for x in s['cells'] if x['state']=='queued']
                 if not queue:
                     s.update(status='done',rev=s['rev']+1)
+                    flow=s.get('standardFlow',{})
+                    if flow.get('phase') in ('collect','repeat','reports') and flow['grant']==s.get('taskId'):
+                        director.advance(sys.modules[__name__],s)
+                        save(c,s,'标准研究 · '+flow['phase'])
+                        if s['status']=='queued':
+                            continue
+                        return
                     if s.get('mission',{}).get('state')=='running':
                         mission.finish_wave(sys.modules[__name__],c,s)
                         m=s['mission']
@@ -554,12 +574,13 @@ def drain(sid):
                     if not batch:
                         save(c,s,'条件未触发或缺少输入 · '+j['phase'])
                         continue
-                if j['kind']=='stdChapter':
-                    batch=[x for x in queue if x['kind']=='stdChapter' and x['grant']==j['grant']][:3]
-                if j['kind']=='stdSynthesis' and len(s.get('standardDraft',{}).get('articles',{}))!=8:
-                    j.update(state='blocked',error='请从标准研究补齐主题后再综合')
+                if j['kind'] in standard.JOBS and director.blocked(s,j):
+                    j.update(state='blocked',error='保留已完成部分，请补齐标准研究')
                     save(c,s,j['error'])
                     continue
+                if j['kind'] in ('stdChapter','stdAudit','stdDesign'):
+                    batch=[x for x in queue if x['kind']==j['kind'] and x['grant']==j['grant']
+                           and not director.blocked(s,x)][:3]
                 if j['kind']=='review':
                     batch=[x for x in queue if x['kind']=='review'][:3]
                 if j['kind']=='collect' or (j['kind']=='repeat' and j.get('manifest') and 'batch' in j):
@@ -754,11 +775,13 @@ def view(p,sid,after=0):
             return response
         s=get(c,sid or response['stages'][0]['id'],project)
         s.pop('featureDraft',None)
+        s['canStandard']=director.fresh(s) and s.get('mode')=='live'
         if s.get('version')=='standard-40-v1':
             for q in s['raw']:
                 q.setdefault('model','模拟题导入')
         if s.get('standardDraft'):
-            s['pendingStandard']=9-len(s.pop('standardDraft')['articles'])
+            d=s.pop('standardDraft')
+            s['pendingStandard']=standard.pending(d) if d.get('version')==3 else 19
         for reading in s.get('readings',[]):
             if reading.get('edition'):
                 row=c.execute("SELECT json_extract(snapshot,'$.layout') FROM reports WHERE id=? AND stage=?",(reading['id'],sid)).fetchone()

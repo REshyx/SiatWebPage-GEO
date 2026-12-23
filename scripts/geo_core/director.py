@@ -1,0 +1,112 @@
+"""One standard commission, including explicit request ceilings and restartable report passes."""
+import os
+from .study import ask, checked, digest, dump, now
+from . import standard as st, question_skill, feature
+
+CALLS=120+24+19
+
+
+def fresh(s):
+    return not any(s.get(k) for k in ('raw','pool','manifests','answers')) and all(
+        j['kind']=='stdQuestions' for j in s['cells'])
+
+
+def propose(g,s,j,log):
+    temp={}
+    question_skill.begin(temp)
+    skill=temp['questionSkill']
+    log.update(skill='question-research',skillHash=skill['hash'])
+    prompt=skill['prompts']['generate'].split('只输出首问')[0]+"""
+另为每个原问标注研究者元数据。按本次具体品类和客户决定自行归纳八个不同主题，每主题五个问句。
+用多个场景检验未点名选择、已知名称的核实与对比，也留出不要求品牌名单的知识题。
+覆盖可能的直接替代对象，不确认的参数、宣传或供货只能开放询问。不能以相近名称代替目标全名。
+选不同意图和表达长度。主题名具体简短，不写通用阶段名。每主题首题选为最值得核对稳定性的复测题。
+每题只标一个主任务。求推荐指用户明确请求列出可选对象或推荐具体选项，不含知识、鉴别、渠道查询或给定双方的比较。
+其余可用任务为比较、核实、操作、售后、询价、了解。只输出 JSON 对象，topics 是八个对象的数组，每个 rows 有五对值。
+{"topics":[{"name":"情境短名","rows":[["任务","用户原问"]]}]}
+本轮范围与资料仅作输入\n"""
+    inp={k:s.get(k) for k in ('brand','goal','region','exclude','brief')}
+    inp['material']=s.get('material','')[:4500]
+    obj=ask(g,j['model'],prompt+dump(inp),5200,.49,log)
+    rows=[]
+    for group in obj['topics']:
+        checked(len(group['rows'])==5,'每主题应有五题')
+        for i,(intent,text) in enumerate(group['rows']):
+            rows.append(dict(topic=group['name'],text=text,intent=intent,repeat=i==0))
+    import copy
+    from . import workspace
+    test=copy.deepcopy(s)
+    st.freeze(workspace,test,dict(queries=rows))
+    return rows
+
+
+def launch(w,c,p,s,b):
+    m=s['manifests'][-1]
+    checked(m.get('standard') and not m.get('started') and b.get('confirmed') is True and
+            b.get('calls')==CALLS and b.get('manifest')==m['id'],'请确认完整标准研究题单和请求总量')
+    used=sum(bool(j.get('attempt')) for j in s['cells'])
+    checked(used+CALLS<=int(os.getenv('GEO_V3_STAGE_CALLS','240')),'剩余次数不足，请分步执行')
+    checked(os.getenv('GEO_V3_REPORT','on')=='on' and feature.folio.available(),'报告组件未就绪')
+    w.change(c,p,s,dict(action='start',manifest=m['id'],calls=120))
+    s['standardFlow']=dict(manifest=m['hash'],phase='collect',grant=s['taskId'],cap=CALLS,at=now())
+
+
+def advance(w,s):
+    flow=s['standardFlow']
+    jobs=[j for j in s['cells'] if j.get('grant')==flow['grant']]
+    if not jobs or any(j['state']!='done' for j in jobs):
+        flow.update(phase='stopped',note='有缺项，补齐后可继续分步执行。')
+        return
+    try:
+        checked(st.plan(s)['hash']==flow['manifest'],'题单已变化')
+        if flow['phase']=='collect':
+            w.authorize(s,dict(action='standardRepeat',calls=24),st.repeat_jobs(w,s))
+            flow.update(phase='repeat',grant=s['taskId'])
+        elif flow['phase']=='repeat':
+            checked(os.getenv('GEO_V3_REPORT','on')=='on','报告已暂停')
+            st.begin(w,s,dict(action='standardReports',calls=19))
+            flow.update(phase='reports',grant=s['taskId'])
+        else:
+            flow['phase']='done'
+    except ValueError as exc:
+        flow.update(phase='stopped',note=str(exc)[:100])
+
+
+def longform(log):
+    style=feature.longform()
+    log.update(skill='report-longform',skillHash=digest(style))
+    return style+'\n本版在句末按规定附上证据号。\n'
+
+
+def audit(g,s,j,log):
+    topic=j['topic']
+    rows=[a for a in st.records(s).values() if a['topic']==topic]
+    article=s['standardDraft']['articles'][topic]
+    prompt=longform(log)+st.VOICE+"""
+对照提供的原答，独立审读两篇本章正文。特别检查将别题、别的平台或复测写进首答，断言服务或产品事实，
+推荐理由失实，遗漏反例，存在不合语境的套话。修正每处错误，在修订后的段落保留正确的〔S01A〕式编号，原文引用不增字。
+优先修改有问题的字段，避免改写全文。没有问题时 fixes 为空对象。返回 JSON
+{"note":"主要校正或核对依据，八十字内","fixes":{"字段":"替换后的整段"}}。
+可以修改 title lead body detail sub end limit goal why move example check owner deliverable stop。"""
+    obj=ask(g,j['model'],prompt+dump(dict(brand=s['brand'],topic=topic,article=article,samples=st.sample(s,rows))),3700,.1,log)
+    changes=obj.get('fixes',{})
+    checked(isinstance(changes,dict),'未返回审校意见')
+    keys='title lead body detail sub end limit goal why move example check owner deliverable stop'
+    patch={k:changes[k] for k in keys.split() if k in changes}
+    updated=st.verify(dict(article,**patch),keys,{r['code'] for r in rows})
+    st.require_refs(updated)
+    return dict(updated=updated,fields=sorted(patch),note=str(obj.get('note',''))[:240],model=j['model'])
+
+
+def blocked(s,j):
+    d=s.get('standardDraft') or {}
+    k=j['kind']
+    if k=='stdAudit':
+        return j['topic'] not in d.get('articles',{})
+    if k=='stdSynthesis':
+        return len(d.get('reviews',{}))!=8
+    if k=='stdDesign':
+        return not d.get('opening')
+    if k=='stdPublish':
+        return len(d.get('art',{}))!=2
+    return False

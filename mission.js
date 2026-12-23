@@ -12,7 +12,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
   const download=r=>r?link(path('reports/'+r.id+(r.pdf?'/pdf':'/html')),r.pdf?'打开报告 PDF':'打开报告'):'';
   function config(s,m){
     const fresh=m.route==='new';
-    return '<p>'+esc(s.goal)+'</p>'+(s.exclude?'<small>排除范围　'+esc(s.exclude)+'</small>':'')+
+    return actions(go('sample','完整标准研究 · 洞察与策略双册'))+'<p>'+esc(s.goal)+'</p>'+(s.exclude?'<small>排除范围　'+esc(s.exclude)+'</small>':'')+
       '<label class="mc-focus">本轮重点<input id="mc-focus" maxlength="240" value="'+esc(m.focus)+'" placeholder="沿用委托目标"></label>'+
       (fresh?'<div class="mc-row">'+number('base','基准题',m.base,1,12)+number('diagnostic','诊断题',m.diagnostic,0,6)+
       '<span>每题同问三家</span></div>'+check('web','向百度、360、必应查询品牌联想',m.web)+

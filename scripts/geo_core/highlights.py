@@ -32,7 +32,7 @@ def tracks(b,entries,n,title,caption):
 
 
 def domains(b,info,nums):
-    pairs=[('未点名选店','openHosts','open'),('点名提问','namedHosts','named')]
+    pairs=[('未点名求推荐','openHosts','open'),('点名提问','namedHosts','named')]
     if not any(info[k] for _,k,_ in pairs):
         b.note('两组都没有返回可统计的域名。')
         return
@@ -124,7 +124,7 @@ def answer_hosts(b,rows):
     if not maxn or any(sum(group)!=r['refs'] for r,group in hosts):
         return
     y=b.figure('同一条回答里，有多少链接来自同一个域名？',
-               '每格一条链接。同一行中连续同色格来自同一域名，不同行的颜色相互独立。链接数量无法证实时效。',76)
+               '每格一条链接。同一行中连续同色格来自同一域名，不同行的颜色相互独立。链接数量不代表事实准确。',76)
     step=min(17,235/maxn)
     for j,(a,nums) in enumerate(hosts):
         cy=y+11+j*25
@@ -138,54 +138,35 @@ def answer_hosts(b,rows):
 
 
 # Pick concepts only if both the section and this run's answers actually contain them.
-LENSES=(
-    ('取件码 短信','取件码和短信，回答中是否同时提到？','overlap'),
-    ('水洗 湿洗 烘干','有多少份回答提及这些洗护工艺？','matrix'),
-    ('价格 材质','每道比较题的三份首答里，有几份提到价格或材质？','split'),
-    ('拍照 留证','拍照和留证在多少份回答中同时出现？','overlap'),
-    ('加急 门槛','提到加急和门槛的回答，分别集中在哪些问题？','grid'),
-    ('取送 赔付 面料','选店回答中，哪些条件更常被提到？','dots'),
-    ('小程序 公众号 主体','查找入口时，哪些信息经常出现？','matrix'),
-    ('取件码 订单 超时','柜点交接中，哪些环节被反复提及？','dots'),
-    ('材质 加急 皮具','哪些问题会引出材质、加急或皮具？','grid'),
-    ('加价 面料','加价与面料有多少次同时出现？','overlap')
-)
-
-
 def options(s,data,topic,article,plan):
     rows=[r for r in data.values() if r['topic']==topic and not r['repeat']]
     raw={r['code']:s['answers'][r['id']]['answer'] for r in rows}
     keys=('goal','why','example','move','check') if plan else ('title','body','lead','detail','end')
     prose=' '.join(article[k] for k in keys)
-    candidates=[]
-    for names,title,kind in LENSES:
-        terms=names.split()
-        if kind not in (('grid','dots') if plan else ('matrix','overlap','split')):
-            continue
-        sets=[{k for k,t in raw.items() if term in t} for term in terms]
-        if min(map(len,sets))<2 or not (all(word in prose for word in terms[:2])
-                or (kind in ('overlap','split') and any(prose.count(w)>=1 for w in terms) and min(map(len,sets))>=len(raw)/2)):
-            continue
-        weight=sum(3*(word in article[keys[0]])+min(4,prose.count(word)) for word in terms)
-        if len(prose)>(475 if plan else 430):
-            weight-=4
-        if kind in ('grid','split') and len(rows)>24:
-            continue
-        if kind=='overlap' and not sets[0]&sets[1]:
-            continue
-        candidates.append((weight,dict(kind=kind,title=title,terms=terms,hits=sets,codes=sorted(raw))))
-    if not candidates:
-        # For topics outside the domain vocabulary, use terms proposed by the writer
-        # only if present in the section and verifiable against the raw observations.
-        words=list(dict.fromkeys(w for w in article.get('visualTerms',[]) if w in prose))
-        hits=[{k for k,t in raw.items() if term in t} for term in words]
-        usable=[(term,h) for term,h in zip(words,hits) if 1<len(h)<len(raw)]
-        if len(usable)<2:
-            return 0,None
-        words,hits=zip(*usable[:3])
-        return 4,dict(kind='dots' if plan else 'matrix',title='多少份回答提及'+ '、'.join(words)+'？',
-                      terms=words,hits=hits,codes=sorted(raw))
-    return max(candidates,key=lambda v:v[0])
+    words=list(dict.fromkeys(w for w in article.get('visualTerms',[]) if w in prose and 2<=len(w)<=6))
+    hits=[{k for k,t in raw.items() if term in t} for term in words]
+    usable=[(term,h) for term,h in zip(words,hits) if 0<len(h)<len(raw)]
+    if len(usable)<2:
+        return 0,None
+    terms,sets=zip(*usable[:3])
+    n=len(raw)
+    # Pick a chart using the joint distribution and available space, never an industry dictionary.
+    weight=sum(min(3,prose.count(w)) for w in terms)+len(set(map(len,sets)))
+    matrix=n<=24 and all(len(w)<=4 for w in terms)
+    if plan:
+        kind='grid' if matrix and len(sets[0]^sets[1])>n/3 else 'dots'
+    elif len(terms)==2 and sets[0]&sets[1] and matrix:
+        kind='overlap'
+    elif matrix and len(terms)==2:
+        kind='split'
+    else:
+        kind='matrix'
+    title='、'.join(terms)+'分别出现在哪些首答里？'
+    if kind=='overlap':
+        title='和'.join(terms)+'在多少份首答中同时出现？'
+    elif kind in ('matrix','dots'):
+        title='多少份首答提到'+'、'.join(terms)+'？'
+    return weight,dict(kind=kind,title=title,terms=terms,hits=sets,codes=sorted(raw))
 
 
 def select(s,data,topics,articles,plan,fits):

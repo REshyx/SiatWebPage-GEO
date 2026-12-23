@@ -112,7 +112,7 @@ def compose(s,ai,cached=None):
             for k,v in sample:
                 if v['other']:
                     add(k+' · '+v['model']+' 另提到 '+'、'.join(v['other'][:3]),'note')
-        add('名称出现只说明回答中写到了它。操作问答和选店问题应分开理解，不能据此推算推荐率。','note')
+        add('名称出现只说明回答中写到了它。操作问答和求推荐问题应分开理解，不能据此推算推荐率。','note')
         page('SAMPLE    /    GROUPS','不同条件下的首答表现')
     if titles:
         discovery=[r for r in stats if r['key'][0]=='基准' and r['key'][2]=='未点名']
@@ -125,7 +125,7 @@ def compose(s,ai,cached=None):
         for card in titles[:3]:
             add(card['title']+'　 /　'+' · '.join(card['refs']),'quote')
             add(card['body'])
-        add('下文记录模型接口的实际说法。涉及商家、门店、主体和服务的陈述均未独立验证，不能据此认定经营事实或市场表现。','note')
+        add('下文记录模型接口的实际说法。涉及企业、产品和服务的陈述均未独立验证，不能据此认定经营事实或市场表现。','note')
         page('SAMPLE    /    GROUPS','不同条件下的首答表现')
     else:
         if not first:

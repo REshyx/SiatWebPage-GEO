@@ -120,7 +120,7 @@ def classify(g,s,log):
     prompt="""任务是将题单按语义归纳。严格用输入题单的所有原始字符串键逐一输出，不得改编号或用数字代替。目标和范围是背景，不是题目。
 自然归纳主要需求，用简短统一的主意图标签。每题值为 [主意图,代表题号,可能阶段,诊断价值整数0到3,理由十字内]。
 仅同一对象、任务、具体约束、地域、时间、品类和点名条件都等价时合并。代表取最早原编号，非重复或不确定时填自身编号。诊断价值衡量问题对研究目标的鉴别力，不能预设答案。超范围用0分。
-直接返回一个对象如 {"D01":["门店查找","D01","发现",2,"核验覆盖"]}。禁止外层键和额外行。
+直接返回一个对象如 {"D01":["查找渠道","D01","发现",2,"核验适用条件"]}。禁止外层键和额外行。
 背景 """+dump(dict(goal=s['goal'],exclude=s['exclude'],brand=s['brand']))+"\\n题单 "+json.dumps({r['id']:r['text'] for r in a},ensure_ascii=False)
     if s.get('questionSkill'):
         prompt=s['questionSkill']['prompts']['classify'].strip()+'\n'+prompt
@@ -141,7 +141,7 @@ def groups(s,rows):
         key=re.sub(r'[\s？?，,。！!]','',text)
         k=str(k)
         tag=named(s,text)
-        token=lambda x:sorted(re.findall(r'\d+(?:\.\d+)?|不含|不能|当天|上门|干洗|水洗|加盟|赔偿|洗鞋|羽绒服|价格|投诉|智能柜|附近',x))
+        token=lambda x:sorted(re.findall(r'\d+(?:\.\d+)?|不含|不能|当天|能否|价格|投诉|附近|免费|多久|如何|在哪|区别|推荐',x))
         root=pool.get(str(ref))
         if not root or root['named']!=tag or token(text)!=token(root['text']) or root['intent']!=t:
             ref=k
@@ -249,7 +249,7 @@ def entities(brand, text, other):
 def review(g,s,ids,log):
     a=s['answers']
     inputs=[[i,a[k]['question'],a[k]['answer'][:6000]] for i,k in enumerate(ids)]
-    prompt='''辨别答复是否真正涉及目标对象。每个答案一行，返回 {"rows":[[序号,标签,原答连续原文摘录,理由,其他同类品牌名数组,作为这位用户的下一步,自然追问]]}。标签仅限 未提及、提及、候选、明确推荐、劝退、主体待核。能够到店、如何下单或如何操作均为提及，质疑宣传并不等于劝退。明确劝阻选择才是劝退。只复述提问或介绍品牌为提及，列为可选商家为候选，只有明确正向建议选择目标才算明确推荐。否定或无法确认不构成推荐。地理、品类、主体可能混淆时优先主体待核。摘录限原答内连续原文一百字内，包含目标名和判断措辞，未提及留空。其他同类品牌必须在原文出现。模拟用户根据实际答复决定 继续问、另查、结束，只有仍有明确缺口且有必要时才继续问一句。目标及企业自述仅用于辨别主体。'''
+    prompt='''辨别答复是否真正涉及目标对象。每个答案一行，返回 {"rows":[[序号,标签,原答连续原文摘录,理由,其他同类品牌名数组,作为这位用户的下一步,自然追问]]}。标签仅限 未提及、提及、候选、明确推荐、劝退、主体待核。能够获取、如何下单或如何操作均为提及，质疑宣传并不等于劝退。明确劝阻选择才是劝退。只复述提问或介绍品牌为提及，列为可选对象为候选，只有明确正向建议选择目标才算明确推荐。否定或无法确认不构成推荐。地理、品类、主体可能混淆时优先主体待核。摘录限原答内连续原文一百字内，包含目标名和判断措辞，未提及留空。其他同类品牌必须在原文出现。模拟用户根据实际答复决定 继续问、另查、结束，只有仍有明确缺口且有必要时才继续问一句。目标及企业自述仅用于辨别主体。'''
     obj=ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump([s['brand'],s['brief'],inputs,dict(aliases=s.get('aliases',[]),region=s.get('region',''))]),4000,.1,log)
     rows={int(x[0]):x for x in obj['rows']}
     checked(set(rows)==set(range(len(ids))),'评审漏答，请重试')

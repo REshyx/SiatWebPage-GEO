@@ -311,7 +311,7 @@ window.Geo5=(()=>{
     const all=answers(),a=first(),list=(kind,fn)=>items(kind).reverse().map(x=>row(fn(x))).join('');
     if(k==='facts')return factsPanel();
     if(k==='behavior')return simulation()+box('用户需求与决策阶段',bars(s.pool.map(x=>x.phase||'未归类'))+note('模拟问句 '+s.raw.length+' · 用户记录 '+items('signal').length+' · 公开联想 '+s.signals.reduce((n,r)=>n+r.items.length,0))+
-      s.signals.map(x=>note(x.channel+' · '+(x.items.join('、')||x.error||'未返回'))).join('')+to('pool')+to('editions','编制用户研究报告'));
+      s.signals.map(x=>note(x.channel+' · '+(x.items.join('、')||x.error||'未返回'))).join('')+to('pool')+to('sample','完整标准研究')+to('editions','编制用户研究报告'));
     if(k==='recall')return box('AI 召回 · 首答分布',performance()+bars(a.map(x=>x.label))+to('special','改写实验'))+pairs();
     if(k==='roles'){
       const audit=Object.values(Object.fromEntries(items('audit').filter(x=>facts().some(f=>f.code===x.fact)&&s.answers[x.answer].kind==='collect').map(x=>[x.answer+x.fact,x]))),covered=audit.filter(x=>x.result!=='未覆盖'),certain=covered.filter(x=>x.result!=='存疑');
@@ -340,7 +340,7 @@ window.Geo5=(()=>{
   function extra(k){
     if(k==='pool')return simulation();
     if(k==='plan')return box('当前研究委托',to('create','＋ 新建委托')+to('ask:请为这次研究设计可执行的研究计划，先给我看范围和预算。','AI 拟定计划'));
-    if(k==='editions')return '<div class="inline5">'+add('brief','周报 / 月报 / 专项简报')+to('report','提问洞察首报')+'</div>';
+    if(k==='editions')return '<div class="inline5">'+to('sample','完整标准研究')+add('brief','周报 / 月报 / 专项简报')+to('report','提问洞察首报')+'</div>';
     if(k==='sample'&&s.manifests.length>1)return box('预演对照',s.manifests.slice(-3).map(m=>row(esc((m.fill?'基准补缺':m.spread?'分散覆盖':'原顺位')+' · '+m.rows.length+' 道 / '+m.calls+' 次 · '+(m.coverage?'目标覆盖 '+m.coverage.filter(c=>c.selected.length).length+'/'+m.coverage.length:'')+' · '+m.rows.map(q=>q.id).join('、')))).join(''));
     if(k==='methods')return '<div class="inline5">'+to('notes','记忆与经验')+to('cases','研究评测集')+'</div>';
     return '';

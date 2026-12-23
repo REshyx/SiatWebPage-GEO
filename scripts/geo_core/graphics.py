@@ -135,6 +135,8 @@ def propose(g,model,snap,sets,log):
              labels=[r['title'] for r in v['rows']][:12],points=[len(r['points']) for r in v['rows']][:12],
              values=[r['values'] for r in v['rows']][:18],details=[r['points'][:12] for r in v['rows']][:12])
     brief['scenes']=[x['name'] for x in snap['materials']['cases']][:12]
+    if snap.get('standardBrief'):
+        skill+='\n'+snap['standardBrief']
     if list(sets)==['cover']:
         skill+='\n本次任务只设计封面，忽略正文要求。依据行业相关物件与运动选择独特构图。上一版若用了横向分组，这次请探索不同的布局，例如借助旋转对称或透视投影。封面只写 cover，轨迹务必用 trace。'
     skill+='\n可读性优先。避免纹理遮住数据，不依赖颜色区分含义。图例只描述顺序、几何编码和数据，不要写具体颜色名，系统会允许读者更换配色。'
@@ -156,7 +158,9 @@ def prepare(sets,art,body_only=False):
             checked(0<len(rows)<=(36 if k=='cover' else 10),'该组记录超出单图容量')
             scene=marks.compile_scene(art['figures'][k],rows,palette,k=='cover')
             fields=set(scene['bound'])
-            if k=='summary':
+            if k=='topics':
+                checked('a' in fields and not art['figures'][k].get('shared'),'缺少主题计数或分行')
+            elif k=='summary':
                 checked(fields.intersection({'v','a'}),'未区分是否出现')
             elif k in ('links','repeat'):
                 checked({'a','b'}<=fields,'缺少对比变量')
@@ -341,8 +345,8 @@ def shared_figure(b,art,caption):
 
 
 
-def draw_front_plot(b,scene,rows,groups):
-    box=((f.L+f.R)/2-198,182,396,396)
+def draw_front_plot(b,scene,rows,groups,box=None):
+    box=box or ((f.L+f.R)/2-198,182,396,396)
     traces=scene['traces']
     x,y,scale=marks.fit(scene,*box)
     starts=[line[0] for _,line,_ in traces]
