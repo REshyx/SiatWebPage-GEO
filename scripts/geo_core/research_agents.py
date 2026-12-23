@@ -15,11 +15,11 @@ EDITORS={'insight':'解释跨平台和跨情境的用户选择差异，提出最
          'strategy':'检验不同研究方向的矛盾，按证据强弱安排优先级和可逆试验。说明为何先做、如何验收、何时放弃。'}
 MAX_CHARS={'plan':30000,'research':30000,'editor':39000}
 MAX_OUTPUT={'plan':2300,'research':5400,'editor':14800}
-PROTOCOL="""根据全量索引自主调用只读工具。输出 JSON，唯一顶层键 plans，每个职责恰好一个计划。
+PROTOCOL="""根据全量索引自主调用只读工具。输出 JSON，唯一顶层键 plans，每个职责恰好一个计划。在首项计划内加入 semanticQuery 字段，写一个能直接检索原答的具体中文问题，覆盖本轮关键假设，不超过八十字。
 {"plans":[{"key":"职责键","hypothesis":"待验证的具体判断及可能的反证","queries":[{"op":"compare","code":"E01"},{"op":"search","term":"检索词"}]}]}
 每项至少一次查询。优先选能改变判断的样本，查反例、验证缺口、同题对照。总编要跨方向再查原答，不能只重复已有结论。
 每个查询是单个对象，工具如下
-filter 按 where 精确筛选。search 按 term 原文子串，field 为 body 或 question，可用 terms 数组替代 term 给出最多六个检索词做并集去重，主动扩展同义问法。
+filter 按 where 精确筛选。search 按 term 原文子串，field 为 body 或 question，可用 terms 数组替代 term 给出最多六个检索词做并集去重，主动扩展同义问法。match 为 all 时要求所有词，near 为词首最大字符间距，exclude 为排除词数组，pattern 为短正则。since 和 until 为北京时间 YYYY-MM-DD，domain 限指定引用域名，where 支持多选（kind 除外）。
 aggregate 按 group 字段数组聚合，默认首答，返回全名出现与明确推荐的可判定分母。三者均支持 where 对象及 term。
 read 按 code 读取原文，可用 offset 指定字符起点。compare 按 code 查同题首答和复测。counterexamples 按 code 查同点名条件下相反样本。
 trace 按 code 查来源和登记核对。material 按资料编号 code 和可选 term 查材料。以上 code 均取自索引。禁止发送 SQL。
@@ -63,6 +63,8 @@ def make_plan(g,s,r,j,log,book=None):
         plans[k]=dict(hypothesis=p['hypothesis'][:240],queries=queries)
     checked(plans.keys()==duties.keys(),'未覆盖全部方向')
     result=dict(hash=r['hash'],plans=plans,indexed=len(data['inventory']['rows']),chars=len(prompt))
+    query=obj['plans'][0].get('semanticQuery')
+    result['semanticQuery']=(query.strip() if isinstance(query,str) else '')[:160] or r['focus'][:160] or next(iter(plans.values()))['hypothesis'][:160]
     # Validate and budget the read set before saving a plan. Invalid plans must be replanned, not replayed.
     pack(s,r,keys,result,book)
     return result
@@ -92,6 +94,15 @@ def extract(db,r,keys,plan,book=None):
             for code in n['refs']:
                 if code in db.rows:
                     add(db.example(code,210))
+    retrieval=plan.get('retrieval',{})
+    if retrieval.get('final'):
+        ids=[]
+        for code in retrieval['final'][:8]:
+            checked(code in db.rows and db.rows[code]['kind']=='collect','语义检索依据已变')
+            add(db.example(code,300))
+            ids.append(code)
+        results.append(dict(semanticQuery=retrieval['query'],codes=ids,method=retrieval['method'],
+                            caution='语义相近的候选，需核实，不作为频率分母'))
     # A matched contrast is a candidate to inspect, never a conclusion on its own.
     if passages:
         for code in list(passages):
@@ -154,7 +165,7 @@ def extract(db,r,keys,plan,book=None):
             trace.append(event)
     checked({e['key'] for e in trace if 'error' not in e}==set(plan['plans']),'部分方向没有有效查询，请检查计划')
     cov=db.coverage(passages)
-    cov.update(queries=trace,overview=plan['indexed'],inputPlan=plan['chars'],
+    cov.update(retrieval=retrieval,queries=trace,overview=plan['indexed'],inputPlan=plan['chars'],
                hypotheses={k:p['hypothesis'] for k,p in plan['plans'].items()})
     return passages,results,cov
 

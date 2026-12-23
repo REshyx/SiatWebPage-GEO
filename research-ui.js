@@ -37,34 +37,80 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     const misses=Object.entries(c.missing).filter(([_,v])=>v.length).map(([k,v])=>labels[k]+' '+v.join('、')).join(' · ');
     const title=(c.keys?.map(k=>names[k][0]).join(' / ')||'总编复查');
     return '<details><summary>'+esc(title+' · 索引 '+c.indexed+' 份，节选 '+c.seen+' 份，涉及 '+c.questions+' 道题')+'</summary>'+
-      Object.values(c.hypotheses||{}).map(t=>note('待检验　'+t)).join('')+note(Object.entries(c.platforms).map(([k,n])=>k+' '+n+' 份').join(' · ')+'，实际节选 '+c.readingChars+' 字。索引不等于阅读全文。')+
+      receipt(c.retrieval)+Object.values(c.hypotheses||{}).map(t=>note('待检验　'+t)).join('')+note(Object.entries(c.platforms).map(([k,n])=>k+' '+n+' 份').join(' · ')+'，实际节选 '+c.readingChars+' 字。索引不等于阅读全文。')+
       (c.shortened?note('预算内有 '+c.shortened+' 项查询只保留命中数。'):'')+note(misses?'节选没有覆盖的分组　'+misses:'节选覆盖了现有的主题、平台、首答或复测类型及点名条件。')+
       table([['本地取证','条件','命中','返回编号'],...c.queries.map(x=>[x.query.op,JSON.stringify(Object.fromEntries(Object.entries(x.query).filter(([k])=>k!=='op'))),x.error||x.total,[...(x.ids||[]),...(x.separate||[])].join('、')])])+'</details>';
   }
+  const axes={platform:'平台',topic:'主题',task:'任务',phase:'决策阶段',day:'日期',month:'月份',batch:'采集批号',label:'角色',annotation:'标注来源',checkedFact:'事实核对',named:'点名',origin:'问句来源',search:'检索状态',channel:'接口',qid:'题号',other:'已识别竞品'};
+  const labelFor=m=>({dense:'语义向量',hybrid:'关键词与向量融合',rerank:'融合后重排'})[m]||m;
+  const extra=m=>m==='rerank'?2:m==='dense'||m==='hybrid'?1:0;
+  function retrievalMenu(id){
+    const v=stage().inquiry.index;
+    if(!v?.enabled||v.total!==v.indexed)return '';
+    return menu(id,'语义增强（每份取证计划）',opt('off','只用本地检索')+opt('dense','向量召回 · 加 1 次')+opt('hybrid','混合召回 · 加 1 次')+opt('rerank','混合召回后重排 · 加 2 次'));
+  }
+  function receipt(x){
+    if(!x?.final)return '';
+    return note((x.image?(x.method==='rerank'?'图片向量后重排':'图片向量'):labelFor(x.method))+' · '+x.query+' · 范围 '+x.size+' 条，候选 '+x.pool.length+' 条 · 接口 '+Math.round(x.latency.reduce((a,b)=>a+b,0))+' ms · 按标价约 ¥'+x.fees.reduce((a,b)=>a+b,0).toFixed(6));
+  }
   function explorer(){
-    const s=stage();
-    return '<details class="st-card"><summary>查询全部回答 · 不调用模型</summary>'+
-      field('iqTerm','包含任一词（用 | 分隔，最多六个，留空查全部）')+menu('iqField','检索字段',opt('body','回答')+opt('question','提问'))+
-      menu('iqPlatform','平台',opt('','全部')+s.models.map(m=>opt(short(m),short(m))).join(''))+
+    const s=stage(),index=s.inquiry.index,ev=sources();
+    const choices=Object.entries(axes).map(([k,t])=>opt(k,t)).join('');
+    const options=values=>opt('','全部')+values.map(x=>opt(x,x)).join('');
+    const retrieval=s.geoSearch?.retrieval;
+    const results=retrieval?.final?receipt(retrieval)+retrieval.final.filter(k=>ev[k]).map((k,i)=>'<p>'+btn('stdEvidence',(i+1)+' · '+k,false,ev[k].id)+' '+esc(short(ev[k].model)+'　'+ev[k].question)+'</p>').join(''):'';
+    const vl=!index?'':note('Qwen3-VL · 回答索引 '+index.indexed+' / '+index.total+' · 仅首答及复测，使用原文摘要校验。')+
+      (index.warning?note(index.warning):!index.enabled?note('当前不可调用百炼'):index.batches?btn('geoIndex','补齐回答向量 · '+index.batches+' 次'):
+       field('iqQuery','语义问题')+(s.inquiry.images?.length?menu('iqImage','或选一张资料图片作为查询（优先使用图片）',opt('','使用文字')+s.inquiry.images.map(n=>opt(n,n)).join('')):'')+
+       note('只检索首答或复测。沿用上方结构化筛选，独立于关键词框。图片可用纯向量或重排。候选不作统计分母。')+
+       btn('geoSearch','纯向量 · 1 次',false,'dense')+btn('geoSearch','混合召回 · 1 次',false,'hybrid')+btn('geoSearch','召回并重排 · 2 次',true,'rerank'));
+    return '<details class="st-card" id="iq-explorer" '+(s.geoSearch&&s.cells.some(x=>x.grant===s.taskId&&x.search===s.geoSearch.id)?'open':'')+'><summary>查询全部回答 · 条件、原文与语义</summary>'+
+      '<div class="iq-grid">'+menu('iqPlatform','平台',options(s.models.map(short)))+
       menu('iqKind','类型',opt('collect','首答')+opt('repeat','复测')+opt('follow','追问')+opt('probe','独立补问')+opt('lab','专项实验'))+
       menu('iqNamed','提问条件',opt('','全部')+opt(0,'未点名')+opt(1,'点名'))+
-      btn('geoFind','查原文',true)+btn('geoCount','按平台和主题汇总')+'<div id="iq-results" aria-live="polite"></div></details>';
+      menu('iqLabel','角色',options(['不可判定','未提及','提及','候选','明确推荐','劝退']))+
+      menu('iqAnnotation','标注来源',options(['未标注','人工','模型','已复核']))+
+      menu('iqPhase','阶段',options([...new Set(s.pool.map(x=>x.phase).filter(Boolean))]))+
+      field('iqSince','开始日期（北京时间）','','date')+field('iqUntil','结束日期（含当天）','','date')+
+      field('iqDomain','随答域名（精确）')+field('iqIds','限定原答编号，如 E01 E02')+'</div>'+
+      '<details open><summary>本地原文与统计 · 不调用模型</summary>'+
+      '<div class="iq-grid">'+field('iqTerm','关键词（| 分隔，至多六个）')+menu('iqMatch','匹配',opt('any','任一词')+opt('all','全部词'))+
+      field('iqExclude','整条排除词（| 分隔）')+field('iqNear','所有词首的最大间距（字符）','','number')+field('iqRegex','附加正则表达式')+
+      menu('iqField','检索字段',opt('body','回答')+opt('question','提问'))+
+      menu('iqAxis','分组一',choices)+menu('iqAxisB','分组二',opt('topic','主题')+opt('','不分组')+choices.replace(opt('topic','主题'),''))+'</div>'+
+      btn('geoFind','查原文',true)+btn('geoCount','交叉统计')+btn('geoCross','对照本项目最近 12 个委托')+
+      '<div id="iq-results" aria-live="polite"></div></details><h4>语义检索 · 百炼</h4>'+vl+results+'</details>';
+  }
+  function scope(){
+    const where={kind:val('iqKind')};
+    for(const [key,id] of Object.entries({platform:'Platform',phase:'Phase',label:'Label',annotation:'Annotation'}))if(val('iq'+id))where[key]=val('iq'+id);
+    if(val('iqNamed'))where.named=Number(val('iqNamed'));
+    if(val('iqIds'))where.code=val('iqIds').split(/[\s,，、]+/).map(x=>x.toUpperCase());
+    return {where,since:val('iqSince'),until:val('iqUntil'),domain:val('iqDomain')};
   }
   async function inspect(a,k){
-    const el=document.getElementById('iq-results'),ev=sources();
-    const where={kind:val('iqKind')};
-    if(val('iqPlatform'))where.platform=val('iqPlatform');
-    if(val('iqNamed'))where.named=Number(val('iqNamed'));
-    const offset=Number(k)||0;
+    const el=document.getElementById('iq-results'),ev=sources(),offset=Number(k)||0;
+    const group=[...new Set([val('iqAxis'),val('iqAxisB')].filter(Boolean))];
+    const split=id=>val(id).split('|').map(x=>x.trim()).filter(Boolean);
     const spec=['geoAgainst','geoPair'].includes(a)?{op:a==='geoPair'?'compare':'counterexamples',code:k,limit:12}:
-      {op:a==='geoCount'?'aggregate':'filter',terms:val('iqTerm').split('|').map(x=>x.trim()).filter(Boolean),field:val('iqField'),where,group:['platform','topic'],limit:10,offset};
-    const {result:r}=await read('evidence-query',spec);
+      {...scope(),op:a==='geoFind'?'filter':'aggregate',terms:split('iqTerm'),field:val('iqField'),group,limit:10,offset,
+       exclude:split('iqExclude'),pattern:val('iqRegex'),match:val('iqMatch'),near:val('iqNear')?Number(val('iqNear')):null};
+    if(a==='geoCross'&&spec.where.code)throw Error('原答编号仅在当前委托有效，跨委托时请清空编号');
+    const {result:r}=await read('evidence-query',spec,a==='geoCross');
     if(!el.isConnected)return;
+    function groups(item){
+      return table([[...group.map(k=>axes[k]),'原问','总数','写出全名','可判定','明确推荐'],...item.groups.map(x=>[...group.map(k=>x[k]||x[k]===0?x[k]:'—'),x.questions,x.n,x.fullName,x.judged,x.recommended??'—'])]);
+    }
+    if(r.comparisons){
+      el.innerHTML=note('各委托独立计算。每组最多展示前 40 行，先核对题单与检索条件再作比较。')+r.comparisons.map(x=>'<h4>'+esc(x.name)+' · '+esc(x.at?.slice(0,10))+' · '+x.total+' 条</h4>'+groups(x)).join('');
+      return;
+    }
     const rows=r.groups||r.rows,step=r.groups?40:10;
-    el.innerHTML=note('命中 '+r.total+' 条。'+(r.groups?'明确推荐只统计可判定记录。':'原文节选，点击编号查看完整记录。'))+
-      (r.groups?table([['平台','主题','总数','写出全名','可判定','明确推荐'],...rows.map(x=>[x.platform,x.topic,x.n,x.fullName,x.judged,x.recommended??'—'])]):
-      rows.map(x=>'<p>'+(ev[x.code]?btn('stdEvidence',x.code,false,x.id):x.kind==='lab'?btn('geoLab',x.code,false,x.code):btn('geoExtra',x.code,false,x.id))+
-        ' '+esc(x.platform+' · '+x.question)+' '+(['collect','repeat'].includes(x.kind)?btn('geoPair','同题',false,x.code)+btn('geoAgainst','找反例',false,x.code):'')+'</p>'+note(x.quote)).join(''))+
+    const freq=Object.entries(r.stats||{}).map(([t,x])=>t+' '+x.count+' 次 / '+x.documents+' 条');
+    if(r.regexCount!=null)freq.push('正则 '+r.regexCount+' 次');
+    el.innerHTML=note('命中 '+r.total+' 条。'+(r.groups?'明确推荐只统计可判定记录。':'原文节选，点击编号查看完整记录。')+freq.join(' · '))+
+      (r.groups?groups(r):rows.map(x=>'<p>'+(ev[x.code]?btn('stdEvidence',x.code,false,x.id):x.kind==='lab'?btn('geoLab',x.code,false,x.code):btn('geoExtra',x.code,false,x.id))+
+        ' '+esc(x.day+' · '+x.platform+' · '+x.question)+' '+(['collect','repeat'].includes(x.kind)?btn('geoPair','同题',false,x.code)+btn('geoAgainst','找反例',false,x.code):'')+'</p>'+note((x.position>=0?'命中位置 '+(x.position+1)+'　':'')+x.quote)).join(''))+
       (spec.where&&offset?btn(a,'上一页',false,Math.max(0,offset-step)):'')+
       (spec.where&&(r.groups?rows.length===40:r.total>offset+step)?btn(a,'下一页',false,offset+step):'');
   }
@@ -82,15 +128,15 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
       '<div class="iq-grid">'+Object.entries(info.modules).map(([k,[name,type,desc]])=>tick('iqK'+k,name+' · '+type,desc)).join('')+'</div>'+
       field('iqFocus','希望解决的问题（选填，供研判和写作使用）')+
       menu('iqMode','执行方式',opt('local','程序复算 · 不调用模型')+(online?opt('analyse','复算并研判 · 沿用已有标注')+opt('review','先补标，再复算并研判') :''))+
-      (online?depthMenu('iqDepth'):'')+
+      (online?depthMenu('iqDepth')+retrievalMenu('iqRetrieval'):'')+
       '<p id="iq-cost"  aria-live="polite"></p>'+btn('geoRun','运行研究',true));
     if(r){
       h+=card('研究成果　'+r.id.slice(-8),'<div class="iq-history">'+info.runs.map(x=>btn('geoVersion',x.at.slice(0,16).replace('T',' ')+' · '+x.keys.length+' 项 · '+(x.stale?'依据已变':x.model?short(x.model):'程序')+' · '+x.id.slice(-4),x.id===r.id,x.id)).join('')+'</div>'+
         note([r.focus,r.first+' 份首答，'+r.valid+' 份有可用角色，另有 '+r.repeat+' 份复测。',r.stale?'此版本仅供回看，原始记录按钮打开当前记录。请复算后再使用。':''].filter(Boolean).join('　'))+
         (r.coverage||[]).map(coverage).join('')+findings(r)+btn('geoCopy','沿用这组方向与问题'));
       if(!r.stale&&online){
-        h+=card('从这版研究生成报告','<div class="iq-grid">'+Object.entries(vols).map(([k,t])=>tick('iqB'+k,t,r.costs[k]+' 次模型调用')).join('')+'</div>'+
-          note((info.illustrate?'每册由总编先取证，再综合写作，另做一次视觉设计。':'当前样本使用程序图表，每册总编取证、综合写作各一次。')+'排版不调用模型，继续时复用已保存的步骤。')+btn('geoReport','生成报告',true));
+        h+=card('从这版研究生成报告','<div class="iq-grid">'+Object.entries(vols).map(([k,t])=>tick('iqB'+k,t,'基础 '+r.costs[k]+' 次模型调用')).join('')+'</div>'+
+          retrievalMenu('iqBookRetrieval')+note((info.illustrate?'每册由总编先取证，再综合写作，另做一次视觉设计。':'当前样本使用程序图表，每册总编取证、综合写作各一次。')+'排版不调用模型，继续时复用已保存的步骤。')+btn('geoReport','生成报告',true));
       }
       h+=(s.readings||[]).filter(x=>x.research===r.id).map(x=>card(x.name,note(x.note)+coverage(x.coverage)+links(x))).join('');
       if(!r.stale){
@@ -108,11 +154,13 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     const info=stage().inquiry,keys=pick(info.modules,'iqK'),mode=val('iqMode');
     const batches=mode==='review'&&keys.some(x=>info.judgeKeys.includes(x))?Math.ceil(info.pending/info.batch):0;
     const depth=val('iqDepth')||'joint';
-    return {keys,mode,depth,focus:val('iqFocus'),calls:mode==='local'?0:batches+(depth==='deep'?2*keys.length:2)};
+    const retrieval=mode==='local'?'off':val('iqRetrieval')||'off';
+    return {keys,mode,depth,retrieval,focus:val('iqFocus'),calls:mode==='local'?0:batches+(depth==='deep'?keys.length:1)*(2+extra(retrieval))};
   }
   function report(){
     const r=current(),books=pick(vols,'iqB');
-    return {run:r.id,books,calls:books.reduce((sum,k)=>sum+r.costs[k],0)};
+    const retrieval=val('iqBookRetrieval')||'off';
+    return {run:r.id,retrieval,books,calls:books.reduce((sum,k)=>sum+r.costs[k]+(r.extra?.[k]?.[retrieval]||0),0)};
   }
   function preset(){
     const items=Object.entries(stage().inquiry.modules);
@@ -138,9 +186,10 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     if(!panel)return;
     panel.onchange=update;
     const p=plan(),button=a=>panel.querySelector('[data-act="'+a+'"]');
-    const n=p.depth==='deep'?2*p.keys.length:2;
+    const n=p.depth==='deep'?2*p.keys.length:2,vl=extra(p.retrieval)*n/2;
+    if($('iqRetrieval'))$('iqRetrieval').disabled=p.mode==='local';
     const remaining=stage().callLimit-stage().cells.filter(x=>!x.local&&(x.attempt||x.state==='queued')).length;
-    document.getElementById('iq-cost').textContent=p.keys.length+' 个方向　'+(p.calls?'补标 '+(p.calls-n)+' 次，取证和分析 '+n+' 次。':'只计算已有记录。')+' 不自动补采或访问网页。当前委托剩余 '+Math.max(0,remaining)+' 次。';
+    document.getElementById('iq-cost').textContent=p.keys.length+' 个方向　'+(p.calls?'补标 '+(p.calls-n-vl)+' 次，取证和分析 '+n+' 次，语义增强 '+vl+' 次。':'只计算已有记录。')+' 不自动补采或访问网页。当前委托剩余 '+Math.max(0,remaining)+' 次。';
     button('geoRun').textContent='运行研究 · '+p.calls+' 次';
     if(button('geoReport'))button('geoReport').textContent='生成报告 · '+report().calls+' 次';
   }
@@ -152,7 +201,15 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
       if($('iqOrigin'))$('iqOrigin').value=origin;
       return;
     }
-    if(['geoFind','geoCount','geoAgainst','geoPair'].includes(a))return inspect(a,k);
+    if(['geoFind','geoCount','geoCross','geoAgainst','geoPair'].includes(a))return inspect(a,k);
+    if(a==='geoIndex')return send(a,{calls:stage().inquiry.index.batches});
+    if(a==='geoSearch'){
+      const image=val('iqImage'),query=val('iqQuery');
+      if(!query&&!image)throw Error('请输入语义问题或选择图片');
+      if(image&&k==='hybrid')throw Error('图片请选择纯向量或召回并重排');
+      if(!['collect','repeat'].includes(val('iqKind')))throw Error('语义检索请选择首答或复测');
+      return send(a,{image,query,scope:scope(),method:k,calls:extra(k)});
+    }
     if(a==='geoLab'){
       const el=document.getElementById('iq-results');
       const {result:r}=await read('evidence-query',{op:'read',code:k});

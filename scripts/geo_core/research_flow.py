@@ -1,9 +1,9 @@
 """Explicit budgets, versioned findings, selective reruns and evidence feedback."""
 import os,re
-from . import inquiry as iq, research_agents as agents, study, standard, folio
+from . import vl_search as vl, inquiry as iq, research_agents as agents, study, standard, folio
 from .study import checked,digest,dump,now
 
-JOBS=('geoPlan','geoEditor','geoJudge','geoAnalyse','geoWrite','geoArt','geoPrint','geoProbe')
+JOBS=vl.JOBS+('geoPlan','geoEditor','geoJudge','geoAnalyse','geoWrite','geoArt','geoPrint','geoProbe')
 VOLUMES={'insight':'用户搜索洞察报告','strategy':'GEO 总体策略报告'}
 BATCH=6
 
@@ -29,6 +29,8 @@ def full(s):
 def change(w,s,b):
     action=b['action']
     live=s['mode']=='live'
+    retrieval=b.get('retrieval','off')
+    checked(retrieval in ('off','dense','hybrid','rerank'),'检索模式无效')
     if action=='geoProbe':
         r=latest(s,b.get('run'))
         gap=b.get('gap')
@@ -68,7 +70,7 @@ def change(w,s,b):
             ids=iq.pending(s)
             jobs.extend(w.make('geoJudge',ids=ids[i:i+BATCH],run=run,model=w.G.DEFAULT_PLATFORMS[0] if hasattr(w.G,'DEFAULT_PLATFORMS') else s['models'][0])
                         for i in range(0,len(ids),BATCH))
-        p=dict(keys=keys,depth=b.get('depth','joint'),focus=focus,plans={},finished={})
+        p=dict(keys=keys,retrieval=retrieval,depth=b.get('depth','joint'),focus=focus,plans={},finished={})
         jobs.extend(research_jobs(w,run,p))
         books=b.get('books',[])
     checked(live and isinstance(books,list) and all(isinstance(k,str) and k in VOLUMES for k in books)
@@ -82,7 +84,11 @@ def change(w,s,b):
             if not d.get('text'):
                 if not d.get('plan'):
                     jobs.append(w.make('geoEditor',run=run,book=book))
-                jobs.append(w.make('geoWrite',run=run,book=book))
+                plan=d.get('plan',{})
+                if plan.get('retrieval',{}).get('method')!=retrieval:
+                    plan.pop('retrieval',None)
+                jobs.extend(vl.jobs(w,plan,retrieval,run=run,book=book))
+                jobs.append(w.make('geoWrite',run=run,book=book,retrieval=retrieval))
             if full(s) and not d.get('art'):
                 jobs.append(w.make('geoArt',run=run,book=book))
     checked(type(b.get('calls'))==int and b['calls']==len(jobs),'本次需确认 %d 次模型调用，请刷新核对'%len(jobs))
@@ -101,6 +107,11 @@ def change(w,s,b):
 
 def blocked(s,j):
     k=j['kind']
+    if k in vl.JOBS:
+        return vl.blocked(s,j)
+    if k in ('geoAnalyse','geoWrite') and j.get('retrieval','off')!='off':
+        if not vl.plan_for(s,j).get('retrieval',{}).get('final'):
+            return True
     if k in ('geoPlan','geoAnalyse'):
         p=s.get('geoPending',{}).get(j['run'])
         return (not p or any(x['kind']=='geoJudge' and x['run']==j['run'] and x['state']!='done' for x in s['cells'])
@@ -128,8 +139,11 @@ def research_jobs(w,run,p):
         slot=keys[0]
         if slot in p['finished']:
             continue
-        for kind in (['geoAnalyse'] if slot in p['plans'] else ['geoPlan','geoAnalyse']):
-            jobs.append(w.make(kind,keys=keys,run=run,slot=slot))
+        mode=p.get('retrieval','off')
+        if slot not in p['plans']:
+            jobs.append(w.make('geoPlan',keys=keys,run=run,slot=slot))
+        jobs.extend(vl.jobs(w,p['plans'].get(slot,{}),mode,run=run,slot=slot))
+        jobs.append(w.make('geoAnalyse',keys=keys,run=run,slot=slot,retrieval=mode))
     return jobs
 
 
@@ -222,11 +236,14 @@ def present(s):
     resume=[]
     for run,p in pending.items():
         if (p['hash']==h and not any(x['kind']=='geoJudge' and x.get('run')==run and x['state']!='done' for x in s['cells'])):
-            cost=sum(1+int(keys[0] not in p['plans']) for keys in units(p['keys'],p['depth']) if keys[0] not in p['finished'])
+            cost=sum(1+int(keys[0] not in p['plans'])+len(vl.remaining(p['plans'].get(keys[0],{}),p.get('retrieval','off'))) for keys in units(p['keys'],p['depth']) if keys[0] not in p['finished'])
             resume.append(dict(run=run,keys=p['keys'],cost=cost,at=p['at'],focus=p['focus']))
 
     s['inquiry']=dict(resume=resume,modules=iq.MODULES,judgeKeys=sorted(iq.ROLE_MODULES),pending=len(iq.pending(s)),batch=BATCH,illustrate=full(s),
         runs=[dict(id=r['id'],at=r['at'],keys=r['keys'],model=r.get('model'),stale=r['hash']!=h,
+                   extra={v:{m:0 if s.get('geoDrafts',{}).get(r['id']+v,{}).get('text') else
+                           len(vl.remaining(s.get('geoDrafts',{}).get(r['id']+v,{}).get('plan',{}),m))
+                           for m in ('dense','hybrid','rerank')} for v in VOLUMES},
                    costs={v:book_cost(s,r['id'],v) for v in VOLUMES},coverage=r.get('coverage',[]),depth=r.get('depth'),
                    **{k:r[k] for k in ('focus','findings','gaps','notes','valid','first','repeat')}) for r in reversed(runs)])
     s.pop('geoDrafts',None)

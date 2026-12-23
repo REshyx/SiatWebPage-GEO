@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import research_flow as rf
+from . import research_flow as rf, vl_search as vl
 from . import director, cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
 import json
 import os
@@ -252,7 +252,13 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a in ('geoIndex','geoSearch'):
+        import sys
+        return vl.change(sys.modules[__name__],c,s,b,p)
     if a in ('geoRun','geoReport','geoProbe','geoResume'):
+        if b.get('retrieval','off')!='off':
+            info=vl.status(c,G,s)
+            checked(info['enabled'] and info['indexed']==info['total'] and info['total']>0,'需要百炼和完整索引')
         import sys
         return rf.change(sys.modules[__name__],s,b)
     if a in ('standardPlan','standardLaunch','standardQuestions','standardRepeat','standardReports'):
@@ -647,6 +653,8 @@ def settle(sid,s,j):
         if job['state']!='running' or job['attempt']!=j['attempt']:
             return
         job.update(ended=now(),usage=log.get('usage'),received=log.get('received'))
+        if j['kind'] in vl.JOBS:
+            job.update(ms=log.get('ms'),yuan=log.get('yuan'))
         c.execute('INSERT INTO attempts VALUES(?,?,?)',(j['attempt'],sid,dump(log)))
         if error:
             job.update(state='failed',error=error)
@@ -671,7 +679,7 @@ def execute(s,j,log):
     if k in methods.JOBS:
         return methods.execute(G,s,j,log)
     if k in rf.JOBS:
-        return rf.execute(G,s,j,log)
+        return vl.execute(sys.modules[__name__],s,j,log) if k in vl.JOBS else rf.execute(G,s,j,log)
     if k in standard.JOBS:
         return standard.execute(G,s,j,log)
     if k==graphics.JOB:
@@ -717,6 +725,8 @@ def merge(c,s,j,r):
     if kind in methods.JOBS:
         return methods.merge(s,j,r)
     if kind in rf.JOBS:
+        if kind in vl.JOBS:
+            return vl.merge(c,s,j,r)
         return rf.merge(sys.modules[__name__],c,s,j,r)
     if kind in standard.JOBS:
         return standard.merge(sys.modules[__name__],c,s,j,r)
@@ -795,6 +805,10 @@ def view(p,sid,after=0):
         s=get(c,sid or response['stages'][0]['id'],project)
         s.pop('featureDraft',None)
         rf.present(s)
+        s['inquiry']['index']=vl.status(c,G,s)
+        s['inquiry']['images']=[name for name in response['files'] if name.lower().endswith(('.jpg','.jpeg','.png','.webp'))]
+        if s.get('geoSearch'):
+            s['geoSearch'].pop('projectName',None)
         s['canStandard']=director.fresh(s) and s.get('mode')=='live'
         if s.get('version')=='standard-40-v1':
             for q in s['raw']:
@@ -924,7 +938,17 @@ def http(h,parts,qs,body=None):
             if op=='evidence-query' and len(parts)==4:
                 from .evidence_store import Store
                 spec=qs.get('spec',['{}'])[0]
-                checked(len(spec)<=1000,'查询参数过长')
+                checked(len(spec)<=5000,'查询参数过长')
+                if qs.get('compare')==['project']:
+                    args=json.loads(spec)
+                    checked(isinstance(args,dict) and args.get('op')=='aggregate','跨委托仅返回分组统计')
+                    comparisons=[]
+                    for row in c.execute('SELECT id FROM stages WHERE project=? ORDER BY rowid DESC LIMIT 12',(s['project'],)):
+                        item=get(c,row[0],s['project'])
+                        with Store(item) as store:
+                            comparisons.append(dict(stage=item['id'],name=item.get('taskName') or item['brand'],
+                                                    at=item.get('at'),**store.query(args)))
+                    return h._json(200,dict(ok=True,result=dict(comparisons=comparisons)))
                 with Store(s) as dbq:
                     return h._json(200,dict(ok=True,result=dbq.query(json.loads(spec))))
             if op=='research-extra' and len(parts)==5:
