@@ -92,6 +92,12 @@ def extract(db,r,keys,plan,book=None):
         for row in db.sample('behavior',12,passages):
             add(db.example(row['code'],145))
     ref=r.get('reference') or {}
+    if ref.get('id','').startswith('board-'):
+        codes=[c for x in ref.get('experiments',[]) for c in x['examples'][:1]]
+        if ref.get('review'):
+            codes.append(ref['review']['code'])
+        results.append(dict(boardExamples=[add(db.example(code,200)) for code in codes if code in db.rows],
+                            caution=ref['guidance']))
     if ref.get('id','').startswith('source-'):
         results.append(dict(sourceExamples=[add(db.example(code,240)) for code in ref['examples'] if code in db.rows],
                             caution=ref['guidance']))

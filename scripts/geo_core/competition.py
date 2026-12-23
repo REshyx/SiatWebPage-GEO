@@ -441,10 +441,10 @@ def apply_reference(r,ref):
 
 def view(s,key=''):
     versions=s.get('competitions',[])
-    lenses=recall.menu(s)
-    demands=demand.menu(s)
-    brands=[x for x in brand.menu(s) if x['id'].startswith('brand-')]
-    default=lenses[0]['id'] if lenses else ''
+    lenses=study.lens_options(s,'recall',recall.menu(s))
+    demands=study.lens_options(s,'behavior',demand.menu(s))
+    brands=[x for x in study.lens_options(s,'brand',brand.menu(s)) if x['id'].startswith('brand-')]
+    default=study.default_lens(lenses)
     d=get(s,key) if key else versions[-1] if versions else make(s,default)
     h=basis(s)
     current=h==d['basis']

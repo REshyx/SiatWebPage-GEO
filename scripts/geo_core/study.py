@@ -36,6 +36,27 @@ def checked(value, msg):
     return value
 
 
+def lens_options(s,module,items):
+    # A cross-review adds an interpretation; the native lens still reads its pinned rows.
+    b=s.get('blackboard')
+    if not b:
+        return items
+    current=b['versions'].get(b['heads'].get(module),{}).get('native')
+    out=[]
+    for x in items:
+        v=b['versions'].get(x['id'])
+        if v and v.get('rejected'):
+            continue
+        active=x['id']==current
+        label='采用依据 · ' if active else '可选版本 · ' if v else ''
+        out.append(dict(x,active=active,title=label+x['title']))
+    return sorted(out,key=lambda x:not x['active'])
+
+
+def default_lens(items):
+    return next((x['id'] for x in items if x.get('active',True)),'')
+
+
 def named(s, text):
     return any(v.casefold() in text.casefold() for v in [s['brand'],*s.get('aliases',[])] if v.strip())
 

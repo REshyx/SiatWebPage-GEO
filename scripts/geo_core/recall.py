@@ -376,15 +376,15 @@ def apply_reference(s,r,ref):
 
 def view(s,key=''):
     versions=active(s)
-    choices=demand.menu(s)
-    brands=[x for x in brand.menu(s) if x['id'].startswith('brand-')]
+    choices=study.lens_options(s,'behavior',demand.menu(s))
+    brands=[x for x in study.lens_options(s,'brand',brand.menu(s)) if x['id'].startswith('brand-')]
     if key:
         d=get(s,key)
         checked(not d.get('withdrawn'),'此版不可用')
     elif versions:
         d=versions[0]
     else:
-        d=seed(s,choices[0]['id'] if choices else '',brands[0]['id'] if brands else '')
+        d=seed(s,study.default_lens(choices),study.default_lens(brands))
     h=basis(s)
     stale=d['basis']!=h
     rows=records(s,d) if not stale else [dict(x,**d['marks'][x['code']],valid=d['marks'][x['code']]['role'] not in ('主体待核','待复核')) for x in d['rows'] if x['code'] in d['marks']]

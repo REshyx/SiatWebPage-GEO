@@ -391,4 +391,4 @@ def view(w,c,s,version):
     return dict(study=d,groups=groups,frames=frames,liveRecords=signal_rows(s),
                 refreshable=d['basis']!=h and d['basis']==key(s,d['records']),stale=d['basis']!=h,state=status(s,d),uses=USES,priorities=PRIORITY,levels=LEVELS,
                 links=links,versions=[dict(id=r['id'],at=r['at'],goal=r['goal'],stale=r['basis']!=h,state=status(s,r)) for r in reversed(versions)],
-                sources=brand.menu(s),jobs=[{k:j.get(k) for k in ('kind','state','usage','error')} for j in s['cells'] if j.get('demand')==d['id']])
+                sources=study.lens_options(s,'brand',brand.menu(s)),jobs=[{k:j.get(k) for k in ('kind','state','usage','error')} for j in s['cells'] if j.get('demand')==d['id']])

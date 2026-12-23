@@ -355,13 +355,13 @@ def apply_reference(r,ref):
 
 def view(s,key=''):
     versions=s.get('sourceStudies',[])
-    competitions=co.menu(s)
+    competitions=study.lens_options(s,'roles',co.menu(s))
     d=get(s,key) if key else versions[-1] if versions else None
-    recalls=recall.menu(s)
+    recalls=study.lens_options(s,'recall',recall.menu(s))
     if d:
         f=frame(s,d)
     else:
-        f=seed(s,dict(competition=competitions[0]['id'] if competitions else '',recall=recalls[0]['id'] if recalls else ''))
+        f=seed(s,dict(competition=study.default_lens(competitions),recall=study.default_lens(recalls)))
         d=dict(id='preview',history=[],edits={},cache={},drafts=[])
     catalog,cache=present(f,d)
     stale=f['basis']!=basis(s)
@@ -370,4 +370,4 @@ def view(s,key=''):
         rows=f['rows'],pages=catalog,cache=cache,checks=entries(f,d),stale=stale,busy=busy(s,d),
         jobs=[dict(state=j['state'],kind=j['kind'],error=j.get('error'),requested=len(j.get('pairs',[]))) for j in tasks(s,d)],
         versions=[dict(id=v['id'],at=v['at']) for v in reversed(versions)],layers=LAYERS,levels=LEVELS,channels=CHANNELS,
-        competitions=competitions,recalls=recalls,demands=demand.menu(s),brands=[x for x in brand.menu(s) if x['id'].startswith('brand-')])
+        competitions=competitions,recalls=recalls,demands=study.lens_options(s,'behavior',demand.menu(s)),brands=[x for x in study.lens_options(s,'brand',brand.menu(s)) if x['id'].startswith('brand-')])

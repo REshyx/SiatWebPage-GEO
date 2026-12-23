@@ -53,7 +53,7 @@ window.Geo5=(()=>{
     ['工作台','layout-grid',{chat:'AI 工作台',overview:'项目概览',plan:'研究委托',sessions:'研究会话'}],
     ['品牌与资料','folder-open',{scope:'品牌档案',docs:'项目资料',facts:'事实核验'}],
     ['提问与采集','messages-square',{pool:'问题仿真',sample:'事实采集',answer:'原始记录'}],
-    ['GEO 研究','scan-search',{brand:'品牌研究',behavior:'提问洞察',recall:'AI 召回研究',roles:'竞争研究',evidence:'信源研究',special:'专项研究',strategy:'优化策略',inquiry:'研究组合'}],
+    ['GEO 研究','scan-search',{blackboard:'共享黑板',brand:'品牌研究',behavior:'提问洞察',recall:'AI 召回研究',roles:'竞争研究',evidence:'信源研究',special:'专项研究',strategy:'优化策略',inquiry:'研究组合'}],
     ['内容生产','clapperboard',{library:'作品库',copy:'图文创作',image:'图片生成',video:'视频制作',assets:'素材与标杆'}],
     ['GEO 监测','chart-no-axes-combined',{monitor:'监测快照',compare:'复测对照'}],
     ['交付中心','files',{books:'报告库',editions:'报告编制',versions:'版本与审读'}],
@@ -310,7 +310,7 @@ window.Geo5=(()=>{
       return box('品牌事实 · 按首答和事实逐项核对',add('audit')+note('已核对 '+audit.length+' / '+a.length*facts().length+' 项 · 覆盖 '+covered.length+' / '+audit.length+' · 准确 '+certain.filter(x=>x.result==='准确').length+' / '+certain.length+' 个可判定项')+
         list('audit',x=>reference(s.answers[x.answer])+esc(x.fact+' · '+x.result)+GeoText.md(x.text)))+box('随答出现的其他主体',bars(a.flatMap(x=>x.other||[]))+note('按已标注主体次数统计，不能推算市场份额。')+to('answer','核对原答'));
     }
-    if(k==='strategy')return box('优化动作',add('action')+to('ask:请根据本次研究中的原答和反例提出优化策略，按证据强度排序，并给出原题复测标准。','AI 拟定策略')+list('action',x=>reference(s.answers[x.answer])+note(x.date+' · '+x.text)))+
+    if(k==='strategy')return box('优化动作',add('action')+list('action',x=>reference(s.answers[x.answer])+note(x.date+' · '+x.text)))+
       box('站点与 AI 引荐',add('site')+list('site',x=>esc(x.date+' · '+x.url)+note(x.source+' · 爬虫访问 '+x.bots+' · AI 引荐到站 '+x.visits)))+
       box('上线记录与复测',add('publish')+add('metric')+list('publish',x=>{
         const metrics=items('metric').filter(r=>r.publication===x.id).sort((a,b)=>a.date.localeCompare(b.date)),r=metrics.at(-1),stamp=s.ledger?.filter(r=>r.op==='online'&&r.target===x.id).at(-1),launch=stamp&&Date.parse(stamp.time+':00+08:00'),ret=all.filter(y=>y.paired&&y.parent===x.answer&&(stamp?stamp.status==='有效'&&date(y.at)<=stamp.end&&Date.parse(y.at)>=launch&&Date.parse(s.answers[x.answer].at)<launch:date(y.at)>x.date&&date(s.answers[x.answer].at)<x.date));

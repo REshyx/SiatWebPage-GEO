@@ -15,7 +15,7 @@ from urllib.parse import quote
 from . import study as f, specialist as lab, edition as ed, methods
 from .study import dump,digest,checked,now
 from .planning import plan_batches
-from . import question_skill as qs
+from . import question_skill as qs, blackboard as board
 
 G=None
 workers=ThreadPoolExecutor(max_workers=4,thread_name_prefix='study')
@@ -56,6 +56,8 @@ def db(write=False):
 
 
 def save(c,s,msg):
+    if s.get('blackboard',{}).get('pending'):
+        board.sync(s)
     c.execute('INSERT INTO stages VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
               (s['id'],s['project'],dump(s)))
     c.execute('INSERT INTO events(stage,at,data) VALUES(?,?,?)',(s['id'],now(),msg))
@@ -257,6 +259,8 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a in board.ACTIONS:
+        return board.change(sys.modules[__name__],c,p,s,b)
     if a in source_study.ACTIONS:
         return source_study.change(sys.modules[__name__],s,b)
     if a in competition.ACTIONS:
@@ -433,7 +437,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
-            checked(j['kind'] not in br.JOBS+demand.JOBS+recall.JOBS+competition.JOBS+source_study.JOBS,'请从对应研究页新建调查')
+            checked(j['kind'] not in board.JOBS+br.JOBS+demand.JOBS+recall.JOBS+competition.JOBS+source_study.JOBS,'请从对应研究页新建调查')
             checked(j['kind']!=monitor.JOB,'请新建快照，自动复用成功的判读')
             checked(j['kind'] not in rf.JOBS,'请在研究组合中按缺项继续')
             checked(j['kind'] not in standard.JOBS,'请用标准研究补齐缺少的主题')
@@ -505,7 +509,11 @@ def command(p,b):
                 s=get(c,b['stage'],project)
                 if b.get('rev')!=s['rev']:
                     raise Conflict('计划已变更，请刷新后操作')
-                if b['action'] in ('snapshotCreate','brandStudy','researchDecision','demandHandoff')+demand.ACTIONS+recall.ACTIONS+competition.ACTIONS+source_study.ACTIONS:
+                track=b['action'] in board.ACTIONS+board.NATIVE+('geoRun','geoResume') or (b['action'].startswith('lab') and b['action']!='label')
+                if track:
+                    board.setup(s)
+                    start=len(s['cells'])
+                if b['action'] in ('snapshotCreate','researchDecision','demandHandoff')+board.NATIVE+board.ACTIONS:
                     checked(s.get('mission',{}).get('state') not in mission.LIVE,'工作台正在运行')
                     if b['action']=='demandHandoff':
                         s=demand.handoff(sys.modules[__name__],c,p,s,b)
@@ -517,6 +525,8 @@ def command(p,b):
                     s=mission.control(sys.modules[__name__],c,p,s,b)
                 else:
                     mission.manual(sys.modules[__name__],c,p,s,b)
+                if track:
+                    board.capture(s,b,start)
             s['rev']+=1
             if b['action'] in ('edit','documents','discover','preview','candidate','prioritize','create'):
                 s['history'].append({k:s.get(k) for k in ('rev','brief','goal','exclude','version','sourceHash')})
@@ -600,6 +610,10 @@ def drain(sid):
                     save(c,s,'全局暂停')
                     return
                 j=queue[0]
+                if j.pop('checkpoint',False):
+                    s.update(status='paused',rev=s['rev']+1)
+                    save(c,s,'研究检查点 · '+j['kind'])
+                    return
                 if j.get('mission') and (s['mission']['state']!='running' or not mission.valid(s)):
                     s.update(status='paused',rev=s['rev']+1)
                     s['mission'].update(state='paused',reason='授权已到期或范围有变，请转人工核对。')
@@ -660,6 +674,8 @@ def drain(sid):
                     window=max(1,min(3,int(os.getenv('GEO_V3_GROUPS','3'))))
                     ids=list(dict.fromkeys(x['qid'] for x in candidates))[:window]
                     batch=[x for x in candidates if x['qid'] in ids]
+                if any(x.get('checkpoint') for x in batch):
+                    batch=[j]
                 dispatch(c,s,batch)
             if rolling_batch:
                 groups=[[(s,x) for x in batch if x['qid']==qid] for qid in ids]
@@ -722,6 +738,8 @@ def settle(sid,s,j):
 
 def execute(s,j,log):
     k=j['kind']
+    if k in board.JOBS:
+        return board.execute(G,s,j,log)
     if k in source_study.JOBS:
         return source_study.execute(G,s,j,log)
     if k in competition.JOBS:
@@ -783,6 +801,8 @@ def execute(s,j,log):
 
 def merge(c,s,j,r):
     kind=j['kind']
+    if kind in board.JOBS:
+        return board.merge(s,j,r)
     if kind in source_study.JOBS:
         return source_study.merge(s,j,r)
     if kind in competition.JOBS:
@@ -884,6 +904,9 @@ def view(p,sid,after=0):
         s.pop('featureDraft',None)
         index=vl.status(c,G,s)
         references=source_study.menu(s)+competition.menu(s)+recall.menu(s)+demand.menu(s)+br.menu(s)
+        references=board.menu(s,references)
+        s['boardHeads']=s.get('blackboard',{}).get('heads',{})
+        s.pop('blackboard',None)
         for field in ('sourceStudies','sourceFrames','competitions','recallStudies','demandRuns','demandLog','demandBindings'):
             s.pop(field,None)
         s.pop('brandStudies',None)
@@ -995,6 +1018,9 @@ def http(h,parts,qs,body=None):
             return h._json(200,view(p,sid,after))
         with db() as c:
             s=get(c,sid,marker(p) or 'missing')
+            if op=='blackboard':
+                return h._json(200,dict(ok=True,board=board.view(s,qs.get('module',['blackboard'])[0],
+                    qs.get('version',[''])[0],qs.get('compare',[''])[0])))
             if op=='source-study':
                 return h._json(200,dict(ok=True,desk=source_study.view(s,qs.get('version',[''])[0])))
             if op=='competition':

@@ -58,7 +58,10 @@ def change(w,s,b,c=None,snapshot=None):
         books=b.get('books')
     else:
         from . import brand_research, demand, recall, competition, source_study
-        if str(b.get('reference','')).startswith('source-'):
+        if str(b.get('reference','')).startswith('board-'):
+            from . import blackboard
+            ref=blackboard.reference(s,b['reference'],b.get('referenceGroup'))
+        elif str(b.get('reference','')).startswith('source-'):
             ref=source_study.reference(s,b['reference'],b.get('referenceGroup'))
         elif str(b.get('reference','')).startswith('compete-'):
             ref=competition.reference(s,b['reference'],b.get('referenceGroup'))
@@ -280,6 +283,16 @@ def present(s,batches=0):
 
 def project_reference(s,r,ref):
     from . import recall, competition, source_study
+    if (ref or {}).get('id','').startswith('board-'):
+        r['reference']=ref
+        experiments=ref.get('experiments',[])
+        f=next((x for x in r['findings'] if x['key']=='strategy'),None)
+        if f and experiments:
+            f.update(title='哪些优化试点值得优先验证？',
+                     summary=ref['summary']+'。优先展示 %d 组，版本 '%len(experiments)+ref['id'][-6:],
+                     table=[['场景','建议试点','验收','状态']]+[[x['title'],x['action'],x['accept'],'待复核' if x['needsReview'] else '待验证'] for x in experiments],
+                     limit=ref['guidance'])
+        return r
     if (ref or {}).get('id','').startswith('source-'):
         # Resolve only explicitly pinned inputs for the directions requested.
         upstream=ref['upstream']
