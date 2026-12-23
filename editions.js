@@ -130,12 +130,20 @@ window.EditionStudy=function(ctx){
       '<label>选择角色'+select('eChoice',['提及','候选','条件推荐','明确推荐','劝退','不明','未提及'])+'</label>'+
       area('eQuote','连续原文',detail.quote,2)+area('eReason','复核理由','',2)+btn('edRuling','保存认定并生成新版'));
   }
+  function longform(e){
+    const files=(ctx.files?.()||[]).filter(x=>/\.pdf$/i.test(x));
+    const ready=(stage().readings||[]).filter(x=>x.edition===e.id);
+    return card('自动长文 · 用户搜索洞察',note('从当前版本的原答和委托材料重新分析。下列历史 PDF 为可选项，最多四份。选中后，相关文字将发给本委托模型进行对照。无需另行采集。')+
+      files.map((x,i)=>check('history-'+i,x)).join('')+
+      row(btn('edFeature','生成并审读长文 · 4 次',true))+note('自动保存在交付中心的报告库，保留当前版本。')+
+      ready.map(r=>row(note(r.note)+links(r))).join(''));
+  }
   function body(){
     if(stage().mode!=='live'||!Object.keys(stage().answers).length)return card('报告与交付',note('先取得在线委托的首答。'));
     const e=edition(),tab=panel||(e?'edit':'new');
     if(detail)return btn('edBack','← 返回')+card(detail.question||detail.title||'核验原页',note([detail.label,detail.model,detail.at,detail.hash].filter(Boolean).join(' · '))+GeoText.evidence(detail.answer||detail.text||detail.error||detail.status))+ruling(e);
     return tabs({...e?{edit:'报告审阅'}:{},new:'新建报告',history:'版本库',more:'复测与补证'},tab,'edPanel')+
-      (tab==='new'?create():tab==='history'?library():tab==='more'?supplement():editor(e));
+      (tab==='new'?create():tab==='history'?library():tab==='more'?supplement():longform(e)+editor(e));
   }
 
 
@@ -148,6 +156,10 @@ window.EditionStudy=function(ctx){
       if(stage()?.id!==sid||stage().rev===rev)return;
       diff=null;
       if(target){chosen='';goto(target);}
+    }
+    if(a==='edFeature'){
+      const files=(ctx.files?.()||[]).filter(x=>/\.pdf$/i.test(x)).filter((x,i)=>el('history-'+i)?.checked);
+      return cmd('edFeature',{files,calls:4});
     }
     if(a==='edPanel')return goto(k);
     if(a==='edPrimary'){primary=k;return goto(panel);}

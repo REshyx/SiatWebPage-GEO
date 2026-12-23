@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import mission, content, research5, suite, sampling
+from . import feature, mission, content, research5, suite, sampling
 import json
 import os
 from pathlib import Path
@@ -254,6 +254,9 @@ def change(c,p,s,b):
     if a.startswith('method'):
         import sys
         return methods.change(sys.modules[__name__],c,s,b)
+    if a=='edFeature':
+        import sys
+        return feature.start(sys.modules[__name__],p,s,b)
     if a=='edSupplement':
         import sys
         return ed.supplement(sys.modules[__name__],s,b)
@@ -377,6 +380,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
+            checked(j['kind'] not in feature.STEPS,'请从报告编制重新生成自动长文')
             checked(j['kind'] not in methods.JOBS,'请从方法页重新授权对照')
             if j['kind'] in ed.JOBS:
                 e=ed.entry(s,j['edition'])
@@ -593,6 +597,8 @@ def execute(s,j,log):
                     excerpt=body[max(0,i-80):i+160] if i>=0 else '',**page)
     if k in methods.JOBS:
         return methods.execute(G,s,j,log)
+    if k in feature.STEPS:
+        return feature.execute(G,s,j,log)
     if k in ed.JOBS:
         return ed.execute(G,s,j,log)
     if k in lab.TYPES:
@@ -624,6 +630,8 @@ def merge(c,s,j,r):
         return
     if kind in methods.JOBS:
         return methods.merge(s,j,r)
+    if kind in feature.STEPS:
+        return feature.merge(sys.modules[__name__],c,s,j,r)
     if kind in ed.JOBS:
         return ed.merge(s,j,r)
     if kind in lab.TYPES:
@@ -688,6 +696,7 @@ def view(p,sid,after=0):
         if not response['stages']:
             return response
         s=get(c,sid or response['stages'][0]['id'],project)
+        s.pop('featureDraft',None)
         s['attachments']=[dict(name=x['name'],chars=len(x['text']),hash=x['sha']) for x in s.pop('sourceCopies',[])]
         if not s['attachments'] and s.get('source'):
             s['attachments']=[dict(name=s['source'],chars=len(s['material']),hash=s['sourceHash'])]
@@ -814,7 +823,7 @@ def http(h,parts,qs,body=None):
                 suffix=ed.MODES[book['spec']['mode']]+'-v'+str(book['number']) if book else '提问洞察'
                 reading=next((r for r in s.get('readings',[]) if r['id']==parts[4]),None)
                 if reading:
-                    suffix='用户搜索洞察报告'
+                    suffix='用户搜索洞察报告'+('-自动长文-'+reading['id'][-6:] if reading.get('edition') else '')
                 if parts[-1]=='zip':
                     data=ed.archive(c,s,parts[4])
                     h.send_response(200)

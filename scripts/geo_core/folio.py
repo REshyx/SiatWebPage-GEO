@@ -8,17 +8,16 @@ from pathlib import Path
 from html import escape
 from collections import Counter
 
-NAVY='142E62'
-BLUE='3259D5'
-CYAN='168DAD'
-PINK='C9456E'
-GOLD='D9822D'
-VIOLET='7957BF'
-COLORS=[BLUE,'18A28E','F1A236','E86768',VIOLET,'5EBEE2','AAB5CF']
-TEXT='202E48'
-GRAY='536681'
-LINE='CFD9ED'
-PALE='F1F5FF'
+INK='273631'
+FOREST='376858'
+CLAY='A35D45'
+OCHRE='B89250'
+PLUM='806376'
+COLORS=['50816F','BB7659','CEAB65','83718B','80956B','6D8790','B98787']
+TEXT='333734'
+GRAY='626862'
+LINE='D8D8CE'
+PALE='F5F4ED'
 W=595.28
 H=841.89
 L=57
@@ -77,6 +76,7 @@ class Book:
         self.contents=[]
         self.fig=0
         self.section=''
+        self.accent=FOREST
         self.y=0
         self.operations=[]
 
@@ -104,38 +104,41 @@ class Book:
 
     def cover(self,deck):
         self.page('')
-        self.rect(L,58,SPAN,1.4,NAVY)
-        self.label(L,73,self.series,10,BLUE,True)
+        self.rect(L,58,SPAN,1.4,INK)
+        self.label(L,73,self.series,10,FOREST,True)
         self.label(R,73,self.date,10,GRAY,False,'right')
-        self.label(L,152,shorten(self.brand,SPAN,21,True),21,BLUE,True)
-        self.label(L,197,shorten(self.title,SPAN,35,True),35,NAVY,True)
+        self.label(L,152,shorten(self.brand,SPAN,21,True),21,CLAY,True)
+        self.label(L,197,shorten(self.title,SPAN,35,True),35,INK,True)
         for i,v in enumerate(lines(self.subtitle,SPAN,15)[:2]):
             self.label(L,256+24*i,v,15,GRAY)
-        # Concentric arcs are a decorative motif, not a data graphic.
-        for i in range(14):
-            r=151-i*8.4
-            a=-math.pi*.60+i*.085
-            self.arc(372,480,r,3.4,a,a+4.14,BLUE if i<5 else ('6579E7' if i<10 else 'B2C6FC'))
-            self.arc(372,480,r,3.4,a+4.26,a+4.78,'FE9C49' if i<6 else '24AB9D')
-        self.label(L,437,'GEO',26,NAVY,True)
-        self.label(L,475,'SEARCH',11,BLUE,True)
-        self.label(L,493,'INSIGHTS',11,BLUE,True)
+        # Layered hills and sun, drawn as vectors at print resolution.
+        self.rect(L,335,SPAN,285,'F0EDE2')
+        self.arc(402,415,51,51,0,math.tau,'CF935D')
+        for cy,amp,phase,slope,hue in [(457,33,.9,.05,'D6BF94'),(488,29,3.4,-.09,'B57B65'),
+                                      (525,34,1.6,.03,'96A58E'),(558,31,-1,-.06,'527966'),
+                                      (590,19,2.1,-.015,'304F47')]:
+            hill=[(L+SPAN*i/140,cy+amp*math.sin(phase+i/32)+slope*(i-70)*3.4) for i in range(141)]
+            self.polygon(hill+[(R,620),(L,620)],hue)
+        self.label(L+21,355,'GEO   /   RESEARCH',10,INK,True)
+        for i,hue in enumerate(COLORS[:5]):
+            self.rect(L+21+17*i,379,14,3,hue)
         for i,v in enumerate(lines(deck,SPAN,11)[:4]):
             self.label(L,671+i*19,v,11,GRAY)
         self.rect(L,757,SPAN,.8,LINE)
-        self.label(L,772,self.edition,10,NAVY,True)
+        self.label(L,772,shorten(self.edition,SPAN,10,True),10,INK,True)
         self.page('阅读目录')
 
     def section_start(self,tag,title,subtitle=''):
         self.section=tag
+        self.accent=(FOREST,CLAY,PLUM,'786129')[len(self.contents)%4]
         self.page(tag)
         self.contents.append((tag,title,len(self.pages)))
-        self.label(L,self.y,tag,10,BLUE,True)
+        self.label(L,self.y,tag,10,self.accent,True)
         self.y+=24
         for t in lines(title,SPAN,20,True):
-            self.label(L,self.y,t,20,NAVY,True)
+            self.label(L,self.y,t,20,INK,True)
             self.y+=30
-        self.rect(L,self.y+3,40,2,BLUE)
+        self.rect(L,self.y+3,40,2,self.accent)
         self.y+=23
         if subtitle:
             self.lead(subtitle)
@@ -162,12 +165,12 @@ class Book:
         self.y+=after
 
     def lead(self,t):
-        self.para(t,13.2,23.6,NAVY,True,16)
+        self.para(t,13.2,23.6,INK,True,16)
 
     def sub(self,t):
         self.need(85)
         self.y+=4
-        self.para(t,13.2,21,BLUE,True,6)
+        self.para(t,13.2,21,self.accent,True,6)
 
     def note(self,t):
         self.para(t,9.2,15,GRAY,False,10)
@@ -175,11 +178,11 @@ class Book:
     def quote(self,t):
         buf=lines(t,SPAN-22,11.3)
         if len(buf)>30:
-            return self.para(t,11.3,20,NAVY)
+            return self.para(t,11.3,20,INK)
         self.need(21*len(buf)+13)
-        self.rect(L,self.y,2,20*len(buf),BLUE)
+        self.rect(L,self.y,2,20*len(buf),self.accent)
         for row in buf:
-            self.label(L+14,self.y,row,11.3,NAVY)
+            self.label(L+14,self.y,row,11.3,INK)
             self.y+=20
         self.y+=13
 
@@ -187,8 +190,8 @@ class Book:
         self.fig+=1
         self.need(h+60+14*len(lines(caption,SPAN,9.2)))
         self.y+=3
-        self.label(L,self.y,'图 %02d'%self.fig,10,BLUE,True)
-        self.label(L+47,self.y,shorten(title,SPAN-48,11.2,True),11.2,NAVY,True)
+        self.label(L,self.y,'图 %02d'%self.fig,10,self.accent,True)
+        self.label(L+47,self.y,shorten(title,SPAN-48,11.2,True),11.2,INK,True)
         self.y+=25
         start=self.y
         self.y+=h+6
@@ -218,12 +221,12 @@ class Book:
             pos=cy-len(pairs)*13+i*26+5
             self.rect(L+217,pos+3,9,9,COLORS[i])
             self.label(L+235,pos,shorten(k,125,10.6),10.6)
-            self.label(R-65,pos,str(n),11,NAVY,True,'right')
+            self.label(R-65,pos,str(n),11,INK,True,'right')
             self.label(R-5,pos,'%.1f%%'%(100*n/total),11,GRAY,False,'right')
-        self.label(cx,cy-23,str(total),23,NAVY,True,'center')
+        self.label(cx,cy-23,str(total),23,INK,True,'center')
         self.label(cx,cy+10,unit,10,GRAY,False,'center')
 
-    def bars(self,title,rows,caption,*,share=False,hue=BLUE,spacing=25,palette=None):
+    def bars(self,title,rows,caption,*,share=False,hue=FOREST,spacing=25,palette=None):
         rows=list(rows)
         for offset in range(0,len(rows),13):
             chunk=rows[offset:offset+13]
@@ -234,16 +237,16 @@ class Book:
             for j,(name,num,den) in enumerate(chunk):
                 pos=y+j*spacing+4
                 self.label(L,pos,shorten(name,labelw-7,10.3),10.3)
-                self.rect(L+labelw,pos+3,barw,8,'EAF0FA')
+                self.rect(L+labelw,pos+3,barw,8,'EDEDE6')
                 self.rect(L+labelw,pos+3,barw*(num/den if den and share else num/limit),8,
                           palette[j%len(palette)] if palette else hue)
                 val=str(num) if not den else ('%s / %s'%(num,den) if share else '%s    %.1f%%'%(num,num*100/den))
-                self.label(R,pos,val,10.4,NAVY,True,'right')
+                self.label(R,pos,val,10.4,INK,True,'right')
 
     def sources(self,data):
         for offset in range(0,len(data),12):
             group=data[offset:offset+12]
-            y=self.figure('各份回答返回的链接和域名','长条表示返回的链接记录数，橙点表示不同域名数。仅展示有记录的首答。检索结果与正文引用分开解释，域名数量不能用来判断来源权威性。',30+26*len(group))
+            y=self.figure('各份回答返回的链接和域名','长条表示返回的链接记录数，陶红圆点表示不同域名数。仅展示有记录的首答。检索结果与正文引用分开解释，域名数量不能用来判断来源权威性。',30+26*len(group))
             self.label(L,y,'编号与模型',9,GRAY)
             self.label(L+147,y,'链接记录与域名分布',9,GRAY)
             self.label(R,y,'记录 / 域名',9,GRAY,False,'right')
@@ -251,11 +254,12 @@ class Book:
             for i,(k,n,d) in enumerate(group):
                 yy=y+23+i*26
                 self.label(L,yy,shorten(k,139,9.5),9.5)
-                self.rect(L+147,yy+3,250,8,'ECF1FB')
-                self.rect(L+147,yy+3,250*n/maximum,8,BLUE)
+                self.rect(L+147,yy+3,250,8,'EDEDE6')
+                self.rect(L+147,yy+3,250*n/maximum,8,FOREST)
                 if d:
-                    self.arc(L+147+250*d/maximum,yy+7,4.8,4.8,0,math.tau,GOLD)
-                self.label(R,yy,f'{n}  /  {d}',10,NAVY,True,'right')
+                    self.arc(L+147+250*d/maximum,yy+7,6,6,0,math.tau,'FFFFFF')
+                    self.arc(L+147+250*d/maximum,yy+7,4.6,4.6,0,math.tau,CLAY)
+                self.label(R,yy,f'{n}  /  {d}',10,INK,True,'right')
 
     def matrix(self,title,columns,rows,legend):
         if not rows or not columns:
@@ -263,23 +267,23 @@ class Book:
         w=(SPAN-142)/len(columns)
         y=self.figure(title,legend,31+34*len(rows))
         for j,label in enumerate(columns):
-            self.label(L+142+w*(j+.5),y+2,shorten(label,w-5,10,True),10,NAVY,True,'center')
+            self.label(L+142+w*(j+.5),y+2,shorten(label,w-5,10,True),10,INK,True,'center')
         for i,(name,cells) in enumerate(rows):
             pos=y+25+i*34
             self.label(L,pos+8,shorten(name,139,10.4),10.4)
             for j,(t,level) in enumerate(cells):
                 left=L+142+j*w
-                color=['ECF1FA','CADAFF',BLUE,'FFE7BB','D4F2EC'][level]
+                color=['F1F0EA','D6E5DB',FOREST,'F3DCC5','E2DCE7'][level]
                 self.rect(left+1,pos,w-3,31,color)
-                self.label(left+w/2,pos+8,shorten(t,w-8,10,True),10,'FFFFFF' if level==2 else NAVY,True,'center')
+                self.label(left+w/2,pos+8,shorten(t,w-8,10,True),10,'FFFFFF' if level==2 else INK,True,'center')
 
     def table(self,cols,rows,widths,*,size=10,lead=15,pad=7):
         widths=[v*SPAN/sum(widths) for v in widths]
         def header():
-            self.rect(L,self.y,SPAN,26,'E6EDFF')
+            self.rect(L,self.y,SPAN,26,'E8EDE6')
             x=L
             for w,label in zip(widths,cols):
-                self.label(x+6,self.y+6,shorten(label,w-11,9.5,True),9.5,NAVY,True)
+                self.label(x+6,self.y+6,shorten(label,w-11,9.5,True),9.5,INK,True)
                 x+=w
             self.y+=26
         for i,row in enumerate(rows):
@@ -293,10 +297,10 @@ class Book:
                 header()
             x=L
             if i%2:
-                self.rect(x,self.y,SPAN,height,'F6F8FC')
+                self.rect(x,self.y,SPAN,height,'F7F6F1')
             for j,(w,cell) in enumerate(zip(widths,cells)):
                 for u,v in enumerate(cell):
-                    self.label(x+6,self.y+pad+u*lead,v,size,BLUE if j==0 else TEXT)
+                    self.label(x+6,self.y+pad+u*lead,v,size,FOREST if j==0 else TEXT)
                 x+=w
             self.y+=height
             self.rect(L,self.y,SPAN,.5,LINE)
@@ -310,14 +314,14 @@ class Book:
             self.pages.insert(2,('阅读目录',[]))
         for i in range(extra+1):
             self.operations=self.pages[1+i][1]
-            self.label(L,85,'目录' if not i else '目录 · 续',24,NAVY,True)
-            self.label(R,97,'CONTENTS',10,BLUE,True,'right')
-            self.rect(L,129,SPAN,1.2,NAVY)
+            self.label(L,85,'目录' if not i else '目录 · 续',24,INK,True)
+            self.label(R,97,'CONTENTS',10,FOREST,True,'right')
+            self.rect(L,129,SPAN,1.2,INK)
             for k,(tag,name,page) in enumerate(self.contents[i*16:(i+1)*16]):
                 y=152+k*38
-                self.label(L,y,shorten(tag,90,10.3,True),10.3,BLUE,True)
-                self.label(L+100,y,shorten(name,345,11.6),11.6,NAVY)
-                self.label(R,y,'%02d'%(page+extra),11.2,NAVY,True,'right')
+                self.label(L,y,shorten(tag,90,10.3,True),10.3,FOREST,True)
+                self.label(L+100,y,shorten(name,345,11.6),11.6,INK)
+                self.label(R,y,'%02d'%(page+extra),11.2,INK,True,'right')
                 self.rect(L,y+26,SPAN,.6,LINE)
                 self.operations.append(('link',L,y-4,R,y+22,page+extra))
         for i,(tag,ops) in enumerate(self.pages,1):
@@ -325,11 +329,11 @@ class Book:
                 continue
             self.operations=ops
             self.label(L,30,shorten(self.brand+'   /   '+self.series,310,9),9,GRAY)
-            self.label(R,30,shorten(tag,153,9),9,BLUE,False,'right')
+            self.label(R,30,shorten(tag,153,9),9,FOREST,False,'right')
             self.rect(L,50,SPAN,.6,LINE)
             self.rect(L,790,SPAN,.7,LINE)
             self.label(L,804,shorten(self.edition,245,9),9,GRAY)
-            self.label(R,803,'%02d   /   %02d'%(i,len(self.pages)),10,NAVY,True,'right')
+            self.label(R,803,'%02d   /   %02d'%(i,len(self.pages)),10,INK,True,'right')
             self.operations.append(('link',L,24,R,51,2))
         return self
 
@@ -343,7 +347,7 @@ def draw(book):
     pdf.setTitle(book.brand+' · '+book.title)
     pdf.setAuthor('GEO')
     html=['<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escape(book.brand+' · '+book.title)+'</title>',
-          '<style>body{margin:0;background:#eef2fc}svg{display:block;margin:18px auto;width:min(100%,840px);background:white}text{white-space:pre}a:hover rect{fill:#3458d0;opacity:.06}@page{size:A4;margin:0}@media print{svg{margin:0;width:210mm;height:296.9mm;break-after:page}svg:last-of-type{break-after:auto}}</style><body>']
+          '<style>body{margin:0;background:#e9e8e2}svg{display:block;margin:18px auto;width:min(100%,840px);background:white}text{white-space:pre}a:hover rect{fill:#426855;opacity:.06}@page{size:A4;margin:0}@media print{svg{margin:0;width:210mm;height:296.9mm;break-after:page}svg:last-of-type{break-after:auto}}</style><body>']
     for i,(section,ops) in enumerate(book.pages,1):
         anchor='p'+str(i)
         pdf.bookmarkPage(anchor)
@@ -458,7 +462,7 @@ def edition_book(e,date,title,links=()):
                     level=3 if any(w in label for w in ('存疑','不明','待核','待复核','混合','错位')) else 0 if '未提及' in label else 2 if '推荐' in label and '不推荐' not in label else 1
                     cells.append((label.split(' · ')[-1],level))
                 rows.append((q+'  '+compact(items[0][1]['question'],11),cells))
-            b.matrix('回答中的品牌角色',[short(x) for x in models],rows,'按题目顺序展示前 %d 道。橙色表示待核或角色不明，深蓝表示带推荐的标签。原文节选见附录。'%len(rows))
+            b.matrix('回答中的品牌角色',[short(x) for x in models],rows,'按题目顺序展示前 %d 道。浅杏色表示待核或角色不明，深绿表示带推荐的标签。原文节选见附录。'%len(rows))
         if links:
             if b.y+26*min(len(links),9)+128>774:
                 b.section_start('检索线索','引用和检索结果来自哪些地方？')
@@ -501,11 +505,11 @@ def edition_book(e,date,title,links=()):
                 b.table(['观测分组','符合 / 样本','组内比例'],[[k,f'{n} / {d}',f'{100*n/d:.1f}%'] for k,n,d in rows],[53,25,22])
                 b.note(caption)
             else:
-                b.bars(c['title'],rows,caption,share=True,spacing=26,hue=BLUE if i%2 else CYAN)
+                b.bars(c['title'],rows,caption,share=True,spacing=26,hue=FOREST if i%2 else CLAY)
         if topic=='query':
             phases=Counter(x.get('phase') or '未标注' for x in c['source']['questions'])
             if 2<=len(phases)<=7 and b.y<510:
-                b.bars('问句所处阶段',[(k,n,sum(phases.values())) for k,n in phases.items()],'同一批候选题按阶段归类，分布不能还原同一顾客的行为顺序。',spacing=20,hue=VIOLET)
+                b.bars('问句所处阶段',[(k,n,sum(phases.values())) for k,n in phases.items()],'同一批候选题按阶段归类，分布不能还原同一顾客的行为顺序。',spacing=20,hue=PLUM)
         b.para(r['impact'])
         if topic!='query' and selected:
             b.quote('　'.join('['+key+']  '+compact(text,85) for key,text in selected))
