@@ -82,7 +82,7 @@ def options(b):
 
 def route(s,strategy):
     if strategy=='refresh':
-        return 'fork' if s['cells'] or s['raw'] or s['manifests'] or s['answers'] else 'new'
+        return 'fork' if any(not j['kind'].startswith('brand') for j in s['cells']) or s['raw'] or s['manifests'] or s['answers'] else 'new'
     if strategy=='auto' and sources(s):
         return 'reuse'
     if s['answers'] and s['manifests']:

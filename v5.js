@@ -53,7 +53,7 @@ window.Geo5=(()=>{
     ['工作台','layout-grid',{chat:'AI 工作台',overview:'项目概览',plan:'研究委托',sessions:'研究会话'}],
     ['品牌与资料','folder-open',{scope:'品牌档案',docs:'项目资料',facts:'事实核验'}],
     ['提问与采集','messages-square',{pool:'问题仿真',sample:'事实采集',answer:'原始记录'}],
-    ['GEO 研究','scan-search',{inquiry:'研究组合',behavior:'提问洞察',recall:'AI 召回研究',roles:'品牌与竞品',special:'专项研究',strategy:'优化策略',evidence:'证据复核'}],
+    ['GEO 研究','scan-search',{brand:'品牌研究',behavior:'提问洞察',recall:'AI 召回研究',roles:'竞争研究',evidence:'信源研究',special:'专项研究',strategy:'优化策略',inquiry:'研究组合'}],
     ['内容生产','clapperboard',{library:'作品库',copy:'图文创作',image:'图片生成',video:'视频制作',assets:'素材与标杆'}],
     ['GEO 监测','chart-no-axes-combined',{monitor:'监测快照',compare:'复测对照'}],
     ['交付中心','files',{books:'报告库',editions:'报告编制',versions:'版本与审读'}],

@@ -57,6 +57,8 @@ def change(w,s,b,c=None,snapshot=None):
         run=r['id']
         books=b.get('books')
     else:
+        from . import brand_research
+        ref=brand_research.reference(s,b['reference']) if b.get('reference') else None
         keys=iq.select(b.get('keys'))
         focus=b.get('focus','')
         checked(isinstance(focus,str) and len(focus)<=300,'研究目标限三百字')
@@ -66,13 +68,13 @@ def change(w,s,b,c=None,snapshot=None):
         checked(any(a['kind']=='collect' for a in s['answers'].values()),'请先采集首答')
         if mode=='local':
             checked(not b.get('calls') and not b.get('books'),'本地统计不调用模型或成书')
-            archive(s,dict(iq.build(s,keys,run,focus),snapshot=snapshot))
+            archive(s,dict(iq.build(s,keys,run,focus),snapshot=snapshot,reference=ref))
             return
         if mode=='review' and set(keys)&iq.ROLE_MODULES:
             ids=iq.pending(s)
             jobs.extend(w.make('geoJudge',ids=ids[i:i+BATCH],run=run,model=w.G.DEFAULT_PLATFORMS[0] if hasattr(w.G,'DEFAULT_PLATFORMS') else s['models'][0])
                         for i in range(0,len(ids),BATCH))
-        p=dict(keys=keys,snapshot=snapshot,retrieval=retrieval,depth=b.get('depth','joint'),focus=focus,plans={},finished={})
+        p=dict(keys=keys,snapshot=snapshot,reference=ref,retrieval=retrieval,depth=b.get('depth','joint'),focus=focus,plans={},finished={})
         jobs.extend(research_jobs(w,run,p))
         books=b.get('books',[])
     checked(live and isinstance(books,list) and all(isinstance(k,str) and k in VOLUMES for k in books)
@@ -168,7 +170,7 @@ def safe(text,n=450):
 
 def finish(s,j,p):
     r=iq.build(s,p['keys'],j['run'],p['focus'])
-    r.update(snapshot=p.get('snapshot'),model=j['model'],depth=p['depth'],coverage=[],protocol=2)
+    r.update(snapshot=p.get('snapshot'),reference=p.get('reference'),model=j['model'],depth=p['depth'],coverage=[],protocol=2)
     for result in p['finished'].values():
         r['coverage'].append(result['coverage'])
         r['examples'].update(result['examples'])
@@ -192,6 +194,7 @@ def execute(g,s,j,log):
         p=s['geoPending'][j['run']]
         r=iq.build(s,j['keys'],j['run'],p['focus'])
         r['snapshot']=p.get('snapshot')
+        r['reference']=p.get('reference')
         checked(p['hash']==r['hash'],'研究依据已变化，请重新核算')
         if k=='geoPlan':
             return agents.make_plan(g,s,r,j,log)
@@ -257,7 +260,7 @@ def present(s,batches=0):
             resume.append(dict(run=run,keys=p['keys'],cost=cost,at=p['at'],focus=p['focus']))
 
     s['inquiry']=dict(resume=resume,modules=iq.MODULES,judgeKeys=sorted(iq.ROLE_MODULES),pending=len(iq.pending(s)),batch=BATCH,illustrate=full(s),
-        runs=[dict(id=r['id'],at=r['at'],snapshot=r.get('snapshot'),keys=r['keys'],model=r.get('model'),stale=r['hash']!=h,
+        runs=[dict(id=r['id'],at=r['at'],snapshot=r.get('snapshot'),reference=r.get('reference'),keys=r['keys'],model=r.get('model'),stale=r['hash']!=h,
                    extra={v:{m:0 if s.get('geoDrafts',{}).get(r['id']+v,{}).get('text') else
                            len(vl.remaining(s.get('geoDrafts',{}).get(r['id']+v,{}).get('plan',{}),m))
                            for m in ('dense','hybrid','rerank')} for v in VOLUMES},

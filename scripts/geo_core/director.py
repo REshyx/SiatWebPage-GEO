@@ -11,7 +11,7 @@ CALLS=BASE_CALLS+144//rf.BATCH
 
 def fresh(s):
     return not any(s.get(k) for k in ('raw','pool','manifests','answers')) and all(
-        j['kind']=='stdQuestions' for j in s['cells'])
+        j['kind'] in ('stdQuestions','brandPage','brandSearch','brandRead') for j in s['cells'])
 
 
 def propose(g,s,j,log):

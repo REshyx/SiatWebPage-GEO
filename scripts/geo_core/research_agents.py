@@ -1,4 +1,5 @@
 """Two explicitly budgeted turns. The first asks for read-only evidence, the second reasons over actual results."""
+import re
 from . import study, inquiry as iq, standard
 from .study import checked,digest,dump,short
 from .evidence_store import Store, FIELDS, FLAGS
@@ -35,7 +36,7 @@ def budgeted(g,j,log,prompt,stage,temp=.18):
 
 
 def outline(s,r,keys):
-    return dict(brand=s['brand'],goal=s['goal'][:500],focus=r['focus'],snapshot=r.get('snapshot'),
+    return dict(brand=s['brand'],goal=s['goal'][:500],focus=r['focus'],snapshot=r.get('snapshot'),reference=r.get('reference'),
                 business=dict(brief=(s.get('brief') or '')[:600],region=(s.get('region') or '')[:100]) if 'behavior' in keys else {},
                 summaries={f['key']:f['summary'] for f in r['findings'] if f['key'] in keys},
                 limits={f['key']:f['limit'] for f in r['findings'] if f['key'] in keys},
@@ -90,6 +91,14 @@ def extract(db,r,keys,plan,book=None):
     if len(keys)>1:
         for row in db.sample('behavior',12,passages):
             add(db.example(row['code'],145))
+    # Pin the human-selected answer and its peers before spending the query budget.
+    selected=(r.get('reference') or {}).get('decision',{})
+    anchor=selected.get('answer')
+    if anchor in db.rows:
+        add(db.example(anchor,400))
+        for peer in db.base:
+            if peer['qid']==db.rows[anchor]['qid'] and peer['kind']=='collect':
+                add(db.example(peer['code'],240))
     for n in r['notes']:
         if n['key'] in keys:
             for code in n['refs']:
@@ -236,7 +245,6 @@ RULES="""evidence 按编号给出题号、问题、平台、类型、角色、�
 
 
 def analyse(g,s,r,j,plan,log):
-    from .research_flow import safe
     keys=j['keys']
     data,passages,cov=pack(s,r,keys,plan)
     prompt=RULES+"""
@@ -244,6 +252,7 @@ def analyse(g,s,r,j,plan,log):
 每个方向一个对象，finding 用具体情境和对照解释结果，counter 写反例及尚不能确定的部分，action 写可验证动作和停止条件。每项约一百字。
 每个方向至少一个实际证据编号，至多四个。只返回 {"notes":[{"key":"方向键","finding":"具体发现","counter":"限制与反例","action":"行动","refs":["E01"]}]}。
 """+dump({k:ROLES[k] for k in keys})+dump(data)+standard.DENSITY
+    prompt+='\n输出前逐字段核查。finding、counter、action 只写中文判断，使用实际问法和平台名称来描述对照。任何数字、证据编号、百分号、域名、网址都不能写进这三个字段。原答编号只能填入 refs 数组，每方向引用一至四个本轮 evidence 里的 E 编号。网页调查只能作背景线索，不要在 refs 中放网页编号。检索未命中不表示全库不存在。'
     obj=budgeted(g,j,log,prompt,'research')
     notes={}
     checked(isinstance(obj.get('notes'),list),'缺少研究结论')
@@ -251,10 +260,28 @@ def analyse(g,s,r,j,plan,log):
         key=item.get('key')
         checked(key in keys and key not in notes,'方向重复或越界')
         refs=check_refs(item,passages)
-        notes[key]=dict(key=key,refs=refs,**{k:safe(item.get(k)) for k in ('finding','counter','action')})
+        notes[key]=dict(key=key,refs=refs,**checked_prose(item,passages,refs))
     checked(set(notes)==set(keys),'未覆盖全部方向')
     cov.update(inputAnalysis=len(prompt),keys=keys)
     return dict(notes=list(notes.values()),coverage=cov,examples={k:example(x) for k,x in passages.items()})
+
+
+def checked_prose(item,passages,refs):
+    from .research_flow import safe
+    fields={}
+    def cite(m):
+        code=m.group()
+        checked(code in passages,'正文引用超出本轮已读原答')
+        if code not in refs:
+            refs.append(code)
+        return '原答'
+    for key in ('finding','counter','action'):
+        text=item.get(key)
+        checked(isinstance(text,str) and len(text)<=450,'研判字段缺失或过长')
+        # Only exact IDs in the excerpts actually delivered may contain digits.
+        safe(re.sub(r'(?<![a-zA-Z0-9])E[0-9]{2,}(?![a-zA-Z0-9])',cite,text))
+        fields[key]=' '.join(text.split())
+    return fields
 
 
 def check_refs(item,passages):

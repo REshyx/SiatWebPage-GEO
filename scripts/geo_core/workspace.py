@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import research_flow as rf, vl_search as vl, monitor
+from . import research_flow as rf, vl_search as vl, monitor, brand_research as br
 from . import director, cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
 import json
 import os
@@ -252,6 +252,10 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a=='brandStudy':
+        return br.start(sys.modules[__name__],s,b)
+    if a=='researchDecision':
+        return br.review(sys.modules[__name__],s,b)
     if a=='snapshotCreate':
         return monitor.create(sys.modules[__name__],c,s,b)
     if a in ('geoIndex','geoSearch'):
@@ -305,7 +309,7 @@ def change(c,p,s,b):
     if a.startswith('lab') and a!='label':
         return lab.change(sys.modules[__name__],c,s,b)
     if a=='documents':
-        checked(not s['raw'] and not s['answers'] and not s['manifests'] and not s['cells'],'委托已开始执行，请保留快照并另建委托')
+        checked(not s['raw'] and not s['answers'] and not s['manifests'] and not any(x['kind'] not in br.JOBS for x in s['cells']),'委托已开始执行，请保留快照并另建委托')
         s.update(documents(p,b))
         return
     if s.get('questionSkill') and a in ('edit','discover','questions','candidate') and not s['questionSkill'].get('review'):
@@ -419,6 +423,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
+            checked(j['kind'] not in br.JOBS,'请从品牌研究新建调查')
             checked(j['kind']!=monitor.JOB,'请新建快照，自动复用成功的判读')
             checked(j['kind'] not in rf.JOBS,'请在研究组合中按缺项继续')
             checked(j['kind'] not in standard.JOBS,'请用标准研究补齐缺少的主题')
@@ -490,7 +495,7 @@ def command(p,b):
                 s=get(c,b['stage'],project)
                 if b.get('rev')!=s['rev']:
                     raise Conflict('计划已变更，请刷新后操作')
-                if b['action']=='snapshotCreate':
+                if b['action'] in ('snapshotCreate','brandStudy','researchDecision'):
                     checked(s.get('mission',{}).get('state') not in mission.LIVE,'工作台正在运行')
                     change(c,p,s,b)
                 elif b['action']=='suite':
@@ -585,6 +590,8 @@ def drain(sid):
                     j.update(state='blocked',error='上游未完成，请回到研究组合继续')
                     save(c,s,j['error'])
                     continue
+                if j['kind'] in ('brandSearch','brandPage'):
+                    batch=[x for x in queue if x['kind']==j['kind'] and x.get('study')==j['study']][:3]
                 if j['kind']=='geoJudge':
                     batch=[x for x in queue if x['kind']=='geoJudge' and x['grant']==j['grant']][:3]
                 if j['kind'] in standard.JOBS and director.blocked(s,j):
@@ -664,6 +671,8 @@ def settle(sid,s,j):
 
 def execute(s,j,log):
     k=j['kind']
+    if k in br.JOBS:
+        return br.execute(G,s,j,log)
     if k==monitor.JOB:
         return monitor.execute(sys.modules[__name__],s,j,log)
     if k=='pageCheck':
@@ -715,6 +724,8 @@ def execute(s,j,log):
 
 def merge(c,s,j,r):
     kind=j['kind']
+    if kind in br.JOBS:
+        return br.merge(s,j,r)
     if kind==monitor.JOB:
         return monitor.merge(c,s,j,r)
     if kind=='pageCheck':
@@ -803,7 +814,11 @@ def view(p,sid,after=0):
         s=get(c,sid or response['stages'][0]['id'],project)
         s.pop('featureDraft',None)
         index=vl.status(c,G,s)
+        references=br.menu(s)
+        s.pop('brandStudies',None)
+        s.pop('researchDecisions',None)
         rf.present(s,index['batches'])
+        s['inquiry']['references']=references
         s['inquiry']['index']=index
         s['frames']=monitor.history(c,s)
         s['inquiry']['images']=[name for name in response['files'] if name.lower().endswith(('.jpg','.jpeg','.png','.webp'))]
@@ -907,6 +922,14 @@ def http(h,parts,qs,body=None):
             return h._json(200,view(p,sid,after))
         with db() as c:
             s=get(c,sid,marker(p) or 'missing')
+            if op=='research-desk':
+                if 'answer' in qs:
+                    from .publication import codes
+                    aid=next((k for k,v in codes(s).items() if v==qs['answer'][0]),None)
+                    if not aid:
+                        raise FileNotFoundError
+                    return h._json(200,dict(ok=True,text=s['answers'][aid]['answer']))
+                return h._json(200,dict(ok=True,desk=br.view(s,qs.get('version',[''])[0])))
             if op=='snapshots' and len(parts)==5:
                 fid=parts[4]
                 if fid=='estimate':
