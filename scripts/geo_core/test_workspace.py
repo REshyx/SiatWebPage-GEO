@@ -287,7 +287,7 @@ class TestStage(TestCase):
         stats,ev=pub.facts(s)
         self.assertEqual(len(ev),2)
         self.assertEqual(stats[0]['n'],1)
-        with patch.object(pub.papers,'pdf',return_value=None),patch.object(pub,'ask') as spy:
+        with patch(__package__+".folio.available",return_value=False),patch.object(pub.papers,'pdf',return_value=None),patch.object(pub,'ask') as spy:
             snap,html,pdf=pub.compose(s,None)
             self.assertFalse(spy.called)
             self.assertIn('示例品牌',html)

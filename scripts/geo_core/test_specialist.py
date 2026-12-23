@@ -122,7 +122,7 @@ class ResearchTests(TestCase):
     def test_scope_and_version(self):
         before=digest(self.s['answers'])
         l=self.l
-        with patch.object(dossier.papers,'pdf',return_value=b'pdf'):
+        with patch(__package__+".folio.available",return_value=False),patch.object(dossier.papers,'pdf',return_value=b'pdf'):
             snap,html,pdf=dossier.compose(self.s,l,['find'])
             self.assertNotIn('单因素配对实验',html)
             self.assertEqual(snap['plan']['id'],'lab')

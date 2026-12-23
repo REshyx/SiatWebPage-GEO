@@ -252,6 +252,11 @@ def compose(s,ai,cached=None):
     add('提及指原答涉及品牌。候选指列入可选名单。明确推荐需要有指向该品牌的正向选择建议。名称或业务可能混淆时单列待核。')
     add('搜索返回的页面、正文引用和支持某项主张的证据强度不同。当前结果未独立核实服务承诺、价格、点位或联系方式。','note')
     snap['pages']=pages
+    from . import folio
+    if folio.available():
+        html,pdf=folio.publish(lambda:folio.standard_book(pages,s['brand'],date,'用户提问洞察'))
+        snap['layout']='reading-v1'
+        return snap,html,pdf
     try:
         pdf=papers.pdf(pages,s['brand'],date)
     except (OSError,AttributeError):

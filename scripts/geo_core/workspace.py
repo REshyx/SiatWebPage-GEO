@@ -812,6 +812,9 @@ def http(h,parts,qs,body=None):
                 special=next((r for l in s.get('labs',[]) for r in l['reports'] if r['id']==parts[4]),None)
                 book=next((x for x in s.get('editions',[]) if (x.get('report') or {}).get('id')==parts[4]),None)
                 suffix=ed.MODES[book['spec']['mode']]+'-v'+str(book['number']) if book else '提问洞察'
+                reading=next((r for r in s.get('readings',[]) if r['id']==parts[4]),None)
+                if reading:
+                    suffix='用户搜索洞察报告'
                 if parts[-1]=='zip':
                     data=ed.archive(c,s,parts[4])
                     h.send_response(200)

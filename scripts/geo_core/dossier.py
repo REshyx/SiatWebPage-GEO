@@ -246,6 +246,11 @@ def compose(s,l,products):
     snap=dict(market=l.get('market',[]),analysis=l.get('analysis'),paths=paths,audit=l['audit'],votes=l['votes'],
               evidence={k:dict(id=a['id'],hash=a['sha'],model=a['model'],decision=d[k]) for k,a in raw.items()},
               stats=stats,summary=views,plan=p,products=products,checks=l['checks'],pages=outputs,fingerprint=fingerprint(l))
+    from . import folio
+    if folio.available():
+        html,pdf=folio.publish(lambda:folio.standard_book(outputs,name,date,title))
+        snap['layout']='reading-v1'
+        return snap,html,pdf
     try:
         pdf=papers.pdf(outputs,name,date,'专项研究')
     except (OSError,AttributeError):
