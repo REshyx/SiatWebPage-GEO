@@ -26,6 +26,18 @@ class Native(TestCase):
         self.assertTrue(a['observation']['unchanged'])
         return a
 
+    def test_native_effort(self):
+        data=dict(output=[message('回答')])
+        self.run_one(1,data,dict(qwenSearch='auto'))
+        default=self.sent
+        self.assertNotIn('reasoning',default)
+        for effort in ('medium','low'):
+            a=self.run_one(1,data,dict(qwenSearch=effort))
+            self.assertEqual(self.sent,dict(default,reasoning=dict(effort=effort)))
+            self.assertEqual(a['observation']['effort'],effort)
+        with self.assertRaises(ValueError):
+            st.qwen_search(dict(qwenSearch='bad'))
+
     def test_qwen(self):
         sources=[dict(url=U+str(k)) for k in range(75)]
         d=dict(output=[dict(type='web_search_call',action=dict(query='本地商家',sources=sources),status='completed'),

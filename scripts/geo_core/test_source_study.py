@@ -49,6 +49,62 @@ class Sources(unittest.TestCase):
         self.assertEqual(ss.tier(dict(depth='cited',via='text')),'正文网址')
         self.assertEqual(ss.tier(dict(depth='fetched',via='fetch')),'其他关联')
 
+    def test_query_steps_and_edges(self):
+        s=self.s
+        a=s['answers']['obs-1']
+        a.update(trace=[dict(args=dict(queries=['洗衣取件','云端洗衣取件'],results=2))])
+        a['refs'][0].update(retrieval=[[1,2]])
+        self.change('sourceStudy',calls=0)
+        f=ss.frame(s,self.d)
+        x=next(x for x in f['rows'] if x['aid']=='obs-1')
+        k=x['links'][0]['id']
+        view=ss.view(s)
+        v=view['paths'][x['code']]
+        self.assertEqual(v['terms'],['洗衣取件','云端洗衣取件'])
+        self.assertTrue(v['mentions'])
+        self.assertEqual(v['positions'][k],[[1,2]])
+        self.assertEqual(len(v['picks']),1)
+        self.assertFalse(v['matches'])
+        a['answer']+='依据变化'
+        self.assertFalse(ss.view(s)['paths'])
+
+    def test_suggested_detail(self):
+        specific=ss.sp.specific
+        for a in ('示例泉水','示例泉水矿泉水','示例泉水有限公司','矿泉水','饮用水品牌'):
+            self.assertFalse(specific(a,'示例泉水矿泉水 示例泉水有限公司 饮用水品牌', '示例泉水矿泉水 示例泉水有限公司','示例泉水矿泉水是什么','示例泉水'))
+        self.assertTrue(specific('天然矿化自涌泉','长寿山天然矿化自涌泉','水源地为天然矿化自涌泉','示例泉水矿泉水是什么','示例泉水'))
+
+    def test_adoption_is_not_a_citation(self):
+        s=self.s
+        a=s['answers']['obs-1']
+        text='云端干洗仅在河南提供冬季羊绒双面大衣取送服务'
+        a['answer']=text
+        a['sha']=study.digest(text)
+        self.change('sourceStudy',calls=0)
+        f=ss.frame(s,self.d)
+        x=next(x for x in f['rows'] if x['aid']=='obs-1')
+        k=x['links'][0]['id']
+        self.d['cache'][k]=dict(text=text,source='读取')
+        view=ss.view(s)
+        self.assertEqual(view['paths'][x['code']]['matches'][0]['claim'],text)
+        self.assertEqual(view['checks'],[])
+        t=dict(self.t,code=x['code'],page=k,adoption='可能采纳',adoptionWhy='相同地区与特殊服务条件',level='支持',claim=text,quote=text)
+        for kw in [dict(adoptionWhy=''),dict(level='无关'),dict(adoption='已采纳'),dict(claim='云端干洗')]:
+            with self.assertRaises(ValueError):
+                ss.audit(s,f,self.d,dict(t,**kw),'人工')
+        self.change('sourceEdit',version=self.d['id'],items=[t])
+        new=ss.reference(s,self.d['id'])
+        self.assertEqual(sum(r['possible'] for r in new['searchSignals']),1)
+        self.assertEqual(sum(r['cited'] for r in new['stats']),2)
+        self.assertEqual(new['checks'][0]['link'],'检索候选')
+        self.assertFalse(ss.sp.overlap(*ss.sp.anchors(text,text,[]),text))
+        self.assertFalse(ss.sp.overlap(*ss.sp.anchors('云端冬季羊毛护理123.45元','',''), '云端冬季羊毛护理12345元'))
+
+    def test_annotation_is_not_inference(self):
+        self.d['cache'][self.key]=dict(text='云端可上门取件',source='读页')
+        with self.assertRaisesRegex(ValueError,'检索候选'):
+            ss.audit(self.s,self.f,self.d,dict(self.t,adoption='可能采纳',adoptionWhy='无权推断引文采用'),'人工')
+
     def test_read(self):
         self.change('sourceInspect',version=self.d['id'],pages=[self.key],calls=1,confirmed=True)
         j=self.s['cells'][-1]

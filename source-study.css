@@ -34,3 +34,32 @@
  #sr10 .sr-line>:not(:first-child){flex-basis:19%}
  #sr10 .co-tools label{flex:1 1 120px}
 }
+
+#sr10 .sr-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:1px;background:#cfdee0;border:1px solid #cfdee0;border-radius:14px;overflow:hidden;margin:14px 0}
+#sr10 .sr-stats>div{padding:15px;background:#f4faf9;min-width:0;color:#123f4c}
+#sr10 .sr-stats>div:nth-child(3){background:#eef3ff;color:#294473}
+#sr10 .sr-stats>div:nth-child(4){background:#fff8ec;color:#80541b}
+#sr10 .sr-stats b{display:block;font-size:26px;margin:3px 0;font-variant-numeric:tabular-nums}
+#sr10 .sr-stats i{font:400 13px system-ui}
+#sr10 .sr-stats span{display:block;height:5px;background:linear-gradient(to right,currentColor var(--pct),#dfe8e8 var(--pct));border-radius:5px;margin:7px 0}
+#sr10 .sr-path{grid-template-columns:minmax(235px,.86fr) minmax(300px,1.5fr);align-items:start}
+#sr10 .sr-path .co-list{max-height:72vh;overflow:auto}
+#sr10 .sr-path .co-list button,#sr10 .sr-order button{width:100%;border:0;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:11px;border-bottom:1px solid #dde6e6;border-radius:0;font-size:14px}
+#sr10 .sr-path .co-list button.on{background:#e4f3ee;color:#0f5058;box-shadow:inset 3px 0 #188977}
+#sr10 .sr-path .co-list button.on small{color:#275561}
+#sr10 .sr-steps{max-height:410px;overflow:auto;margin:14px 0}
+#sr10 .sr-steps article,#sr10 .sr-clues article{background:#f4f7fa;border-left:3px solid #89a0c9;padding:10px 14px;margin:8px 0;overflow-wrap:anywhere}
+#sr10 .sr-steps article.sr-picked{border-color:#147979;background:#e8f6f4}
+#sr10 .sr-order{max-height:240px;overflow:auto}
+#sr10 .sr-steps p,#sr10 .sr-pick p{margin:4px 0}
+#sr10 .sr-clues article{border-color:#c38b3d;background:#fff9ef}
+#sr10 .sr-pick{display:flex;align-items:flex-start;gap:9px;padding:10px 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}
+#sr10 .sr-pick input[type=checkbox]{width:17px;flex:none;height:17px;accent-color:#166b61}
+#sr10 .sr-pick button{white-space:normal;overflow-wrap:anywhere;text-align:left}
+#sr10 .sr-pick p{font-size:12px}
+@container(max-width:740px){
+ #sr10 .sr-path{grid-template-columns:1fr}
+ #sr10 .sr-path .co-list{max-height:260px}
+ #sr10 .sr-stats{grid-template-columns:1fr 1fr}
+ #sr10 .sr-stats>div:last-child{grid-column:1/-1}
+}

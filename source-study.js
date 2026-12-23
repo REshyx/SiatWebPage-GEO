@@ -1,5 +1,6 @@
 /* Source evidence is read only until a new version is explicitly saved. */
 window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
+  let term='',pathMode='all';
   let el,owner,seq=0,version='',v,d,tab='map',layer,mode,group,scope,role,model,prefer,dim,selected,code,key,draft,queued=[],incoming,pending=false;
   const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const btn=(a,t,k='',cls='')=>`<button type="button" data-sr="${a}" data-value="${e(k)}" class="${cls}">${e(t)}</button>`;
@@ -19,7 +20,7 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
   const has=(x,l)=>x.links.some(z=>z.layer===l);
   const origin=(x,k)=>v.layers.find(l=>x.links.some(z=>z.id===k&&z.layer===l))||'外部补证';
   function reset(){
-    mode=modes()[0];layer=v.layers[0];group=scope=role=model=prefer=selected=code=key='';dim='host';draft=null;
+    term='';pathMode='all';mode=modes()[0];layer=v.layers[0];group=scope=role=model=prefer=selected=code=key='';dim='host';draft=null;
   }
   function setup(){
     if(offline)return '';
@@ -47,7 +48,7 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
       ${v.busy?'<p>正在处理，请稍候…</p>':''}
       ${v.jobs.filter(j=>j.error).map(j=>tag(j.error)).join('')}
       ${v.jobs.filter(j=>j.requested&&j.state==='done').map(j=>`<p>本轮提交 ${j.requested} 组，${d.drafts.length} 组草案可复核。未通过原文校验的结果已过滤。</p>`).join('')}
-      <div class="co-tabs">${[['map','平台与信源'],['scene','情境与人群'],['checks','说法核验 · '+v.checks.length],['read','原答与页面']].map(([k,t])=>btn('tab',t,k,tab===k?'on':'')).join('')}</div>`;
+      <div class="co-tabs">${[['map','平台与信源'],['paths','检索与采纳'],['scene','情境与人群'],['checks','说法核验 · '+v.checks.length],['read','原答与页面']].map(([k,t])=>btn('tab',t,k,tab===k?'on':'')).join('')}</div>`;
   }
   function filter(){
     return `<div class="co-tools">${modes().length>1?menu('mode','采集模式',modes(),mode):''}
@@ -82,6 +83,84 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
       <p>${rec.length?'推荐目标 '+rec.length+' 份，其中 '+nr+' 份附平台引用':'未观察到目标品牌明确推荐'}</p>
       <small>${xs.filter(x=>x.prefer.length).length} 份带 prefer · ${xs.filter(x=>!x.links.length).length} 份无链接</small></section>`;
   }
+
+  const pathFor=x=>v.paths?.[x.code]||{terms:[],steps:[],positions:{},matches:[],picks:[],read:0};
+  const inferred=x=>v.checks.filter(t=>t.code===x.code&&t.adoption==='可能采纳');
+  const candidates=x=>uniq(x.links.filter(t=>t.layer==='检索候选').map(t=>t.id));
+  const pendingMatch=x=>pathFor(x).matches.filter(m=>!v.checks.some(t=>t.code===x.code&&t.page===m.page));
+  const site=(x,k)=>v.pages[k]?.host||'';
+  function pathSummary(xs){
+    const count=fn=>xs.filter(fn).length;
+    const metrics=[['01','检索词',count(x=>pathFor(x).terms.length),'可见的拆词或改写'],
+      ['02','检索候选',count(x=>has(x,'检索候选')),'有可回查的网址'],
+      ['03','平台引用',count(x=>has(x,'平台引用')),'平台明确标注'],
+      ['04','可能采纳',count(x=>inferred(x).length),'仅计复核后的推断'],
+      ['05','说法核验',count(x=>v.checks.some(t=>t.code===x.code)),'包含不支持的结果']];
+    return `<div class="sr-stats">${metrics.map(([n,label,val,h])=>`<div><small>${n}　${label}</small><b>${val}<i> / ${xs.length}</i></b><span style="--pct:${xs.length?100*val/xs.length:0}%"></span><small>${h}</small></div>`).join('')}</div>`;
+  }
+  function toolSteps(x,focus=''){
+    const a=pathFor(x);
+    if(!a.steps.length)return '<p>这份记录未保留检索步骤，不能据此判定未联网。</p>';
+    return `<div class="sr-steps">${a.steps.map((t,i)=>{
+      const positions=Object.entries(a.positions).flatMap(([page,ps])=>ps.filter(([n])=>n===i+1).map(([,rank])=>({page,rank}))).sort((p,q)=>p.rank-q.rank);
+      const picked=positions.filter(p=>p.page===focus).map(p=>p.rank);
+      return `<article class="${picked.length?'sr-picked':''}"><small>第 ${i+1} 步 · ${e(t.name)} · ${e(t.status)}　${t.results==null?'未返回条数':e(t.results)+' 条结果'}${picked.length?'　当前页排在第 '+picked.join('、')+' 项':''}</small>
+       ${t.queries.map(q=>`<p>${e(q).replace(/\bprefer:[a-z0-9.-]+/ig,s=>'<mark>'+s+'</mark>')}</p>`).join('')||'<p>未返回检索词。</p>'}
+       ${positions.length?detail('按返回顺序查看 '+positions.length+' 条网址记录',`<div class="sr-order">${positions.map(({page,rank})=>btn('open',rank+' · '+site(x,page)+'　'+(v.pages[page].title||v.pages[page].url).slice(0,90),x.code+'|'+page)).join('')}</div>`):''}
+       </article>`
+    }).join('')}</div><p>同一步的多条检索词与网页共用一份返回列表。序号表示工具返回顺序，不代表答案排名。无网址的卡片不计为候选网页。</p>`;
+  }
+  function clues(x){
+    const a=pathFor(x);
+    const possible=inferred(x);
+    const matches=pendingMatch(x);
+    const checkable=live()&&a.picks.length;
+    return `<div class="sr-clues">
+      <h4>从候选网页核对回答</h4>
+      <p>仅检索候选中，${a.read} 页已读。程序比对同答原文与页面，跳过题面和名称的简单复述，找出至少 10 个连续字符的共同片段。相同措辞、转载或共有事实都可能造成重合。</p>
+      ${possible.map(t=>`<div class="co-band">${tag('可能采纳 · 已复核')} ${e(t.subject)}　${e(t.adoptionWhy)} ${btn('audit','查看双侧原文',String(v.checks.indexOf(t)))}</div>`).join('')}
+      ${matches.map(m=>`<article><small>${e(site(x,m.page))} · ${m.size} 字重合 · 待核</small><blockquote>${e(m.claim)}</blockquote>${btn('match','对照原句与网页',x.code+'|'+m.page)}</article>`).join('')}
+      ${!matches.length&&!possible.length?'<p>尚无待核的重合片段。可对照同义改写，或在原答与页面中提交模型复核。</p>':''}
+      ${a.picks.length?`<h4>优先阅读的候选</h4><p>从未读页面中按对象线索和返回次序选取，最多四个域名。标题与检索摘要只用于排序。</p>
+        ${a.picks.map(t=>`<div class="sr-pick">${checkable?`<input type="checkbox" name="pick" aria-label="选取 ${e(site(x,t.page))}" value="${t.page}">`:''}
+          <div>${btn('open',site(x,t.page)+' · '+t.why,x.code+'|'+t.page)}<p>${e((v.pages[t.page].title||v.pages[t.page].url).slice(0,105))}</p></div></div>`).join('')}
+        ${checkable?btn('batchRead','读取勾选页面 · 每页 1 次','','co-go'):''}`:''}
+     </div>`;
+  }
+  function pathDesk(){
+    if(v.stale)return '<div class="co-alert">原始依据已变更，不对历史回答重新推断。请选用当前版本。</div>';
+    const data=visible();
+    const ls=data.filter(x=>{
+      const a=pathFor(x);
+      return (!term||[x.qid,x.question,...a.terms].some(t=>t.toLowerCase().includes(term.toLowerCase())))&&
+       ({all:true,added:!x.question.includes(d.brand)&&a.mentions,only:has(x,'检索候选')&&!has(x,'平台引用'),
+         match:pendingMatch(x).length,inferred:inferred(x).length,missing:!a.terms.length})[pathMode]
+    });
+    const x=ls.find(y=>y.code===code)||ls[0];
+    if(x)code=x.code;
+    const platformData=d.models.map(m=>{
+      const ms=ls.filter(x=>x.model===m);
+      if(!ms.length)return '';
+      const terms=ms.flatMap(x=>pathFor(x).terms);
+      const introduced=ms.filter(x=>!x.question.includes(d.brand)&&pathFor(x).mentions);
+      const distinct=uniq(ms.flatMap(x=>candidates(x)));
+      return `<section class="sr-platform"><div><b>${e(m)}</b>${tag(ms.length+' 份首答')}</div><small>检索词 ${terms.length} 条 · 候选网页 ${distinct.length} 个</small>
+       <p>${introduced.length} 份未点名的原问在检索词中出现品牌全称。${ms.filter(x=>x.prefer.length).length} 份带 prefer。</p>
+       <small>仅有候选、无平台引用 ${ms.filter(x=>has(x,'检索候选')&&!has(x,'平台引用')).length} 份</small></section>`
+    }).join('');
+    return `<div class="co-tools">${menu('pathMode','筛选检索路径',[['all','全部记录'],['added','检索词增加品牌名'],['only','有候选无引用'],['match','有待核重合'],['inferred','已复核可能采纳'],['missing','未见检索词']],pathMode)}
+      <label>查原问或检索词<input name="needle" maxlength="100" placeholder="题号、地域、产品或检索词" value="${e(term)}"></label>
+      ${btn('find','查找')+btn('clearTerm','清除查找')}</div>
+      ${pathSummary(ls)}<p>分母是当前筛选下的完整首答，按回答去重。各项可以重叠，平台引用与采纳推断分别计数。</p>
+      <div class="sr-grid">${platformData}</div>
+      ${x?`<div class="co-split sr-path"><div class="co-list">${ls.map(y=>`<button type="button" data-sr="path" data-value="${y.code}" class="${x===y?'on':''}">
+        <small>${e(y.qid)} · ${e(y.model)} · ${e(y.targetRole)}</small><br>${e(y.question)}<br>
+        <small>${pathFor(y).terms.length} 条检索词　${candidates(y).length} 页候选　${has(y,'平台引用')?'有引用':'未标引用'}${pendingMatch(y).length?' · 待核重合':''}</small></button>`).join('')}</div>
+       <section class="co-side"><small>${e(x.code)} · ${e(x.model)} · ${e(d.groups[x.group]?.audience)} · ${e(pathFor(x).provider)}</small>
+       <h3>${e(x.question)}</h3>${btn('open','查看原答与全部页面',x.code)}
+       ${toolSteps(x)}${clues(x)}</section></div>`:'<p>当前没有符合条件的首答。</p>'}`;
+  }
+
   function matrix(){
     const data=visible(),models=model?[model]:d.models,by=m=>data.filter(x=>x.model===m);
     const ls=table(data),cur=ls.find(a=>a.name===selected)||ls[0];selected=cur?.name||'';
@@ -149,6 +228,7 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
         <div class="co-split"><div><small>回答原句　${e(x.code)}</small><blockquote>${e(t.claim)}</blockquote></div>
         <div><small>网页摘录 · ${url(p)}</small><blockquote>${e(t.quote)}</blockquote></div></div>
         <p><b>${e(t.actor)}</b>　${e(t.why)}</p>
+        ${t.adoptionWhy?`<p>${tag((proposal?"草案 · ":"")+t.adoption)} ${e(t.adoptionWhy)}</p>`:""}
         ${btn(proposal?'draft':'audit',live()?'对照与修订':'查看原答与页面',String((proposal?d.drafts:v.checks).indexOf(t)))}</article>`;
     }
     return `<div class="co-band">目标品牌明确推荐 ${rec.length} 份，其中 ${rec.filter(x=>has(x,v.layers[0])).length} 份附平台引用。以下 ${ls.length} 项逐条复核包含品牌与竞争对手。事实有据也无法证明平台因它而推荐。</div>
@@ -162,10 +242,12 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
   }
   function auditForm(x,p,c){
     const t=draft||{};
+    const adoption=origin(x,p.id)==='检索候选';
     return `<h3>核对具体说法</h3>
       ${menu('subject','选择对象',uniq([d.brand,...x.peers.map(y=>y.canonical),...(t.subject?[t.subject]:[])]),t.subject)}
       ${btn('queue','加入模型复核清单')+area('claim','连续摘录回答原句',260,t.claim)+area('quote','连续摘录页面原句',360,t.quote)}
       ${menu('level','证据判断',v.levels,t.level||'待核')+area('why','判断理由与适用边界',300,t.why)}
+      ${adoption?menu('adoption','内容采纳推断 · 与引用分开',['无法判断','可能采纳','未见对应'],t.adoption||'无法判断')+area('adoptionWhy','独特对应点与其他解释（至少六字）',240,t.adoptionWhy)+'<p>只在对象和适用条件一致、原页支持且出现独特细节时选可能采纳。无法排除共同来源或常识时保留无法判断。</p>':''}
       ${btn('save','另存复核 · 0 次','','co-go')}
       <p>检查主体、产品、时间和地点。只保存能在两段原文中逐字定位的摘录。</p>`;
   }
@@ -180,6 +262,7 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
     return menu('code','问题与平台',data.map(x=>[x.code,x.code+' · '+x.model+' · '+x.question]),code)+
       `<div class="co-tools">${data.filter(z=>z.qid===x.qid).map(z=>btn('open',z.model+' · '+z.code,z.code,z===x?'on':'')).join('')}</div>
       <h3>${e(x.question)}</h3><p>${e(x.model)} · ${e(x.search)}　${tag(d.brand+' · '+x.targetRole)} ${e((x.prefer.length?(x.observation?.version?'检索返回 · ':'历史轨迹 · '):'')+x.prefer.map(h=>'prefer:'+h).join(' '))}</p>
+      ${!v.stale?detail('检索过程 · '+pathFor(x).terms.length+' 条检索词',toolSteps(x,key))+btn('path','查看检索与采纳',x.code):''}
       ${original?detail('同答对手与竞争理由 · '+x.peers.length,original):''}
       ${p?menu('page','关联页面 · '+ks.length,ks.map(k=>[k,origin(x,k)+' · '+v.pages[k].host+' · '+(v.pages[k].title||v.pages[k].url).slice(0,90)]),key):''}
       <div class="co-split"><section><h4>原始首答 · ${e(x.code)}</h4>
@@ -190,12 +273,13 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
       ${c?.text?`<pre>${e(c.text)}</pre>`:`<p>暂无可核对的正文。链接和标题只能提供线索。</p>${live()?btn('fetch','读取本页 · 1 次'):''}`}
       ${live()?classify(p):''}`:'<p>本答没有可观察的链接，来源未知。</p>'}</section></div>
       ${p?v.checks.filter(t=>t.code===code&&t.page===key).map(t=>`<div class="co-band">${tag(t.level)} ${e(t.claim)}　${e(t.why)}</div>`).join(''):''}
+      ${!draft&&pendingMatch(x).some(m=>m.page===key)?btn("match","对照文字重合片段",code+"|"+key):""}
       ${live()&&c?.text?auditForm(x,p,c):''}
       ${live()?detail('移交研究意见',menu('target','供以下研究参考',[['brand','品牌研究'],['behavior','提问洞察'],['recall','AI 召回'],['roles','竞争研究'],['special','专项研究']])+area('reason','填写证据缺口或建议验证的问题',300)+btn('review','仅登记意见')):''}`;
   }
   function draw(){
     const token=++seq;
-    el.innerHTML=header()+filter()+({map:matrix,scene:scenes,checks,read:inspect}[tab])()+
+    el.innerHTML=header()+filter()+({map:matrix,paths:pathDesk,scene:scenes,checks,read:inspect}[tab])()+
       `<div class="co-foot"><p>只统计同一采集模式下的完整首答。复测、追问及截断记录不参与排名。按可见记录描述平台差异，不据此认定来源独立、页面真实或模型内部偏好。</p>
       ${live()?btn('prepare','带入组合研究 →')+btn('special','准备专项研究'):''}</div>
       ${live()&&queued.length?`<div class="co-band">${e(queued.map(t=>t.code+' · '+t.subject).join(' / '))}　${btn('judge','复核 '+queued.length+' 组 · 1 次','','co-go')+btn('clear','清空清单')}</div>`:''}`;
@@ -228,6 +312,10 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
   async function act(b){
     const a=b.dataset.sr,k=b.dataset.value,[one,two]=k.split('|');
     if(a==='reset')reset();
+    else if(a==='path'){tab='paths';code=k;draft=null;if(!visible().some(x=>x.code===k)||!el.querySelector('.sr-path')){term='';pathMode='all'}}
+    else if(a==='find')term=val('needle');
+    else if(a==='clearTerm'){term='';pathMode='all'}
+    else if(a==='match'){code=one;key=two;tab='read';draft=pathFor(row(code)).matches.find(m=>m.page===key)}
     else if(a==='tab'){tab=k;draft=null;if(k==='scene')group=model=''}
     else if(a==='select')selected=table(visible())[Number(k)].name;
     else if(a==='layer'){model=one;layer=v.layers[+two];selected=''}
@@ -246,6 +334,10 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
         let cmd='sourceEdit',body={version:d.id};
         if(a==='new'){
           cmd='sourceStudy';body={competition:val('competition'),recall:val('recall'),demand:val('demand'),web:val('web'),calls:0};
+        }else if(a==='batchRead'){
+          const pages=[...el.querySelectorAll('[name="pick"]:checked')].map(x=>x.value);
+          if(!pages.length)throw Error('请先勾选候选页。');
+          cmd='sourceInspect';Object.assign(body,{pages,calls:pages.length,confirmed:true});
         }else if(a==='fetch'){
           cmd='sourceInspect';Object.assign(body,{pages:[key],calls:1,confirmed:true});
         }else if(a==='judge'){
@@ -256,11 +348,11 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
         }else if(a==='classify'){
           body.items=[{page:key,mode:a,channel:val('channel'),family:val('family'),why:val('basis')}];
         }else if(a==='save'){
-          body.items=[{...t,claim:val('claim'),quote:val('quote'),level:val('level'),why:val('why')}];
+          body.items=[{...t,claim:val('claim'),quote:val('quote'),level:val('level'),why:val('why'),adoption:val('adoption')||'无法判断',adoptionWhy:val('adoptionWhy')}];
         }else return;
         if(body.calls){
-          if(room()<1)throw Error('当前委托已达到请求上限。仍可手工复核已读页面。');
-          if(!confirm((a==='fetch'?'读取原答链接':'提交 '+queued.length+' 组回答和页面节选供模型复核')+'，需要 1 次请求，余额 '+room()+' 次。继续？'))return;
+          if(room()<body.calls)throw Error('本批请求超过委托剩余额度。仍可手工复核已读页面。');
+          if(!confirm((cmd==='sourceInspect'?'读取 '+body.calls+' 个原答链接':'提交 '+queued.length+' 组回答和页面节选供模型复核')+'，需要 '+body.calls+' 次请求，余额 '+room()+' 次。继续？'))return;
         }
         const old=version;
         if(a!=='review')version='';
@@ -278,7 +370,7 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
     }
     const scroll=el.querySelector('.co-list')?.scrollTop;
     draw();
-    if(a==='select'){
+    if(a==='select'||a==='path'&&el.querySelector('.sr-path')){
       el.querySelector('.co-list').scrollTop=scroll||0;
       if(el.clientWidth<720)el.querySelector('.co-side').scrollIntoView({block:'start'});
     }else if(a==='queue')el.lastElementChild.scrollIntoView({block:'nearest'});
@@ -296,11 +388,13 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
       d=v.study;
       if(incoming&&incoming.ref===d.competition){reset();group=incoming.group||'';tab='map';incoming=null}
       root.onclick=ev=>{const b=ev.target.closest('[data-sr]');if(b){ev.stopPropagation();act(b).catch(err=>alert(err.message))}};
+      root.onkeydown=ev=>{if(ev.target.name==='needle'&&ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();term=val('needle');draw()}};
       root.onchange=ev=>{
         const {name:k,value:t}=ev.target;
         if(k==='version'){version=t;d=null;incoming=null;return mount(root)}
         if(k==='recall'||k==='competition'){sync();return}
         if(k==='mode')mode=t;
+        else if(k==='pathMode')pathMode=t;
         else if(k==='layer')layer=t;
         else if(k==='group')group=t;
         else if(k==='scope')scope=t;
