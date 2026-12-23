@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="geo-heading geo-detail" viewBox="-24 -17 784 678" height="678" width="784" font-family="&quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, system-ui, sans-serif" xmlns:xlink="http://www.w3.org/1999/xlink">
     <title id="geo-heading">GEO 双向驱动图（GEO-ARCH-01）</title>
     <desc id="geo-detail">
-      蓝色实线表示正向驱动。品牌与资料、提问与采集 → 事实数据库 → GEO 研究 → 效果监测、内容生产、交付中心。
+      蓝色实线表示正向驱动。品牌与资料、提问与采集 → 事实数据库 → GEO 研究 → 内容生产、交付中心。
       事实数据库保留品牌原件、用户原问、平台返回的检索词、原始回答和引用来源。
       扁平化指 GEO 研究内的提问洞察、AI 召回、品牌与竞品、专项研究、证据复核、优化策略并列组合，省略号表示还可扩展。
-      效果监测通过同题复测查看成效，内容生产面向平台，交付中心面向客户。
-      橙色虚线表示反向驱动。效果未达预期、创作缺少依据或报告证据不足 → GEO 研究定位关键问题 → 提问与采集补充问题并定向采集 → 新记录汇入事实数据库，供研究和输出复用。
+      GEO 监测保存已有数据快照，研究可按需读取，内容生产面向平台，交付中心面向客户。
+      橙色虚线表示反向驱动。创作缺少依据或报告证据不足 → GEO 研究定位关键问题 → 提问与采集补充问题并定向采集 → 新记录汇入事实数据库，供研究和输出复用。
     </desc>
     <defs>
       <marker id="geo-tip" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto" markerUnits="userSpaceOnUse">
@@ -161,17 +161,15 @@
 <circle cx="587" cy="360" r="3" fill="#2a6eae" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
 <circle cx="597" cy="360" r="3" fill="#2a6eae" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
 <circle cx="607" cy="360" r="3" fill="#2a6eae" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
-<path d="M104 435H520" class="line" marker-end="none" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
+<path d="M312 435H520" class="line" marker-end="none" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
 <path d="M312 417V435" class="line" marker-end="none" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
-<path d="M104 628H669q11 0 11 -11V392q0 -11 -11 -11H626" class="line return" marker-end="url(#geo-back)" stroke="#f3883b" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5px, 5px" fill="none"/>
+<path d="M312 628H669q11 0 11 -11V392q0 -11 -11 -11H626" class="line return" marker-end="url(#geo-back)" stroke="#f3883b" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5px, 5px" fill="none"/>
 <path d="M621 283H669q11 0 11 -11V86q0 -11 -11 -11H536" class="line return" marker-end="url(#geo-back)" stroke="#f3883b" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5px, 5px" fill="none"/>
 <circle cx="621" cy="283" r="3.2" class="port" stroke="#f3883b" stroke-width="1.8px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#ffffff"/>
-<path d="M104 435V452" class="line" marker-end="url(#geo-tip)" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
 <use href="#geo-monitor" transform="translate(59.449999999999996 461) scale(0.81)" stroke="#838486" stroke-width="1.05px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="#ffffff" xlink:href="#geo-monitor"/>
-<text x="104" y="554" class="module" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="18px" font-weight="650" letter-spacing="normal">效果监测</text>
-<text x="104" y="575" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">同题复测，快速看成效</text>
-<text x="104" y="617" class="why" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#94582f" font-size="13px" font-weight="500" letter-spacing="normal">效果未达预期</text>
-<circle cx="104" cy="628" r="3.2" class="port" stroke="#f3883b" stroke-width="1.8px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#ffffff"/>
+<text x="104" y="554" class="module" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="18px" font-weight="650" letter-spacing="normal">GEO 监测</text>
+<text x="104" y="575" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">保存快照，查看变化</text>
+<text x="104" y="617" class="why" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#94582f" font-size="13px" font-weight="500" letter-spacing="normal">研究按需读取</text>
 <path d="M312 435V452" class="line" marker-end="url(#geo-tip)" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
 <use href="#geo-media" transform="translate(267.45 461) scale(0.81)" stroke="#838486" stroke-width="1.05px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="#ffffff" xlink:href="#geo-media"/>
 <text x="312" y="554" class="module" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="18px" font-weight="650" letter-spacing="normal">内容生产</text>

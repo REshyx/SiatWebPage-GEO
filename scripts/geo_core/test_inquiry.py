@@ -100,7 +100,9 @@ class Research(unittest.TestCase):
     def test_probe_isolation(self):
         s=self.s
         r=self.run_local()
-        w.change(None,None,s,dict(action='geoProbe',origin='效果监测',gap=-1,run=r['id'],text='附近买哪种水',model=s['models'][0],calls=1))
+        with self.assertRaises(ValueError):
+            w.change(None,None,s,dict(action='geoProbe',origin='效果监测',gap=-1,run=r['id'],text='附近买哪种水',model=s['models'][0],calls=1))
+        w.change(None,None,s,dict(action='geoProbe',origin='内容生产',gap=-1,run=r['id'],text='附近买哪种水',model=s['models'][0],calls=1))
         job=s['cells'][-1]
         self.g.research_native=lambda *_: dict(answer='仍需核对',trace=[],native='test')
         self.g.research_citations=lambda *_: []
@@ -109,7 +111,7 @@ class Research(unittest.TestCase):
             flow.latest(s,r['id'])
         after=iq.build(s,['roles'],'r')
         self.assertEqual(after['first'],4)
-        self.assertEqual(after['extras'][0]['origin'],'效果监测')
+        self.assertEqual(after['extras'][0]['origin'],'内容生产')
         self.assertEqual(len(s['answers']),5)
 
     @patch.object(flow.folio,'available',return_value=True)

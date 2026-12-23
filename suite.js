@@ -64,7 +64,7 @@ panel=(title,h,fn)=>{
 const actions={
  scope:'scope signals history',docs:'history',facts:'fact verify impact',pool:'map signals demand',sample:'swap export',answer:'compare external verify export',
  plan:'tasks budget scope history',log:'budget tasks history',behavior:'bank map demand',recall:'trace compare external',roles:'entities verify compare',special:'trace entities convert',
- strategy:'tasks convert review online',evidence:'trace sources verify impact',content:'convert attach bind review online',monitor:'schedule online stats external',compare:'compare trend verify online',books:'brief reports models',versions:'reports review impact',editions:'models brief reports',report:'models reports',methods:'tasks budget'
+ strategy:'tasks convert review online stats external',evidence:'trace sources verify impact',content:'convert attach bind review online',books:'brief reports models',versions:'reports review impact',editions:'models brief reports',report:'models reports',methods:'tasks budget'
 },titles={history:'历史回放',scope:'范围与修订',signals:'联想去噪',batch:'新建批次',tasks:'关联任务',budget:'用量与预算',bank:'原问题库',reuse:'复用题目',map:'原问反查',swap:'替换与回退',export:'批量导出',compare:'两期对照',external:'App / Web 样本',entities:'实体归并',trace:'检索路径',sources:'同源与主张',fact:'核验事实',verify:'自动取证',impact:'变更影响',models:'模型分工',brief:'跨批次简报',reports:'简报与审读',convert:'发现转创作',review:'验收与退改',attach:'补挂依据',bind:'片段与事实',online:'上线回查',schedule:'计划与限额',stats:'引荐与播放',trend:'平台趋势',demand:'漏题分析'};
 function draw(stage,p){
  if(project!==p||s?.id!==stage?.id){box.close();chosen=[stage?.id].filter(Boolean);batches=[];works=[];pickDate=pickTask='';}
@@ -82,7 +82,6 @@ function header(k,detail){
  if(k==='answer')h+='<div class="s-strip" id="scope51">'+field('date','日期',pickDate,'date')+select('task','任务',[['','全部任务'],...unique(A().map(task))],pickTask)+b('reset','清除')+'</div>';
  if(k==='scope')h+=note([s.region,s.store,s.matter,s.aliases?.join('、'),s.counter&&'反例 '+s.counter].filter(Boolean).join(' · '));
  if(k==='books'||k==='versions')h+=L('brief').slice(-4).reverse().map(r=>row(b('print',r.title,r.id)+E(r.start+' — '+r.end))).join('');
- if(k==='monitor')h+=Object.values(s.schedules||{}).map(x=>row(E(x.status+' · '+x.text+' · '+x.date+' · '+x.used+'/'+x.limit)+' '+b('editplan','编辑',x.target))).join('');
  if(k==='strategy'||k==='plan')h+=L('task').slice(-5).map(r=>row(b('review',r.title,r.id)+E(state(r.id)+' · '+r.steps))).join('');
  if(chosen.length>1&&['answer','recall','behavior','books','editions','compare'].includes(k))h+=row(b('summary','汇总已选 '+chosen.length+' 批')+note('下方单批操作与原有报告使用当前批次。跨批次对照、趋势和简报共用上述选择。'));
  return h;
@@ -369,12 +368,6 @@ async function run(k,id=''){
    return go('work:'+r.item.id);
   },'另存为新版本');
  }
- if(k==='schedule')return show('监测计划 · 提醒与自动执行',note('仅已授权的自动计划会发起请求。到期或用尽次数自动停止，停用不取消已派发请求。')+b('go','新增提醒','form:plan')+J('plan').map(t=>{const x=s.schedules?.[t.id]||t;return row(E((x.status||'提醒')+' · '+x.date+' · '+x.text)+note(x.limit?'已用 '+x.used+' / '+x.limit+' · 截止 '+x.end+' '+(x.error||''):t.cadence)+b('editplan','编辑 / 停用',t.id));}).join(''));
- if(k==='editplan'){
-  const t=find(J('plan'),id),x=s.schedules?.[id]||t;
-  const choices=answers(A().filter(a=>a.kind==='collect'&&a.qid===t.qid));
-  return form('编辑监测 · 新授权重新计数',field('text','计划名称',x.text,'text',true)+select('answer','同题首答',choices.length?choices:[['','暂无首答，可编辑提醒或停用']],x.answer)+select('status','执行方式',choices.length?['提醒','停用','自动']:['提醒','停用'],x.status==='自动'?'提醒':x.status)+field('date','下次日期',x.date,'date',true)+field('end','截止日期',x.end||(x.date>offset(60)?x.date:offset(60)),'date',true)+field('interval','间隔天数',x.interval||7,'number',true)+field('limit','最多请求次数（1–30）',x.limit||1,'number',true)+check('armed','确认授权自动发起上述付费复测，今天到期会立即开始','yes'),v=>save('schedule',{...v,target:id,armed:v.armed==='yes'},'monitor'));
- }
  if(k==='online'){
   const sites=[...J('site'),...L('site')],pubs=J('publish');
   return show('上线版本与回查',b('go','登记上线','form:publish')+b('stats','窗口表现')+note('登记实际发布结果，不代发。回查只读取公开网页，撤下状态须人工确认。')+[...pubs,...sites].map(x=>{
@@ -388,9 +381,9 @@ async function run(k,id=''){
   }).join(''));
  }
  if(k==='status'){
-  const t=find(J('publish'),id);return form('上线状态',note(t.title+' · '+t.version)+field('time','上线时间（上海）',t.date+'T12:00','datetime-local',true)+field('end','有效至',offset(90),'date',true)+select('status','版本状态',['有效','失效','已撤下'])+field('reason','核验依据','','area',true)+check('check','保存后自动回查公开网页（1 次）','yes')+field('needle','回查关键词'),v=>save('online',{...v,target:id},'monitor',v.check?'':'online'));
+  const t=find(J('publish'),id);return form('上线状态',note(t.title+' · '+t.version)+field('time','上线时间（上海）',t.date+'T12:00','datetime-local',true)+field('end','有效至',offset(90),'date',true)+select('status','版本状态',['有效','失效','已撤下'])+field('reason','核验依据','','area',true)+check('check','保存后自动回查公开网页（1 次）','yes')+field('needle','回查关键词'),v=>save('online',{...v,target:id},'strategy',v.check?'':'online'));
  }
- if(k==='page')return form('页面内容核对',field('needle','应出现的连续原文','','text',true)+note('只读取一次公开网址，不调用模型。'),v=>save('page',{target:id,...v},'monitor'),'发起回查');
+ if(k==='page')return form('页面内容核对',field('needle','应出现的连续原文','','text',true)+note('只读取一次公开网址，不调用模型。'),v=>save('page',{target:id,...v},'strategy'),'发起回查');
  if(k==='stats')return panel('同窗表现 · 按日增量汇总',range()+b('import','批量导入站点','site')+b('import','批量导入作品','metric')+b('online','页面可读性'),v=>{
   const sites=[...J('site'),...L('site')].filter(x=>inside(x.date,v)),metrics=L('metric').filter(x=>inside(x.date,v));
   const days=1+(Date.parse(v.end)-Date.parse(v.start))/86400000;if(days<1)return note('检查日期范围');

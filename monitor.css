@@ -1,0 +1,109 @@
+.geom{--mi:#132e40;--mm:#556f7d;--ml:#dce6ea;--mt:#007867;container-type:inline-size;text-align:left;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif;color:var(--mi);font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:anywhere;max-width:1300px;margin:auto}
+.geom *{box-sizing:border-box}
+.geom p{margin:7px 0 12px}
+.geom h4{margin:17px 0 6px;font-size:14px}
+.geom small{display:block;color:var(--mm);font-weight:400;font-size:12px;line-height:1.65}
+.geom button,.geom a{border:1px solid var(--ml);background:white;color:#185568;font:600 13px/1.45 system-ui,"Microsoft YaHei",sans-serif;padding:7px 12px;cursor:pointer;border-radius:8px;white-space:normal;text-decoration:none}
+.geom button:hover,.geom a:hover{color:#015952;background:#e1f7f0;border-color:#94cbbd}
+.geom a{display:inline-block;max-width:100%;margin:2px 0}
+.geom :focus-visible{outline:3px solid #27b4a1;outline-offset:2px}
+.geom button:disabled{opacity:.45;cursor:wait}
+.geom .mprimary{background:#007969;color:white;border-color:#007969}
+.geom .mprimary:hover{background:#045c53;color:white}
+.geom select,.geom input[data-s]{min-width:0;max-width:100%;color:var(--mi);border:1px solid #cadbdf;border-radius:8px;font-family:inherit;font-size:14px;line-height:1.5;width:auto;display:inline-block;height:38px;margin:0;padding:6px 10px;background:white}
+.geom label{font-weight:600;font-size:13px;display:grid;gap:6px;margin:0}
+.geom .mtoolbar,.geom .mhead,.geom .mnav,.geom .mtools,.geom .mtog,.geom .mlegend,.geom .mstatrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.geom .mtools{min-width:0;max-width:100%}
+.geom .mtoolbar,.geom .mhead,.geom .mstatrow{justify-content:space-between}
+.geom .mtoolbar{margin-bottom:12px}
+.geom .mnav{gap:22px;margin:0 0 14px;border-bottom:1px solid #d5e2e5}
+.geom .mnav button{border-radius:0;background:none;border:none;border-bottom:3px solid transparent;color:#5a747f;padding:8px 1px 10px;font-size:14px}
+.geom .mnav button.on{color:#087665;border-color:#0e9682}
+.geom .mhero{background:radial-gradient(ellipse at 80% 34%,#183c59 0,transparent 56%),linear-gradient(112deg,#091d31,#10293b 63%,#0b1a30);color:white;isolation:isolate;border-radius:19px;position:relative;display:grid;grid-template-columns:1.43fr 1fr;align-items:center;overflow:hidden;min-height:300px}
+.geom .mhero::before{content:"";position:absolute;inset:0;background-image:radial-gradient(#6bbbc545 1px,transparent 1px);background-size:19px 19px;mask-image:linear-gradient(90deg,transparent 18%,#0006);z-index:-1}
+.geom .mintro{padding:25px 0 23px 30px;min-width:0}
+.geom .mhero h2{font-size:clamp(25px,4cqw,40px);line-height:1.25;font-weight:680;color:white;margin:10px 0 5px;letter-spacing:-.03em}
+.geom .meyebrow{font-size:11px;color:#79eddb;letter-spacing:.16em;font-weight:650;display:flex;align-items:center;gap:10px}
+.geom .meyebrow i{background:#50efc7;width:7px;height:7px;box-shadow:0 0 12px #50efc7;border-radius:50%}
+.geom .mscope{color:#c8dfe9;font-size:14px}
+.geom .mnums{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:15px 0;margin:17px 0;border-block:1px solid #ffffff20}
+.geom .mnums button{background:none;border:none;text-align:left;display:grid;gap:3px;color:#c3dbe7;font-size:12px;padding:3px;white-space:normal}
+.geom .mnums button:hover{background:#ffffff13}
+.geom .mnums b{color:white;font-size:clamp(25px,3.8cqw,36px);font-weight:620;line-height:1.28}
+.geom .mnums button:first-child b{color:#6ef3d7}
+.geom .mnums i{color:#a2c1d1;font-size:15px;font-style:normal;font-weight:400}
+.geom .mlegend{font-size:12px;gap:6px 16px;color:#deedf3;margin-bottom:8px}
+.geom .mlegend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+.geom .mdim{color:#adc8d5;font-size:12px;line-height:1.65}
+.geom .mvisual{display:flex;align-items:center;justify-content:center;min-width:0}
+.geom .mrings{width:min(100%,375px);filter:drop-shadow(0 8px 22px #00132170);overflow:visible}
+.geom .mrings g{cursor:pointer}
+.geom .mrings g:hover path,.geom .mrings g:focus path{opacity:1;stroke:white}
+.geom .mtog{justify-content:center;margin:12px 0 16px;gap:4px}
+.geom .mtog button{padding:5px 13px;border:0;background:transparent;color:#526a7e;font-weight:500}
+.geom .mtog button.on{background:#cfece6;color:#00695e;font-weight:650}
+.geom .mgrid,.geom .msplit,.geom .mthree{display:grid;grid-template-columns:1.2fr 1fr;gap:14px}
+.geom .msplit{grid-template-columns:1fr 1fr}
+.geom .mthree{grid-template-columns:repeat(3,1fr)}
+.geom .mbox,.geom .mgrid>div,.geom .mproof{min-width:0}
+.geom .mbox{padding:18px;border-radius:14px;border:1px solid var(--ml);margin-bottom:14px;background:white;color:var(--mi)}
+.geom .mhead{line-height:1.55;margin-bottom:13px}
+.geom .mhead>b{font-size:16px;font-weight:660}
+.geom .mscroll{overflow:auto}
+.geom .mheat{display:grid;grid-template-columns:minmax(94px,1.7fr) repeat(var(--columns),minmax(62px,1fr));gap:4px;align-items:stretch;margin-bottom:10px}
+.geom .mheat span{display:flex;align-items:center;line-height:1.35;padding:6px 2px;color:#516575;font-size:12px}
+.geom .mheat button{white-space:nowrap;border:0;border-radius:5px;padding:7px 4px;font-size:12px}
+.geom .mheat button:hover{outline:2px solid #14b59d;outline-offset:-2px}
+.geom .mrange b{font-size:28px;line-height:1.35;color:#096d64}
+.geom .mrail{display:flex;gap:3px;margin:12px 0;overflow:auto}
+.geom .mrail button{height:32px;flex:1;min-width:5px;max-width:45px;padding:0;border:none;background:#1aaa94;border-radius:3px}
+.geom .mrail .skip{background:#b2bdce}.geom .mrail .diff{background:#f7a337}
+.geom .mrail button:hover{background:#305376}
+.geom .mjump{border:0;background:#fff4e3;color:#92420d;font-size:13px;margin-bottom:8px}
+.geom .mbar{width:100%;background:none;border:0;border-radius:5px;display:grid;grid-template-columns:42% 1fr 30px;align-items:center;gap:6px;padding:6px 0;color:#405562;font-size:13px;line-height:1.45;text-align:left;font-weight:450}
+.geom .mbar b{text-align:right}
+.geom .mbar i{display:block;background:#eef2f6;height:8px;border-radius:3px;overflow:hidden}
+.geom .mbar em{display:block;background:linear-gradient(90deg,#096d69,#2bb5a0);height:100%;border-radius:3px}
+.geom .mbar+small{margin-top:9px}
+.geom .mstats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
+.geom .mstats div{padding:11px;background:#f3f7f8;border-radius:8px;color:#506a7c;font-size:12px}
+.geom .mstats b{font-size:21px;display:block;color:#12334a}
+.geom .mtag{font-size:12px;padding:3px 7px;background:#edf3fa;color:#36536d;border-radius:5px;font-weight:550;display:inline-block;margin:2px 4px 2px 0}
+.geom .mtag.mint{background:#ddf5ed;color:#007263}.geom .mtag.amber{background:#fff1db;color:#9c5308}
+.geom .mlist{margin-top:15px}
+.geom .mitem{padding:12px 1px;border-top:1px solid var(--ml);margin:0}
+.geom summary{cursor:pointer;color:#1a495e;font-weight:550}
+.geom .mitem>summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.geom .mitem>summary:after{content:'＋';color:var(--mt);font-size:18px}.geom .mitem[open]>summary:after{content:'−'}
+.geom .mitem>summary span:first-child{flex:1}.geom .mitem>summary b{display:block;font-weight:550;font-size:14px;color:var(--mi)}
+.geom .mproof{margin-top:12px;padding:14px;background:#f4f8fa;border-radius:9px}
+.geom .mproof small{margin:6px 0}
+.geom .mreading{margin-top:10px;padding-top:8px;border-top:1px solid #dde5ea}
+.geom .mtext{white-space:pre-wrap;line-height:1.85;max-height:460px;overflow:auto;margin:10px 0}
+.geom blockquote{margin:9px 0;border-left:3px solid #17a895;padding:5px 10px;background:#eff9f6;color:#165650}
+.geom .mstatrow{border-top:1px solid #e8eff1;padding:8px 0}
+.geom .msaying{display:flex;gap:12px;padding:12px 0;border-top:1px solid #e2eaea;align-items:baseline}
+.geom .msaying button{flex:none}
+.geom .mfoot,.geom .mempty{color:#526979;text-align:center;padding:15px 3px;font-size:13px}
+.geom .mform .mthree{margin:12px 0}.geom .mform .mhead:last-child{margin:15px 0 0}
+.geom .mform input[data-s]{width:100%}
+@container(max-width:760px){
+ .geom .mgrid,.geom .msplit{grid-template-columns:1fr;gap:0}
+ .geom .mhero{grid-template-columns:1fr}
+ .geom .mintro{padding:21px 21px 0}.geom .mrings{width:min(100%,326px)}
+ .geom .mnums{margin:12px 0;padding:12px 0}
+ .geom .mthree{grid-template-columns:1fr;gap:6px}
+ .geom .mstats{grid-template-columns:1fr 1fr}
+ .geom .mthree .mbox{margin-bottom:7px}
+ .geom .mitem>summary{flex-wrap:wrap;gap:5px}.geom .mitem>summary span:first-child{flex-basis:100%}
+}
+@container(max-width:490px){
+ .geom .mnav{gap:12px;justify-content:space-between}
+ .geom .mtog button{padding:5px 6px;font-size:12px}
+ .geom .mbox{padding:12px}
+ .geom .mnums{gap:0}.geom .mnums button{font-size:11px;align-content:space-between}.geom .mnums i{font-size:12px}
+ .geom .mnav button{font-size:13px}.geom .mintro{padding:18px 13px 0}
+ .geom .mscope{font-size:12px}
+ .geom .mlegend{gap:6px 10px}.geom .mtools>*{flex:1 0 45%}
+ .geom .mtools{width:100%}.geom .mtoolbar>.mtools>*{flex-basis:100%}
+}

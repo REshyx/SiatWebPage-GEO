@@ -78,24 +78,12 @@ class TestStage(TestCase):
         with self.assertRaises(ValueError):
             self.cmd('suite',op='external',rows=[dict(row,client='App',model='M',auth='',qid='P1')])
 
-    def test_monitor_explicit_consent_once(self):
-        s=self.load()
-        s['answers']={'a':dict(id='a',qid='q',kind='collect',model=s['models'][0],question='原问')}
-        s['journal']=[dict(kind='plan',id='p',qid='q')]
-        with w.db(True) as c:
-            w.save(c,s,'test')
-        day=str(w.research5.day(w.now()))
-        b=dict(op='schedule',target='p',text='监测',answer='a',date=day,end=day,limit=1,interval=1,status='自动')
-        with self.assertRaises(ValueError):
-            self.cmd('suite',**dict(b,answer='missing',armed=True))
-        self.cmd('suite',**dict(b,answer='',status='停用'))
-        with self.assertRaises(ValueError):
-            self.cmd('suite',**b)
-        self.cmd('suite',armed=True,**b)
-        w.suite.tick(w)
-        w.suite.tick(w)
-        self.assertEqual(len(self.load()['cells']),1)
-        self.assertEqual(self.load()['schedules']['p']['status'],'结束')
+    def test_passive_monitor_rejects_old_scheduler(self):
+        self.assertIsNone(w.suite.start(w))
+        with self.assertRaisesRegex(ValueError,'快照'):
+            self.cmd('suite',op='schedule',armed=True,status='自动')
+        self.assertFalse(self.load()['cells'])
+        self.assertNotIn('schedules',self.load())
 
     def test_draft_validation_never_blocks_question_records(self):
         self.plan()

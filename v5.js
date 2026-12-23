@@ -55,7 +55,7 @@ window.Geo5=(()=>{
     ['提问与采集','messages-square',{pool:'问题仿真',sample:'事实采集',answer:'原始记录'}],
     ['GEO 研究','scan-search',{inquiry:'研究组合',behavior:'提问洞察',recall:'AI 召回研究',roles:'品牌与竞品',special:'专项研究',strategy:'优化策略',evidence:'证据复核'}],
     ['内容生产','clapperboard',{library:'作品库',copy:'图文创作',image:'图片生成',video:'视频制作',assets:'素材与标杆'}],
-    ['效果监测','chart-no-axes-combined',{monitor:'监测计划',compare:'基线与复测'}],
+    ['GEO 监测','chart-no-axes-combined',{monitor:'监测快照',compare:'复测对照'}],
     ['交付中心','files',{books:'报告库',editions:'报告编制',versions:'版本与审读'}],
     ['研究工具','flask-conical',{methods:'研究工具',log:'研究记录'}],
     ['行业研究','library-big',{add:'公开线索',libraryTeam:'行业依据库',leads:'售前交接',team:'团队课题'}],
@@ -170,25 +170,6 @@ window.Geo5=(()=>{
       return '<div class="bar5"><span>'+esc(short(m))+'</span><i><b style="width:'+pct(b,n||1)+'"></b><em style="width:'+pct(y-b,n||1)+'"></em></i>'+pct(y,n)+'</div>';
     }).join('')+note('按可判定首答计算 · 已核 '+base.length+' / '+first().length+' 份');
   }
-  function due(plan){
-    const read=s.schedules?.[plan.id];if(read&&(['停用','结束'].includes(read.status)||read.end<date(Date.now())))return '';
-    if(read?.status==='自动')return read.date;
-    const recent=answers().filter(a=>a.kind==='repeat'&&a.qid===plan.qid).map(a=>date(a.at)).sort().at(-1);
-    if(read){let day=read.date;while(recent&&recent>=day){const t=new Date(day+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+read.interval);day=t.toISOString().slice(0,10);}return day<=read.end?day:'';}
-    let next=plan.date;
-    if(recent&&recent>=next){
-      if(plan.cadence==='单次')return '';
-      const last=new Date(recent+'T00:00:00Z');
-      if(plan.cadence==='每周')last.setUTCDate(last.getUTCDate()+7);
-      else{
-        const day=last.getUTCDate();
-        last.setUTCMonth(last.getUTCMonth()+1,1);
-        last.setUTCDate(Math.min(day,new Date(Date.UTC(last.getUTCFullYear(),last.getUTCMonth()+1,0)).getUTCDate()));
-      }
-      next=last.toISOString().slice(0,10);
-    }
-    return next;
-  }
   function home(stage,name){
     const groupTasks=new Map();
     for(const r of stage?.cells||[])groupTasks.set(r.kind,r);
@@ -196,10 +177,9 @@ window.Geo5=(()=>{
       const t=api.tasks[r.kind]||r.kind, dest=['collect','review'].includes(r.kind)?'answer':['qReview','qScope','classify','generate','qAudit'].includes(r.kind)?'pool':r.kind.startsWith('lab')?'special':r.kind.startsWith('ed')?'editions':'log';
       return row(buttons(dest,t,nav[group(dest)][1])+'<small>'+esc(api.status[r.state]||r.state)+'</small>');
     }).join('');
-    const reminders=items('plan').filter(x=>due(x)&&due(x)<=date(Date.now())).length;
     const latest=stage?.reports?.at(-1);
     const report=latest?row(buttons('books','用户提问洞察首报','file-text')+'<small>'+date(latest.at)+'</small>'):'';
-    return '<div class="dash5"><div class="links5">'+[['pool','问题仿真','messages-square'],['sample','新建采集','database'],['special','专项研究','scan-search'],['video','视频分镜','clapperboard'],['form:brief','生成周报','files'],['facts','变更影响','git-fork']].map(x=>buttons(...x)).join('')+'</div><div class="grid5">'+box('最近工作',(stage?'<div class="s-strip"><button data-six="history">样本与回放</button><button data-six="tasks">关联任务</button><button data-six="budget">预算</button></div>':'')+(reminders?to('monitor',reminders+' 项监测到期 →'):'')+(report||recent?report+recent:note(stage?.goal||name))+(stage?to('log','全部记录 →'):to('create','建立第一份委托')))+box('品牌表现',performance()+to('roles','查看研究 →'))+'</div></div>';
+    return '<div class="dash5"><div class="links5">'+[['pool','问题仿真','messages-square'],['sample','新建采集','database'],['special','专项研究','scan-search'],['video','视频分镜','clapperboard'],['form:brief','生成周报','files'],['facts','变更影响','git-fork']].map(x=>buttons(...x)).join('')+'</div><div class="grid5">'+box('最近工作',(stage?'<div class="s-strip"><button data-six="history">样本与回放</button><button data-six="tasks">关联任务</button><button data-six="budget">预算</button></div>':'')+(report||recent?report+recent:note(stage?.goal||name))+(stage?to('log','全部记录 →'):to('create','建立第一份委托')))+box('品牌表现',performance()+to('roles','查看研究 →'))+'</div></div>';
   }
   const facts=()=>Object.values(Object.fromEntries(items('fact').map(x=>[x.name,x])));
   const choose=(k,title,rows)=>'<label>'+title+'<select name="'+k+'" '+(k==='counter'?'':'required')+'><option value="">请选择</option>'+rows.map(([id,n])=>'<option value="'+esc(id)+'">'+esc(n)+'</option>').join('')+'</select></label>';
@@ -211,14 +191,13 @@ window.Geo5=(()=>{
     audit:['核对事实','answer|原答','fact|核对项','result|核对结果|准确,有误,存疑,未覆盖','text|原文依据或缺失说明'],
     link:['归并信源','answer|原答','url|原答链接','origin|同源组 · 例如原发布机构和稿件名','text|支持或冲突的具体说法'],
     action:['制定优化动作','answer|目标原问','text|要补的证据、动作和验收标准','date|计划完成日期'],
-    plan:['加入监测','qid|目标问题','date|首次复测日','cadence|提醒周期|单次,每周,每月','text|观察指标和复测条件'],
     publish:['登记上线版本','answer|目标原问','work|关联作品','url|公开链接','date|上线日期','text|渠道与改动'],
     site:['登记站点观测','url|目标页面','date|观测日期','source|数据来源与口径','bots|爬虫访问次数','visits|AI 引荐到站次数'],
     metric:['登记创意表现','publication|上线版本','date|统计截至日','views|累计曝光','clicks|累计点击','leads|累计线索'],
     shot:['分镜核验','work|分镜脚本','scene|镜号，从 1 开始','fact|依据','text|画面、口播与字幕核对意见'],
     brief:['编制报告','period|类型|周报,月报,专项简报','name|客户问题','text|核心回答','answer|主要证据','counter|反例或例外（可选）','decision|决策、限制与下一步']
   };
-  const destinations={fact:'facts',audit:'roles',signal:'behavior',plan:'monitor',site:'monitor',metric:'strategy',publish:'strategy',shot:'facts',brief:'books',action:'strategy',link:'evidence'};
+  const destinations={fact:'facts',audit:'roles',signal:'behavior',site:'strategy',metric:'strategy',publish:'strategy',shot:'facts',brief:'books',action:'strategy',link:'evidence'};
   async function form(kind){
     if(!s)return Study.open('create');
     const owner=s.id,rev=s.rev;
@@ -332,6 +311,7 @@ window.Geo5=(()=>{
         list('audit',x=>reference(s.answers[x.answer])+esc(x.fact+' · '+x.result)+GeoText.md(x.text)))+box('随答出现的其他主体',bars(a.flatMap(x=>x.other||[]))+note('按已标注主体次数统计，不能推算市场份额。')+to('answer','核对原答'));
     }
     if(k==='strategy')return box('优化动作',add('action')+to('ask:请根据本次研究中的原答和反例提出优化策略，按证据强度排序，并给出原题复测标准。','AI 拟定策略')+list('action',x=>reference(s.answers[x.answer])+note(x.date+' · '+x.text)))+
+      box('站点与 AI 引荐',add('site')+list('site',x=>esc(x.date+' · '+x.url)+note(x.source+' · 爬虫访问 '+x.bots+' · AI 引荐到站 '+x.visits)))+
       box('上线记录与复测',add('publish')+add('metric')+list('publish',x=>{
         const metrics=items('metric').filter(r=>r.publication===x.id).sort((a,b)=>a.date.localeCompare(b.date)),r=metrics.at(-1),stamp=s.ledger?.filter(r=>r.op==='online'&&r.target===x.id).at(-1),launch=stamp&&Date.parse(stamp.time+':00+08:00'),ret=all.filter(y=>y.paired&&y.parent===x.answer&&(stamp?stamp.status==='有效'&&date(y.at)<=stamp.end&&Date.parse(y.at)>=launch&&Date.parse(s.answers[x.answer].at)<launch:date(y.at)>x.date&&date(s.answers[x.answer].at)<x.date));
         return to('work:'+x.work,x.title+' · '+x.version.slice(0,8))+reference(s.answers[x.answer])+note(x.text+' · '+x.date)+'<a rel="noopener" target="_blank" href="'+esc(x.url)+'">查看上线页面 ↗</a>'+note(r?'截至 '+r.date+' · 曝光 '+r.views+' · 点击率 '+pct(r.clicks,r.views)+' · 线索 '+r.leads:'尚未登记创意数据')+note('GEO · 跨上线时间的可比复测 '+ret.length+' 组')+ret.map(reference).join('');
@@ -341,9 +321,6 @@ window.Geo5=(()=>{
       return box('引用与独立证据',note('链接 '+urls.length+' 条 · 去重地址 '+new Set(urls.map(x=>x.url)).size+' 个 · 人工归并 '+new Set(linked.map(x=>x.origin)).size+' 组')+add('link')+list('link',x=>reference(s.answers[x.answer])+esc(x.origin)+note(x.text+' · '+x.url)))+
         box('逐答回查',all.map(r=>row(reference(r)+esc(r.question)+note('原答关联 '+r.refN+' 条 · 可定位 '+r.sources5.filter(x=>x.bound).length+' 条'))).join('')+to('special','专项核对原页'));
     }
-    if(k==='monitor')return box('监测计划',add('plan')+to('compare')+list('plan',x=>esc(x.qid+' · '+(s.schedules?.[x.id]?.status||x.cadence)+' · '+(due(x)?'下次 '+due(x):'当前无提醒'))+GeoText.md(x.text)+note(s.pool.find(q=>q.id===x.qid)?.text)+to('compare','核对并复测')))+
-      box('站点与 AI 引荐',add('site')+list('site',x=>esc(x.date+' · '+x.url)+note(x.source+' · 爬虫访问 '+x.bots+' · AI 引荐到站 '+x.visits+' · 当日定位引用该地址的首答 '+a.filter(y=>date(y.at)===x.date&&y.sources5.some(z=>z.bound&&z.url===x.url&&z.depth!=='retrieved'&&z.via!=='text')).length+' 份')));
-    if(k==='compare')return pairs();
     if(k==='versions'||k==='books')return (s.readings?.length?box('专题长文',s.readings.filter(r=>k==='versions'||!r.baseFor).map(r=>row(esc(r.name)+note(r.note)+api.links(r))).join('')):'')+box(k==='books'?'周报、月报与专项简报':'定稿与证据快照',add('brief')+to('editions','编制综合报告')+list('brief',x=>to('print:'+x.id,x.name+' · '+x.period)+note(x.start+' 至 '+x.end)+x.evidence.map(y=>reference(s.answers[y.id])).join('')))+
       box('综合报告与专项研究',s.editions.map(e=>row(api.btn('ed5','第 '+e.number+' 版 · '+(e.spec.focus||'综合研究'),false,e.id)+note(e.changed?.length?'证据已变化':e.report?'已定稿':e.review?'已审读':'草稿')+(e.report?api.links(e.report):''))).join('')+s.labs.flatMap(l=>l.reports).map(r=>row(api.links(r))).join('')+to('special','专项研究与报告'))+
       box('提问洞察首报',s.reports.map(r=>row(api.links(r)+note(r.stale?'证据已更新':'已定稿'))).join('')+to('report','生成或复用首报'));

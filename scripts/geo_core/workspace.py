@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import research_flow as rf, vl_search as vl
+from . import research_flow as rf, vl_search as vl, monitor
 from . import director, cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
 import json
 import os
@@ -23,7 +23,7 @@ lock=threading.RLock()
 running=set()
 ACTIVE=('queued','running','paused','unknown')
 OBS=('collect','follow','repeat')
-SCHEMA="""
+SCHEMA=monitor.SCHEMA+"""
 CREATE TABLE IF NOT EXISTS method_reads (stage TEXT, at TEXT, queryhash TEXT, hits TEXT);
 CREATE TABLE IF NOT EXISTS stages (id TEXT PRIMARY KEY, project TEXT, body TEXT);
 CREATE TABLE IF NOT EXISTS commands (project TEXT, key TEXT, hash TEXT, response TEXT, PRIMARY KEY(project,key));
@@ -252,14 +252,15 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a=='snapshotCreate':
+        return monitor.create(sys.modules[__name__],c,s,b)
     if a in ('geoIndex','geoSearch'):
-        import sys
         return vl.change(sys.modules[__name__],c,s,b,p)
     if a in ('geoRun','geoReport','geoProbe','geoResume'):
-        import sys
+        if a=='geoRun' and b.get('snapshot'):
+            return rf.change(sys.modules[__name__],s,b,c,monitor.reference(c,s,b['snapshot']))
         return rf.change(sys.modules[__name__],s,b,c)
     if a in ('standardPlan','standardLaunch','standardQuestions','standardRepeat','standardReports'):
-        import sys
         checked(s['mode']=='live','仅支持在线委托')
         if a=='standardLaunch':
             return director.launch(sys.modules[__name__],c,p,s,b)
@@ -270,10 +271,8 @@ def change(c,p,s,b):
                     j['replaced']='standardQuestions'
             return authorize(s,b,[make('stdQuestions',model=s['models'][0])])
     if a=='standardPlan':
-        import sys
         return standard.freeze(sys.modules[__name__],s,b)
     if a=='standardReports':
-        import sys
         checked(s['mode']=='live' and os.getenv('GEO_V3_REPORT','on')=='on','未开放标准报告')
         if s.get('standardDraft'):
             return standard.begin(sys.modules[__name__],s,b)
@@ -281,19 +280,15 @@ def change(c,p,s,b):
         return rf.change(sys.modules[__name__],s,dict(b,action='geoRun',mode='review',
                          keys=list(rf.iq.MODULES),books=list(rf.VOLUMES)),c)
     if a=='standardRepeat':
-        import sys
         return authorize(s,b,standard.repeat_jobs(sys.modules[__name__],s))
     if a=='record5':
         return research5.record(s,b,G.media_load(p))
     if a.startswith('method'):
-        import sys
         return methods.change(sys.modules[__name__],c,s,b)
     if a=='edReflow':
-        import sys
         checked(s['mode']=='live' and os.getenv('GEO_V3_REPORT','on')=='on','当前未开放报告排版')
         return depth.reflow(sys.modules[__name__],c,s,b)
     if a in (cover.JOB,graphics.JOB):
-        import sys
         checked(s['mode']=='live' and os.getenv('GEO_V3_REPORT','on')=='on','当前委托未开放报告设计')
         cover.source(c,s,b.get('report'),b.get('edition'))
         job=cover.enqueue(sys.modules[__name__],s,b,report=b['report'])
@@ -302,16 +297,12 @@ def change(c,p,s,b):
             job['coverOnly']=True
         return authorize(s,b,[job])
     if a=='edFeature':
-        import sys
         return feature.start(sys.modules[__name__],p,s,b)
     if a=='edSupplement':
-        import sys
         return ed.supplement(sys.modules[__name__],s,b)
     if a.startswith('ed') and a!='edit':
-        import sys
         return ed.change(sys.modules[__name__],c,s,b)
     if a.startswith('lab') and a!='label':
-        import sys
         return lab.change(sys.modules[__name__],c,s,b)
     if a=='documents':
         checked(not s['raw'] and not s['answers'] and not s['manifests'] and not s['cells'],'委托已开始执行，请保留快照并另建委托')
@@ -428,6 +419,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
+            checked(j['kind']!=monitor.JOB,'请新建快照，自动复用成功的判读')
             checked(j['kind'] not in rf.JOBS,'请在研究组合中按缺项继续')
             checked(j['kind'] not in standard.JOBS,'请用标准研究补齐缺少的主题')
             checked(j['kind'] not in (cover.JOB,graphics.JOB),'原文保留，请从报告编制重新设计')
@@ -498,7 +490,10 @@ def command(p,b):
                 s=get(c,b['stage'],project)
                 if b.get('rev')!=s['rev']:
                     raise Conflict('计划已变更，请刷新后操作')
-                if b['action']=='suite':
+                if b['action']=='snapshotCreate':
+                    checked(s.get('mission',{}).get('state') not in mission.LIVE,'工作台正在运行')
+                    change(c,p,s,b)
+                elif b['action']=='suite':
                     s=suite.change(sys.modules[__name__],c,p,s,b)
                 elif b['action'].startswith('mission'):
                     s=mission.control(sys.modules[__name__],c,p,s,b)
@@ -650,6 +645,8 @@ def settle(sid,s,j):
         if job['state']!='running' or job['attempt']!=j['attempt']:
             return
         job.update(ended=now(),usage=log.get('usage'),received=log.get('received'))
+        if j['kind']==monitor.JOB:
+            job['ms']=log.get('ms',0)
         if j['kind'] in vl.JOBS:
             job.update(ms=log.get('ms'),yuan=log.get('yuan'))
         c.execute('INSERT INTO attempts VALUES(?,?,?)',(j['attempt'],sid,dump(log)))
@@ -667,6 +664,8 @@ def settle(sid,s,j):
 
 def execute(s,j,log):
     k=j['kind']
+    if k==monitor.JOB:
+        return monitor.execute(sys.modules[__name__],s,j,log)
     if k=='pageCheck':
         page=lab.read_page(G,j)
         body=page.pop('text','')
@@ -716,6 +715,8 @@ def execute(s,j,log):
 
 def merge(c,s,j,r):
     kind=j['kind']
+    if kind==monitor.JOB:
+        return monitor.merge(c,s,j,r)
     if kind=='pageCheck':
         s.setdefault('ledger',[]).append(r)
         return
@@ -804,6 +805,7 @@ def view(p,sid,after=0):
         index=vl.status(c,G,s)
         rf.present(s,index['batches'])
         s['inquiry']['index']=index
+        s['frames']=monitor.history(c,s)
         s['inquiry']['images']=[name for name in response['files'] if name.lower().endswith(('.jpg','.jpeg','.png','.webp'))]
         if s.get('geoSearch'):
             s['geoSearch'].pop('projectName',None)
@@ -905,6 +907,14 @@ def http(h,parts,qs,body=None):
             return h._json(200,view(p,sid,after))
         with db() as c:
             s=get(c,sid,marker(p) or 'missing')
+            if op=='snapshots' and len(parts)==5:
+                fid=parts[4]
+                if fid=='estimate':
+                    raw=qs.get('modes',['{}'])[0]
+                    checked(len(raw)<=300,'判读参数超限')
+                    cost=monitor.plan(c,s,monitor.frame(s),G.DEFAULT_PLATFORMS[0],json.loads(raw))[0]
+                    return h._json(200,dict(ok=True,cost=cost))
+                return h._json(200,dict(ok=True,frame=monitor.read(c,s,fid)))
             if op=='collections':
                 return h._json(200,sampling.index(sys.modules[__name__],c,s))
             if op=='suite':

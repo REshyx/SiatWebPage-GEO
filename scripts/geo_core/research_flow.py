@@ -26,7 +26,7 @@ def full(s):
                 and sum(a['kind']=='repeat' for a in s['answers'].values())==24)
 
 
-def change(w,s,b,c=None):
+def change(w,s,b,c=None,snapshot=None):
     action=b['action']
     live=s['mode']=='live'
     retrieval=b.get('retrieval',vl.default(w.G,s))
@@ -37,7 +37,7 @@ def change(w,s,b,c=None):
         r=latest(s,b.get('run'))
         gap=b.get('gap')
         origin=b.get('origin','研究')
-        checked(origin in ('研究','内容生产','交付中心','效果监测'),'反馈来源无效')
+        checked(origin in ('研究','内容生产','交付中心'),'反馈来源无效')
         checked(live and type(gap)==int and -1<=gap<len(r['gaps']),'请选择当前证据缺口')
         text=b.get('text')
         checked(isinstance(text,str) and 4<=len(text.strip())<=200 and b.get('model') in s['models'],'核对补问和平台')
@@ -66,13 +66,13 @@ def change(w,s,b,c=None):
         checked(any(a['kind']=='collect' for a in s['answers'].values()),'请先采集首答')
         if mode=='local':
             checked(not b.get('calls') and not b.get('books'),'本地统计不调用模型或成书')
-            archive(s,iq.build(s,keys,run,focus))
+            archive(s,dict(iq.build(s,keys,run,focus),snapshot=snapshot))
             return
         if mode=='review' and set(keys)&iq.ROLE_MODULES:
             ids=iq.pending(s)
             jobs.extend(w.make('geoJudge',ids=ids[i:i+BATCH],run=run,model=w.G.DEFAULT_PLATFORMS[0] if hasattr(w.G,'DEFAULT_PLATFORMS') else s['models'][0])
                         for i in range(0,len(ids),BATCH))
-        p=dict(keys=keys,retrieval=retrieval,depth=b.get('depth','joint'),focus=focus,plans={},finished={})
+        p=dict(keys=keys,snapshot=snapshot,retrieval=retrieval,depth=b.get('depth','joint'),focus=focus,plans={},finished={})
         jobs.extend(research_jobs(w,run,p))
         books=b.get('books',[])
     checked(live and isinstance(books,list) and all(isinstance(k,str) and k in VOLUMES for k in books)
@@ -168,7 +168,7 @@ def safe(text,n=450):
 
 def finish(s,j,p):
     r=iq.build(s,p['keys'],j['run'],p['focus'])
-    r.update(model=j['model'],depth=p['depth'],coverage=[],protocol=2)
+    r.update(snapshot=p.get('snapshot'),model=j['model'],depth=p['depth'],coverage=[],protocol=2)
     for result in p['finished'].values():
         r['coverage'].append(result['coverage'])
         r['examples'].update(result['examples'])
@@ -191,6 +191,7 @@ def execute(g,s,j,log):
     if k in ('geoPlan','geoAnalyse'):
         p=s['geoPending'][j['run']]
         r=iq.build(s,j['keys'],j['run'],p['focus'])
+        r['snapshot']=p.get('snapshot')
         checked(p['hash']==r['hash'],'研究依据已变化，请重新核算')
         if k=='geoPlan':
             return agents.make_plan(g,s,r,j,log)
@@ -256,7 +257,7 @@ def present(s,batches=0):
             resume.append(dict(run=run,keys=p['keys'],cost=cost,at=p['at'],focus=p['focus']))
 
     s['inquiry']=dict(resume=resume,modules=iq.MODULES,judgeKeys=sorted(iq.ROLE_MODULES),pending=len(iq.pending(s)),batch=BATCH,illustrate=full(s),
-        runs=[dict(id=r['id'],at=r['at'],keys=r['keys'],model=r.get('model'),stale=r['hash']!=h,
+        runs=[dict(id=r['id'],at=r['at'],snapshot=r.get('snapshot'),keys=r['keys'],model=r.get('model'),stale=r['hash']!=h,
                    extra={v:{m:0 if s.get('geoDrafts',{}).get(r['id']+v,{}).get('text') else
                            len(vl.remaining(s.get('geoDrafts',{}).get(r['id']+v,{}).get('plan',{}),m))
                            for m in ('dense','hybrid','rerank')} for v in VOLUMES},

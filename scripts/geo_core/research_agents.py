@@ -35,7 +35,7 @@ def budgeted(g,j,log,prompt,stage,temp=.18):
 
 
 def outline(s,r,keys):
-    return dict(brand=s['brand'],goal=s['goal'][:500],focus=r['focus'],
+    return dict(brand=s['brand'],goal=s['goal'][:500],focus=r['focus'],snapshot=r.get('snapshot'),
                 business=dict(brief=(s.get('brief') or '')[:600],region=(s.get('region') or '')[:100]) if 'behavior' in keys else {},
                 summaries={f['key']:f['summary'] for f in r['findings'] if f['key'] in keys},
                 limits={f['key']:f['limit'] for f in r['findings'] if f['key'] in keys},

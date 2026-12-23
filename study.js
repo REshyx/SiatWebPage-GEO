@@ -19,13 +19,13 @@
   const search=v=>({ai_search:'豆包助手 · 有检索轨迹',ai_search_unconfirmed:'豆包助手 · 未确认检索',native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
   const channel=a=>a.provider==='doubao_app.ai_search'?'豆包助手联网':a.provider==='ark_web_search_options'?'豆包原搜索':short(a.model);
   const names={create:'委托',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',methods:'方法与工具',log:'记录'};
-  const tasks={geoIndex:'回答向量化',geoVector:'语义检索',geoRerank:'候选重排',geoPlan:'研究取证计划',geoEditor:'总编复查计划',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
+  const tasks={snapshotRead:'快照判读',geoIndex:'回答向量化',geoVector:'语义检索',geoRerank:'候选重排',geoPlan:'研究取证计划',geoEditor:'总编复查计划',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
   const failText=x=>x==='TimeoutError'?'接口超时，已发费用待核':x;
   const status={ready:'待规划',queued:'排队中',running:'执行中',paused:'已暂停',cancelled:'已取消',done:'本轮结束',failed:'失败',unknown:'待对账',blocked:'待补齐'};
   let project='',stage='',data={},s=null,tab='',timer=0,sequence=0,pending=false,current='',detail=null,draft={},lastError='';
   const labels=['未提及','提及','候选','明确推荐','劝退','主体待核','待复核'];
   const live=()=>['running','queued'].includes(s?.status)||s?.cells.some(j=>j.state==='running');
-  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced&&!j.kind.startsWith('method')&&!j.kind.startsWith('std')&&!j.kind.startsWith('geo'))||[];
+  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced&&j.kind!=='snapshotRead'&&!j.kind.startsWith('method')&&!j.kind.startsWith('std')&&!j.kind.startsWith('geo'))||[];
   const answers=()=>Object.values(s?.answers||{}).sort((a,b)=>[a.qid,a.kind,a.model].join('|').localeCompare([b.qid,b.kind,b.model].join('|'),'en'));
   const manifest=()=>s?.manifests.at(-1);
   const next=()=>!s?'create':s.reports.length?'report':answers().length?'answer':s.pool.length?'sample':s.brief?'pool':'scope';
@@ -46,6 +46,8 @@
     clear(){ for(const k of Object.keys(draft))if(k.startsWith('methods'))delete draft[k]; }});
   Object.assign(tasks,addon.types,{methodDesign:'拟定方法',methodJudge:'角色对照',methodTest:'隔离计算',edGraphics:'DeepSeek 设计封面与正文插图',edCover:'DeepSeek 设计封面',edRead:'核对长文证据',edDemand:'研究搜索需求',edCases:'撰写案例',edFinish:'审读与排版',edPlan:'拟定研究计划',edSection:'分章对照原答',edRevise:'按审读意见修订',edWrite:'综合研判与写作',edReview:'独立审读',edWeave:'跨章研判'});
   status.skipped='条件未触发';
+  const monitorUI=window.GeoMonitor({stage:()=>s,read:(id,modes)=>request(path('snapshots/'+encodeURIComponent(id))+(modes?'&modes='+encodeURIComponent(JSON.stringify(modes)):'')),
+    save:args=>send('snapshotCreate',args)});
   const researchUI=window.GeoResearch({stage:()=>s,esc,btn,tag,note,card,opt,field,area,short,val,send,links,
     read:(k,spec,projectWide)=>request(path(k)+(spec?'&spec='+encodeURIComponent(JSON.stringify(spec)):'')+(projectWide?'&compare=project':'')),redraw(open){
       if(open)return switchTab('inquiry');
@@ -393,10 +395,12 @@
     const renderer=({create,scope,plan,content,pool,sample,answer,report,special:addon.body,editions:editions.body,methods:methods.body,log})[tab];
     if(s?.unavailableEditions?.length&&['books','versions','report','editions'].includes(tab))
       h+=note('有 '+s.unavailableEditions.length+' 份报告未通过当前版本校验，暂时无法显示。原稿已保留，其他批次可继续使用。');
-    h+=Suite.header(tab,detail);
-    if(s)h+=researchUI.cue(tab);
+    const snapshotPage=s&&['monitor','compare'].includes(tab);
+    if(!snapshotPage)h+=Suite.header(tab,detail);
+    if(s&&!snapshotPage)h+=researchUI.cue(tab);
     if(s&&!(tab==='answer'&&detail)&&!(questions&&tab==='pool'))h+=window.Geo5?.extra(tab)||'';
-    if(s&&tab==='inquiry')h+=researchUI.page();
+    if(snapshotPage)h+='<div id="geo-monitor" class="geom"></div>';
+    else if(s&&tab==='inquiry')h+=researchUI.page();
     else if(s&&['editions','report'].includes(tab)&&manifest()?.standard)h+=standardCard();
     else{
       if(s&&['editions','report','pool'].includes(tab)&&!manifest()?.standard)h+=card('用户搜索洞察 + GEO 总体策略',note('两册共用同一版研究成果，分别写作和设计。')+btn('tab','进入完整标准研究',true,'sample'));
@@ -414,6 +418,7 @@
     if($('src-slot')){
       $('src-slot').append(filesPanel);filesPanel.hidden=false;choose();
     }
+    if(snapshotPage)monitorUI.mount($('geo-monitor'),tab==='compare'?1:0);
     researchUI.update();
     window.Geo5?.after();
     questions?.after(tab);

@@ -1,8 +1,7 @@
 """Project-scoped research batches and append-only verification records."""
 import json
 import re
-import threading
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from copy import deepcopy
 from . import mission, publication, research5, study
 from .study import now, checked, digest
@@ -291,67 +290,15 @@ def change(w,c,p,s,b):
     elif op=='brief':
         make_brief(c,s,b,r)
     elif op=='schedule':
-        plan=pick([x for x in journal if x['kind']=='plan'],b['target'])
-        a=answers.get(b.get('answer'))
-        checked(b.get('status') in ('停用','自动','提醒'),'计划状态无效')
-        if b['status']=='自动':
-            checked(a and a['kind']=='collect' and a['qid']==plan['qid'] and s['mode']=='live','自动监测需要本题的正式首答')
-        r.update(target=plan['id'],answer=a['id'] if a and a['qid']==plan['qid'] else '',date=iso(b,'date'),end=iso(b,'end'),interval=int(b['interval']),limit=int(b['limit']),
-                 used=0,status=line(b,'status',20,True),text=line(b,'text',300,True))
-        checked(r['date']<=r['end'] and 1<=r['interval']<=365 and 1<=r['limit']<=30,'检查日期、间隔和次数上限')
-        if r['status']=='自动':
-            checked(b.get('armed') is True and r['date']>=str(research5.day(now())),'请确认新授权与起始日')
-        s.setdefault('schedules',{})[plan['id']]=dict(r)
+        raise ValueError('监测仅提供只读快照，不能安排复测')
     else:
         raise ValueError('不支持的操作')
     return save()
 
 
-def tick(w):
-    today=research5.day(now())
-    with w.db() as c:
-        ids=[sid for sid, in c.execute("SELECT id FROM stages WHERE json_extract(body,'$.schedules') IS NOT NULL")]
-    if not ids:
-        return
-    projects={w.marker(p) for p in w.G.PROJECTS.iterdir() if p.is_dir() and not p.is_symlink()}
-    for sid in ids:
-        with w.db(True) as c:
-            s=w.get(c,sid)
-            if s['project'] not in projects or s['status'] in w.ACTIVE or s.get('mission',{}).get('state') in mission.LIVE:
-                continue
-            for plan in s['schedules'].values():
-                if plan['status']!='自动' or plan['date']>str(today) and plan['end']>=str(today):
-                    continue
-                if plan['end']<str(today) or plan['used']>=plan['limit']:
-                    plan.update(status='结束')
-                else:
-                    a=s['answers'][plan['answer']]
-                    prev=sum(x['kind']=='repeat' and x.get('parent')==a['id'] for x in s['answers'].values())
-                    job=w.make('repeat',model=a['model'],text=a['question'],qid=a['qid'],parent=a['id'],previous=prev,plan=plan['id'])
-                    try:
-                        w.authorize(s,dict(action='schedule',calls=1),[job])
-                    except ValueError as ex:
-                        plan.update(status='停用',error=str(ex))
-                    else:
-                        plan.update(used=plan['used']+1,date=str(today+timedelta(days=plan['interval'])))
-                        if plan['used']>=plan['limit'] or plan['date']>plan['end']:
-                            plan['status']='结束'
-                s['rev']+=1
-                w.save(c,s,'监测 · '+plan['status'])
-                break
-        if s['status']=='queued':
-            w.kick(sid)
-
-
 def start(w):
-    def loop():
-        while True:
-            try:
-                tick(w)
-            except Exception:
-                w.G.log.exception('monitor tick')
-            threading.Event().wait(60)
-    threading.Thread(target=loop,name='geo-monitor',daemon=True).start()
+    # Compatibility with the API entry point. Snapshot monitoring has no worker.
+    return None
 
 
 TEMPLATES={
