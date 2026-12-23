@@ -15,7 +15,7 @@ from urllib.parse import quote
 from . import study as f, specialist as lab, edition as ed, methods
 from .study import dump,digest,checked,now
 from .planning import plan_batches
-from . import question_skill as qs, blackboard as board
+from . import question_skill as qs, blackboard as board, strategy_press as press
 
 G=None
 workers=ThreadPoolExecutor(max_workers=4,thread_name_prefix='study')
@@ -259,6 +259,8 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a in press.ACTIONS:
+        return press.change(sys.modules[__name__],c,s,b)
     if a in board.ACTIONS:
         return board.change(sys.modules[__name__],c,p,s,b)
     if a in source_study.ACTIONS:
@@ -437,7 +439,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
-            checked(j['kind'] not in board.JOBS+br.JOBS+demand.JOBS+recall.JOBS+competition.JOBS+source_study.JOBS,'请从对应研究页新建调查')
+            checked(j['kind'] not in press.JOBS+board.JOBS+br.JOBS+demand.JOBS+recall.JOBS+competition.JOBS+source_study.JOBS,'请从对应研究页新建调查')
             checked(j['kind']!=monitor.JOB,'请新建快照，自动复用成功的判读')
             checked(j['kind'] not in rf.JOBS,'请在研究组合中按缺项继续')
             checked(j['kind'] not in standard.JOBS,'请用标准研究补齐缺少的主题')
@@ -513,7 +515,7 @@ def command(p,b):
                 if track:
                     board.setup(s)
                     start=len(s['cells'])
-                if b['action'] in ('snapshotCreate','researchDecision','demandHandoff')+board.NATIVE+board.ACTIONS:
+                if b['action'] in ('snapshotCreate','researchDecision','demandHandoff')+board.NATIVE+board.ACTIONS+press.ACTIONS:
                     checked(s.get('mission',{}).get('state') not in mission.LIVE,'工作台正在运行')
                     if b['action']=='demandHandoff':
                         s=demand.handoff(sys.modules[__name__],c,p,s,b)
@@ -674,6 +676,8 @@ def drain(sid):
                     window=max(1,min(3,int(os.getenv('GEO_V3_GROUPS','3'))))
                     ids=list(dict.fromkeys(x['qid'] for x in candidates))[:window]
                     batch=[x for x in candidates if x['qid'] in ids]
+                if j['kind']=='pressRead':
+                    batch=[x for x in queue if x['kind']=='pressRead' and x.get('press')==j['press']][:3]
                 if any(x.get('checkpoint') for x in batch):
                     batch=[j]
                 dispatch(c,s,batch)
@@ -738,6 +742,8 @@ def settle(sid,s,j):
 
 def execute(s,j,log):
     k=j['kind']
+    if k in press.JOBS:
+        return press.execute(sys.modules[__name__],s,j,log)
     if k in board.JOBS:
         return board.execute(G,s,j,log)
     if k in source_study.JOBS:
@@ -801,6 +807,8 @@ def execute(s,j,log):
 
 def merge(c,s,j,r):
     kind=j['kind']
+    if kind in press.JOBS:
+        return press.merge(sys.modules[__name__],c,s,j,r)
     if kind in board.JOBS:
         return board.merge(s,j,r)
     if kind in source_study.JOBS:
@@ -906,6 +914,7 @@ def view(p,sid,after=0):
         references=source_study.menu(s)+competition.menu(s)+recall.menu(s)+demand.menu(s)+br.menu(s)
         references=board.menu(s,references)
         s['boardHeads']=s.get('blackboard',{}).get('heads',{})
+        press.present(s)
         s.pop('blackboard',None)
         for field in ('sourceStudies','sourceFrames','competitions','recallStudies','demandRuns','demandLog','demandBindings'):
             s.pop(field,None)

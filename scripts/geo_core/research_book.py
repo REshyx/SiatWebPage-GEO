@@ -96,14 +96,14 @@ def render(s,r,book,draft):
             highlights.atlas(b,qs,data,plan)
         elif art and f['key']=='special':
             highlights.paired(b,qs,data)
-        elif f['key']=='recall' and rows:
+        elif f['key']=='recall' and rows and all(len(v)==6 and type(v[3])==type(v[5])==int for v in rows[1:]):
             vals=[(a+' · '+k,m,n) for a,k,_,n,_,m in rows[1:] if n]
             if vals:
                 b.bars('明确推荐占可判定首答的比例',vals,'各平台分开计算。没有可判定首答的分组不绘制。',share=True)
-        elif f['key']=='roles' and rows:
+        elif f['key']=='roles' and rows and all(len(v)==4 and type(v[1])==int for v in rows[1:]):
             b.bars('其他主体出现的原问覆盖',[(name,n,0) for name,n,_,_ in rows[1:7]],
                    '按涉及的未点名原问去重，展示研究表前六个对照主体。',spacing=20)
-        elif f['key']=='strategy' and rows:
+        elif f['key']=='strategy' and rows and all(len(v)==5 and all(type(n)==int for n in v[2:]) for v in rows[1:]):
             vals=[(t,wrong+miss+unknown,0) for t,_,wrong,miss,unknown in rows[1:9]]
             if any(n for _,n,_ in vals):
                 b.bars('待查事项在各情境的分布',vals,'按研究优先级排列。有误、缺席、待核分别计，一份回答可能触发多项。',spacing=19)
@@ -116,7 +116,7 @@ def render(s,r,book,draft):
         if rows and len(rows)>1:
             widths={2:[60,40],3:[46,27,27],4:[37,21,21,21],5:[26,29,15,15,15],6:[24,19,14,16,13,14]}
             # Fit a contiguous table excerpt in the remaining space. Preserve all rows in the snapshot.
-            width=widths[len(rows[0])]
+            width=widths.get(len(rows[0]),[100/len(rows[0])]*len(rows[0]))
             room=774-b.y-26-70
             take=0
             for row in rows[1:9]:

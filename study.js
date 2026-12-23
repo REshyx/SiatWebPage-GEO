@@ -20,13 +20,13 @@
   const search=v=>({ai_search:'豆包助手 · 有检索轨迹',ai_search_unconfirmed:'豆包助手 · 未确认检索',native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
   const channel=a=>a.provider==='doubao_app.ai_search'?'豆包助手联网':a.provider==='ark_web_search_options'?'豆包原搜索':short(a.model);
   const names={create:'委托',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',methods:'方法与工具',log:'记录'};
-  const tasks={boardRead:'研究 · 交叉研判',strategyDesign:'优化 · 实验设计',sourceRead:'信源 · 读取原页',sourceJudge:'信源 · 逐句核验',competeRead:'竞争 · 原答判读',competePage:'竞争 · 核对原页',recallRead:'召回 · 原答判读',recallExplain:'召回 · 情境对照',demandMap:'提问 · 需求归组',demandAudit:'提问 · 补题复核',brandSearch:'品牌公开检索',brandPage:'品牌原页核对',brandRead:'品牌诊断',snapshotRead:'快照判读',geoIndex:'回答向量化',geoVector:'语义检索',geoRerank:'候选重排',geoPlan:'研究取证计划',geoEditor:'总编复查计划',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
+  const tasks={pressPlan:'总编取证',pressRead:'分章研读',pressEdit:'跨章核查',pressPrint:'总策略排版',boardRead:'研究 · 交叉研判',strategyDesign:'优化 · 实验设计',sourceRead:'信源 · 读取原页',sourceJudge:'信源 · 逐句核验',competeRead:'竞争 · 原答判读',competePage:'竞争 · 核对原页',recallRead:'召回 · 原答判读',recallExplain:'召回 · 情境对照',demandMap:'提问 · 需求归组',demandAudit:'提问 · 补题复核',brandSearch:'品牌公开检索',brandPage:'品牌原页核对',brandRead:'品牌诊断',snapshotRead:'快照判读',geoIndex:'回答向量化',geoVector:'语义检索',geoRerank:'候选重排',geoPlan:'研究取证计划',geoEditor:'总编复查计划',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
   const failText=x=>x==='TimeoutError'?'接口超时，已发费用待核':x;
   const status={ready:'待规划',queued:'排队中',running:'执行中',paused:'已暂停',cancelled:'已取消',done:'本轮结束',failed:'失败',unknown:'待对账',blocked:'待补齐'};
   let project='',stage='',data={},s=null,tab='',timer=0,sequence=0,pending=false,current='',detail=null,draft={},lastError='';
   const labels=['未提及','提及','候选','明确推荐','劝退','主体待核','待复核'];
   const live=()=>['running','queued'].includes(s?.status)||s?.cells.some(j=>j.state==='running');
-  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced&&!['boardRead','strategyDesign'].includes(j.kind)&&!j.kind.startsWith('brand')&&!j.kind.startsWith('demand')&&!j.kind.startsWith('recall')&&!j.kind.startsWith('compete')&&!['sourceRead','sourceJudge'].includes(j.kind)&&j.kind!=='snapshotRead'&&!j.kind.startsWith('method')&&!j.kind.startsWith('std')&&!j.kind.startsWith('geo'))||[];
+  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced&&!['boardRead','strategyDesign'].includes(j.kind)&&!j.kind.startsWith('press')&&!j.kind.startsWith('brand')&&!j.kind.startsWith('demand')&&!j.kind.startsWith('recall')&&!j.kind.startsWith('compete')&&!['sourceRead','sourceJudge'].includes(j.kind)&&j.kind!=='snapshotRead'&&!j.kind.startsWith('method')&&!j.kind.startsWith('std')&&!j.kind.startsWith('geo'))||[];
   const answers=()=>Object.values(s?.answers||{}).sort((a,b)=>[a.qid,a.kind,a.model].join('|').localeCompare([b.qid,b.kind,b.model].join('|'),'en'));
   const manifest=()=>s?.manifests.at(-1);
   const next=()=>!s?'create':s.reports.length?'report':answers().length?'answer':s.pool.length?'sample':s.brief?'pool':'scope';
@@ -459,6 +459,8 @@
     if(s&&!snapshotPage&&!['blackboard','strategy','behavior','recall','roles','evidence'].includes(tab))h+=researchUI.cue(tab);
     if(s?.fromDemand&&['answer','sample','pool'].includes(tab))h+=card('提问洞察 · 独立诊断',note(s.fromDemand.title)+btn('demandBack','返回原委托的提问洞察'));
     if(s&&!(tab==='answer'&&detail)&&!(questions&&tab==='pool'))h+=window.Geo5?.extra(tab)||'';
+    if(s&&tab==='editions')h+=pressPanel();
+    if(s&&tab==='books')h+=card('GEO 总体策略报告',btn('tab','直接调查与编制',true,'editions'));
     if(tab==='blackboard')h+='';
     else if(snapshotPage)h+='<div id="geo-monitor" class="geom"></div>';
     else if(s&&tab==='evidence')h+='<div id="sr10"></div><details><summary>原始信源归并与其他研究记录</summary>'+researchUI.cue(tab)+Geo5.page(tab)+'</details>';
@@ -523,7 +525,54 @@
   function switchTab(key){
     if(dialog.open&&tab)remember();tab=key;detail=null;current='';lastError='';render(true);
   }
+  function pressPanel(){
+    const index=s.inquiry.index, count=answers().filter(x=>x.kind==='collect').length;
+    if(!count||s.mode!=='live')return card('GEO 总体策略报告',note('请选择含真实采集首答的委托。')+btn('tab','查看采集',false,'sample'));
+    const versions=s.pressVersions||[], frames=s.frames||[];
+    const select=(id,t,items)=>'<label>'+t+'<select id="st-'+id+'">'+items+'</select></label>';
+    const pick=(id,label,checked=false)=>'<label><input type="checkbox" id="st-'+id+'" '+(checked?'checked':'')+'> '+label+'</label>';
+    const report=(s.press||[]).map((r,i)=>{
+      const proof=r.proof, fields={title:'判断标题',decision:'业务取舍',case:'机会',alternative:'反例',pilot:'试点',identity:'品牌',competition:'竞争',source:'原页',repeat:'复测',stop:'停止条件',business:'经营指标',guard:'风险',lead:'开篇',finding:'原答对照',counter:'证据边界',action:'执行',test:'验收'};
+      const form=(obj,n)=>Object.entries(obj).filter(([key])=>fields[key]).map(([key,v])=>area('proof-'+i+'-'+n+'-'+key,fields[key],v,key==='title'?1:4)).join('');
+      return '<details class="st-line" '+(!i?'open':'')+'><summary>'+esc((r.editor||'调查中')+' · '+r.finished.length+'/'+r.topics.length+' 章 · '+r.id.slice(-6))+'</summary>'+
+        note([r.focus,r.version?'策略 '+r.version.slice(-6):'直接调查',r.frame||'未选快照'].join(' · '))+
+        r.tasks.map(j=>tag((j.topic||tasks[j.kind]||j.kind)+' · '+(status[j.state]||j.state)+(j.error?' '+j.error:''))).join(' ')+
+        '<details><summary>查看取证过程 · '+r.queries.length+' 项只读查询</summary>'+
+        r.queries.map(q=>'<details><summary>'+esc(JSON.stringify(q.query))+'</summary>'+note(q.error||q.excerpt||'无结果')+'</details>').join('')+
+        note('语义重排选中 '+(r.matched.join('、')||'无'))+'</details>'+
+        (r.report?links({id:r.report,pdf:true}):r.editor?
+          (proof?'<details><summary>审阅和编辑底稿</summary>'+form(proof.editor,'main')+r.topics.map((t,n)=>'<details><summary>'+esc(t)+'</summary>'+form(proof.chapters[t],n)+'</details>').join('')+'</details>':'')+
+          btn('pressPublish','按底稿排版 · 0 次调用',true,r.id):
+          btn('pressRetry','补齐缺项并出 PDF',false,r.id))+'</details>';
+    }).join('');
+    return card('GEO 总体策略报告',tag(count+' 份首答')+' '+tag(s.pressTopics+' 个主题')+' '+tag(frames.length+' 份监测快照')+
+      note('总编可直接查提问单、原答、复测、检索词、候选网址和正式引用。快照只读，策略版本仅用于本稿。')+
+      select('pressVersion','附加研究成果',opt('','仅从采集和所选快照调查')+versions.map(v=>opt(v.id,(v.head?'采用中':'候选或历史')+' · '+v.id.slice(-6)+' · '+v.summary.slice(0,42),v.head)).join(''))+
+      select('pressFrame','监测资料',opt('','不引用监测')+frames.map((v,i)=>opt(v.id,v.title+' · '+v.at.slice(0,10),!i)).join(''))+
+      area('pressFocus','希望深入调查的问题（可选）','',2)+
+      (index.enabled&&!index.warning?pick('pressRank','混合召回与重排 · 已索引 '+index.indexed+'/'+index.total,true):note(index.warning||'使用结构化查询和全文检索'))+
+      pick('pressProof','出 PDF 前停下审稿')+pick('pressHold','逐步确认任务')+
+      btn('strategyBook','调查并编制总策略',true)+btn('tab','查看或补充采集',false,'sample')+btn('tab','查看监测',false,'monitor')+
+      note('编制不会发起新一轮采集。需补采时，请单独选题并确认请求上限。')+report);
+  }
+  function pressAction(a,k){
+    const i=(s.press||[]).findIndex(r=>r.id===k), r=s.press[i];
+    if(a==='pressPublish'){
+      const edits={},chapters={};
+      if(r.proof){
+        const read=(fields,n)=>Object.fromEntries(Object.keys(fields).filter(key=>$('st-proof-'+i+'-'+n+'-'+key)).map(key=>[key,val('proof-'+i+'-'+n+'-'+key)]));
+        Object.assign(edits,read(r.proof.editor,'main'));
+        r.topics.forEach((t,n)=>{const c=read(r.proof.chapters[t],n);if(Object.entries(c).some(([key,v])=>v!==r.proof.chapters[t][key]))chapters[t]={...c,refs:[]};});
+      }
+      return send(a,{draft:k,edits,chapters,confirmed:true,calls:0});
+    }
+    const rank=r?r.retrieval==='rerank':$('st-pressRank')?.checked;
+    const calls=(r?r.topics.length-r.finished.length:s.pressTopics)+2+(rank?s.inquiry.index.batches+2:0);
+    const opts=r?{draft:k}:{version:val('pressVersion'),frame:val('pressFrame'),focus:val('pressFocus'),retrieval:rank?'rerank':'off',draftOnly:$('st-pressProof').checked,hold:$('st-pressHold').checked};
+    if(confirm('允许将本次选定资料和原始记录交给总编调查？最多 '+calls+' 次外部请求，包含'+(rank?'检索重排和':'')+'写作。不会新增采集或修改监测。'))return send(a,{...opts,calls,confirmed:true});
+  }
   async function act(a,k){
+    if(['strategyBook','pressPublish','pressRetry'].includes(a))return pressAction(a,k);
     if(a==='demandBack')return demandStage(s.fromDemand.stage,'behavior');
     if(a==='brReview')return researchDesk.finding(k);
     if(a.startsWith('geo'))return researchUI.act(a,k);

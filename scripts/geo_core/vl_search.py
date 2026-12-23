@@ -264,6 +264,8 @@ def change(w,c,s,b,project=None):
 
 
 def plan_for(s,j):
+    if j.get('press'):
+        return s.get('pressDrafts',{}).get(j['press'],{}).get('plan',{})
     if j.get('search'):
         x=s.get('geoSearch',{})
         return x if x.get('id')==j['search'] else {}

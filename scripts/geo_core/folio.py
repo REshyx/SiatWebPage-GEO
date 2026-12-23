@@ -309,7 +309,7 @@ class Book:
 
     def finish(self):
         # Additional contents pages are inserted before chapter starts are numbered.
-        per_page=18 if getattr(self,'compact_contents',False) else 16
+        per_page=getattr(self,'contents_limit',18) if getattr(self,'compact_contents',False) else 16
         extra=(max(1,len(self.contents))-1)//per_page
         if getattr(self,'compact_contents',False):
             per_page=(len(self.contents)+extra)//(extra+1)
