@@ -26,10 +26,12 @@ def full(s):
                 and sum(a['kind']=='repeat' for a in s['answers'].values())==24)
 
 
-def change(w,s,b):
+def change(w,s,b,c=None):
     action=b['action']
     live=s['mode']=='live'
-    retrieval=b.get('retrieval','off')
+    retrieval=b.get('retrieval',vl.default(w.G,s))
+    if action=='geoResume':
+        retrieval=s.get('geoPending',{}).get(b.get('run'),{}).get('retrieval','off')
     checked(retrieval in ('off','dense','hybrid','rerank'),'检索模式无效')
     if action=='geoProbe':
         r=latest(s,b.get('run'))
@@ -91,6 +93,10 @@ def change(w,s,b):
                 jobs.append(w.make('geoWrite',run=run,book=book,retrieval=retrieval))
             if full(s) and not d.get('art'):
                 jobs.append(w.make('geoArt',run=run,book=book))
+    if any(j['kind'] in ('geoVector','geoRerank') for j in jobs):
+        checked(vl.default(w.G,s)!='off','百炼不可用，请检查配置或选择本地检索')
+        if any(j['kind']=='geoVector' for j in jobs):
+            jobs=vl.index_jobs(w,c,s)+jobs
     checked(type(b.get('calls'))==int and b['calls']==len(jobs),'本次需确认 %d 次模型调用，请刷新核对'%len(jobs))
     if jobs:
         w.authorize(s,b,jobs)
@@ -107,6 +113,9 @@ def change(w,s,b):
 
 def blocked(s,j):
     k=j['kind']
+    if k!='geoIndex' and j.get('grant') and any(x['kind']=='geoIndex' and x.get('grant')==j['grant']
+                                                   and x['state']!='done' for x in s['cells']):
+        return True
     if k in vl.JOBS:
         return vl.blocked(s,j)
     if k in ('geoAnalyse','geoWrite') and j.get('retrieval','off')!='off':
@@ -229,14 +238,21 @@ def merge(w,c,s,j,result):
         s.get('geoDrafts',{}).pop(j['run']+j['book'],None)
 
 
-def present(s):
+class _Preview:
+    @staticmethod
+    def make(kind,**kw):
+        return dict(kind=kind,**kw)
+
+
+def present(s,batches=0):
     runs=s.pop('researchRuns',[])
     pending=s.pop('geoPending',{})
     h=iq.fingerprint(s) if runs or pending else ''
     resume=[]
     for run,p in pending.items():
         if (p['hash']==h and not any(x['kind']=='geoJudge' and x.get('run')==run and x['state']!='done' for x in s['cells'])):
-            cost=sum(1+int(keys[0] not in p['plans'])+len(vl.remaining(p['plans'].get(keys[0],{}),p.get('retrieval','off'))) for keys in units(p['keys'],p['depth']) if keys[0] not in p['finished'])
+            todo=research_jobs(_Preview,run,p)
+            cost=len(todo)+(batches if any(j['kind']=='geoVector' for j in todo) else 0)
             resume.append(dict(run=run,keys=p['keys'],cost=cost,at=p['at'],focus=p['focus']))
 
     s['inquiry']=dict(resume=resume,modules=iq.MODULES,judgeKeys=sorted(iq.ROLE_MODULES),pending=len(iq.pending(s)),batch=BATCH,illustrate=full(s),

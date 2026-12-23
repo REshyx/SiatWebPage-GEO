@@ -166,6 +166,20 @@ def fuse(lexical,dense):
 JOBS=('geoIndex','geoVector','geoRerank')
 
 
+# Only standard launches need a reservation before the answers exist.
+INDEX_RESERVE=24
+
+
+def default(g,s):
+    return 'rerank' if s['mode']=='live' and getattr(g,'DASHSCOPE_KEY','') else 'off'
+
+
+def index_jobs(w,c,s):
+    docs=documents(s)
+    return [w.make('geoIndex',codes=group,model=EMBED,seal=digest([docs[x] for x in group]))
+            for group in batches(docs,cache(c,s['id'],docs))]
+
+
 def status(c,g,s):
     docs=documents(s)
     existing=cache(c,s['id'],docs)
@@ -176,7 +190,7 @@ def status(c,g,s):
         warning=str(e)
         cost=0
     return dict(total=len(docs),indexed=len(existing),batches=cost,warning=warning,
-                enabled=bool(getattr(g,'DASHSCOPE_KEY','')) and s['mode']=='live')
+                enabled=default(g,s)!='off',default='off' if warning else default(g,s),reserve=INDEX_RESERVE)
 
 
 def remaining(plan,mode):
@@ -225,10 +239,10 @@ def image_query(g,p,name):
 def change(w,c,s,b,project=None):
     checked(getattr(w.G,'DASHSCOPE_KEY','') and s['mode']=='live','百炼不可用')
     docs=documents(s)
-    existing=cache(c,s['id'],docs)
     if b['action']=='geoIndex':
-        tasks=[w.make('geoIndex',codes=group,model=EMBED,seal=digest([docs[x] for x in group])) for group in batches(docs,existing)]
+        tasks=index_jobs(w,c,s)
     else:
+        existing=cache(c,s['id'],docs)
         image=b.get('image')
         if image:
             checked(project and w.marker(project)==s['project'],'项目已变化')

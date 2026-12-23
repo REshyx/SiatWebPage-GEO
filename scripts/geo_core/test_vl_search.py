@@ -61,6 +61,23 @@ class Search(unittest.TestCase):
         self.assertEqual(r['size'],8)
         self.assertEqual(r['final'],r['pool'][::-1])
 
+    def test_default_cold_resume(self):
+        s=self.s
+        b=dict(action='geoRun',mode='analyse',keys=['behavior'],calls=5)
+        with self.assertRaises(ValueError):
+            w.change(self.c,None,s,dict(b,calls=4))
+        w.change(self.c,None,s,b)
+        ix,a,v,r,end=s['cells'][-5:]
+        self.assertEqual([j['kind'] for j in [ix,a,v,r,end]],['geoIndex','geoPlan','geoVector','geoRerank','geoAnalyse'])
+        self.assertTrue(flow.blocked(s,a))
+        self.complete(ix)
+        for j in (a,v,r,end):
+            j['state']='blocked'
+        s['status']='done'
+        w.change(self.c,None,s,dict(action='geoResume',run=a['run'],calls=4))
+        self.assertEqual(s['cells'][-4]['kind'],'geoPlan')
+        self.assertEqual(s['cells'][-2]['kind'],'geoRerank')
+
     def test_paid_plan(self):
         s=self.s
         self.index()
@@ -85,7 +102,7 @@ class Search(unittest.TestCase):
         w.change(self.c,None,s,dict(action='geoRun',mode='local',keys=['behavior'],calls=0))
         run=s['researchRuns'][0]['id']
         with patch.object(flow.folio,'available',return_value=True):
-            w.change(self.c,None,s,dict(action='geoReport',run=run,books=['insight'],calls=4,retrieval='rerank'))
+            w.change(self.c,None,s,dict(action='geoReport',run=run,books=['insight'],calls=4))
         a,v,r,end=s['cells'][-5:-1]
         self.assertEqual(end['kind'],'geoWrite')
         with patch.object(study,'ask',return_value=dict(plans=[dict(key='insight',hypothesis='核对需求',semanticQuery='取衣',queries=[dict(op='read',code='E01')])])):

@@ -253,8 +253,8 @@
       (first?'<details><summary>按报告编号查原答 · '+(first+again)+' 份</summary>'+
         note('A 为 DeepSeek，B 为千问，C 为豆包。带 R 的编号为复测。')+
         m.rows.map(q=>'<p>'+esc(q.text)+'</p>'+rows.filter(a=>a.qid===q.id&&bookCode(a)).sort((a,b)=>bookCode(a).localeCompare(bookCode(b))).map(a=>btn('stdEvidence',bookCode(a),false,a.id)).join('')).join('')+'</details>':'')+
-      (!m.started?note('默认研究六个方向，含 120 次采集、24 次复测、最多 24 次补标、2 次联合研判及 6 次双册取证、写作与设计。也可只采集，再到研究组合选方向。'):'')+
-      (live()?note('正在执行，可在记录中查看进度。'):!m.started?researchUI.preset()+btn('standardLaunch','完整研究与双册 · 最多 176 次',true)+btn('stdStart','按清单采集 · 120 次',true):
+      (!m.started?note('默认研究六个方向，含 120 次采集、24 次复测、最多 24 次补标、2 次联合研判及 6 次双册取证、写作与设计。'+(s.inquiry.index?.enabled?'默认混合召回和重排，联合研判和双册共增加 6 次。索引预留最多 '+s.inquiry.index.reserve+' 次，按缺项实际调用。':'')+'也可只采集，再到研究组合选方向。'):'')+
+      (live()?note('正在执行，可在记录中查看进度。'):!m.started?researchUI.preset()+btn('standardLaunch','完整研究与双册',true)+btn('stdStart','按清单采集 · 120 次',true):
        first<120||again>0&&again<24?note('请在记录里重试尚未取得回答的任务。')+(retry.length?btn('stdRetry','豆包原生搜索补采 · '+retry.length+' 次'):''):
        !again?btn('standardRepeat','重点题同模型复测 · 24 次',true):
        s.pendingStandard!=null?btn('standardReports','续做旧版报告 · '+n+' 次',true):btn('tab','查看研究与生成报告',true,'inquiry'))+

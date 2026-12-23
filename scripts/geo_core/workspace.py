@@ -256,11 +256,8 @@ def change(c,p,s,b):
         import sys
         return vl.change(sys.modules[__name__],c,s,b,p)
     if a in ('geoRun','geoReport','geoProbe','geoResume'):
-        if b.get('retrieval','off')!='off':
-            info=vl.status(c,G,s)
-            checked(info['enabled'] and info['indexed']==info['total'] and info['total']>0,'需要百炼和完整索引')
         import sys
-        return rf.change(sys.modules[__name__],s,b)
+        return rf.change(sys.modules[__name__],s,b,c)
     if a in ('standardPlan','standardLaunch','standardQuestions','standardRepeat','standardReports'):
         import sys
         checked(s['mode']=='live','仅支持在线委托')
@@ -282,7 +279,7 @@ def change(c,p,s,b):
             return standard.begin(sys.modules[__name__],s,b)
         standard.records(s)
         return rf.change(sys.modules[__name__],s,dict(b,action='geoRun',mode='review',
-                         keys=list(rf.iq.MODULES),books=list(rf.VOLUMES)))
+                         keys=list(rf.iq.MODULES),books=list(rf.VOLUMES)),c)
     if a=='standardRepeat':
         import sys
         return authorize(s,b,standard.repeat_jobs(sys.modules[__name__],s))
@@ -537,7 +534,7 @@ def drain(sid):
                     s.update(status='done',rev=s['rev']+1)
                     flow=s.get('standardFlow',{})
                     if flow.get('phase') in ('collect','repeat','reports') and flow['grant']==s.get('taskId'):
-                        director.advance(sys.modules[__name__],s)
+                        director.advance(sys.modules[__name__],s,c)
                         save(c,s,'标准研究 · '+flow['phase'])
                         if s['status']=='queued':
                             continue
@@ -804,8 +801,9 @@ def view(p,sid,after=0):
             return response
         s=get(c,sid or response['stages'][0]['id'],project)
         s.pop('featureDraft',None)
-        rf.present(s)
-        s['inquiry']['index']=vl.status(c,G,s)
+        index=vl.status(c,G,s)
+        rf.present(s,index['batches'])
+        s['inquiry']['index']=index
         s['inquiry']['images']=[name for name in response['files'] if name.lower().endswith(('.jpg','.jpeg','.png','.webp'))]
         if s.get('geoSearch'):
             s['geoSearch'].pop('projectName',None)

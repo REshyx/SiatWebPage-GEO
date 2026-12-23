@@ -50,17 +50,21 @@ def launch(w,c,p,s,b):
     focus=b.get('focus','')
     checked(mode in ('analyse','review') and isinstance(focus,str) and len(focus)<=300,'请核对研究设置')
     depth=b.get('depth','joint')
-    cap=(CALLS if mode=='review' and set(keys)&rf.iq.ROLE_MODULES else BASE_CALLS)+2*(len(rf.units(keys,depth))-1)
+    retrieval=b.get('retrieval',rf.vl.default(w.G,s))
+    checked(retrieval=='off' or rf.vl.default(w.G,s)!='off','百炼不可用')
+    extra=len(rf.vl.remaining({},retrieval))*(len(rf.units(keys,depth))+len(rf.VOLUMES))
+    reserve=rf.vl.INDEX_RESERVE if extra else 0
+    cap=extra+reserve+(CALLS if mode=='review' and set(keys)&rf.iq.ROLE_MODULES else BASE_CALLS)+2*(len(rf.units(keys,depth))-1)
     checked(m.get('standard') and not m.get('started') and b.get('confirmed') is True and
             b.get('calls')==cap and b.get('manifest')==m['id'],'请确认完整标准研究题单和请求总量')
     used=sum(bool(j.get('attempt')) for j in s['cells'])
     checked(used+cap<=int(os.getenv('GEO_V3_STAGE_CALLS','240')),'剩余次数不足，请分步执行')
     checked(os.getenv('GEO_V3_REPORT','on')=='on' and feature.folio.available(),'报告组件未就绪')
     w.change(c,p,s,dict(action='start',manifest=m['id'],calls=120))
-    s['standardFlow']=dict(manifest=m['hash'],phase='collect',grant=s['taskId'],cap=cap,at=now(),depth=depth,keys=keys,mode=mode,focus=focus)
+    s['standardFlow']=dict(manifest=m['hash'],phase='collect',grant=s['taskId'],cap=cap,retrieval=retrieval,reserve=reserve,at=now(),depth=depth,keys=keys,mode=mode,focus=focus)
 
 
-def advance(w,s):
+def advance(w,s,c=None):
     flow=s['standardFlow']
     jobs=[j for j in s['cells'] if j.get('grant')==flow['grant']]
     if not jobs or any(j['state']!='done' for j in jobs):
@@ -79,9 +83,14 @@ def advance(w,s):
             labels=flow['mode']=='review' and set(keys)&rf.iq.ROLE_MODULES
             count=(len(rf.iq.pending(s))+rf.BATCH-1)//rf.BATCH if labels else 0
             count+=BASE_CALLS-144+2*(len(rf.units(keys,flow.get('depth','joint')))-1)
+            retrieval=flow.get('retrieval','off')
+            if retrieval!='off':
+                batches=len(rf.vl.index_jobs(w,c,s))
+                checked(batches<=flow['reserve'],'索引批次超过预留，请在研究组合确认实际调用次数')
+                count+=batches+len(rf.vl.remaining({},retrieval))*(len(rf.units(keys,flow['depth']))+len(rf.VOLUMES))
             checked(count<=flow['cap']-144,'原授权范围不足，请到研究组合重新确认')
             rf.change(w,s,dict(action='geoRun',keys=keys,depth=flow.get('depth','joint'),mode=flow['mode'],focus=flow['focus'],
-                               books=list(rf.VOLUMES),calls=count))
+                               books=list(rf.VOLUMES),retrieval=retrieval,calls=count),c)
             flow.update(phase='reports',grant=s['taskId'])
         else:
             flow['phase']='done'

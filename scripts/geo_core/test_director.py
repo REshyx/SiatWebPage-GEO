@@ -1,4 +1,5 @@
 import unittest
+import sqlite3
 from unittest.mock import patch
 from types import SimpleNamespace
 from . import standard as st,workspace as w,director as d,artdesk
@@ -18,7 +19,7 @@ class StandardCommission(unittest.TestCase):
         with patch.object(w,'G',self.g),patch.object(d,'ask',return_value=self.test_data),patch.object(w.feature.folio,'available',return_value=True):
             rows=d.propose(self.g,s,dict(model=s['models'][0]),{})
             self.assertFalse(s['manifests'])
-            s['cells'].append(dict(kind='stdQuestions',state='done'))
+            s['cells'].append(dict(id='draft',kind='stdQuestions',state='done'))
             st.freeze(w,s,dict(queries=rows))
             args=dict(action='standardLaunch',calls=selection.pop("cap",d.CALLS),confirmed=False,**selection,manifest=s['manifests'][0]['id'])
             with self.assertRaises(ValueError):
@@ -35,7 +36,7 @@ class StandardCommission(unittest.TestCase):
                 s['answers'][j['id']]=dict(j,question=j['text'],answer=t,sha=digest(t),truncated=False,at='now',refs=[],searchMode='unconfirmed')
         s['status']='done'
         with patch.object(w.feature.folio,'available',return_value=True):
-            d.advance(w,s)
+            d.advance(w,s,getattr(self,'c',None))
 
     def test_waves(self):
         self.launch()
@@ -61,6 +62,29 @@ class StandardCommission(unittest.TestCase):
         job=next(j for j in self.s['cells'] if j['kind']=='geoAnalyse')
         self.assertEqual(job['keys'],['behavior','evidence'])
         self.assertFalse(any(j['kind']=='geoJudge' for j in self.s['cells']))
+
+    def test_default_rerank(self):
+        self.g.DASHSCOPE_KEY='stub'
+        self.c=sqlite3.connect(':memory:')
+        self.addCleanup(self.c.close)
+        with patch.object(w,'G',self.g):
+            self.launch(cap=d.CALLS+6+24)
+            self.finish()
+            self.finish()
+        self.assertEqual(self.s['standardFlow']['retrieval'],'rerank')
+        self.assertEqual([r['reserved'] for r in self.s['grants']],[120,24,39])
+        for kind,n in [('geoIndex',1),('geoVector',3),('geoRerank',3)]:
+            self.assertEqual(sum(j['kind']==kind for j in self.s['cells']),n)
+        first=next(j for j in self.s['cells'] if j['kind']=='geoJudge')
+        self.assertTrue(d.rf.blocked(self.s,first))
+
+    def test_opt_out(self):
+        self.g.DASHSCOPE_KEY='stub'
+        self.launch(retrieval='off')
+        self.finish()
+        self.finish()
+        self.assertEqual(self.s['standardFlow']['retrieval'],'off')
+        self.assertEqual(self.s['grants'][-1]['reserved'],32)
 
     def test_stop(self):
         self.launch()
