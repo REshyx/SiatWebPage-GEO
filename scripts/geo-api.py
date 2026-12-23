@@ -16,7 +16,7 @@ import shutil
 import socket
 import sys
 import uuid
-from geo_core import config, access, observations as obs, workspace as v3, office, consult, content as studio
+from geo_core import native_sources as ns, config, access, observations as obs, workspace as v3, office, consult, content as studio
 import threading
 import time
 import urllib.error
@@ -4362,41 +4362,6 @@ def provider_post(url: str, key: str, payload: dict, timeout: float = 300.0, *, 
         raise RuntimeError("HTTP %s: %s" % (err.code, detail)) from err
 
 
-def _native_citations(annotations) -> list[dict]:
-    rows: list[dict] = []
-    for item in annotations or []:
-        if not isinstance(item, dict):
-            continue
-        cite = item.get("url_citation") if item.get("type") == "url_citation" else item
-        if not isinstance(cite, dict):
-            continue
-        url = str(cite.get("url") or "")
-        if not url:
-            continue
-        start = cite.get("start_index")
-        rows.append({
-            "url": url,
-            "title": str(cite.get("title") or ""),
-            "start": int(start) if isinstance(start, int) and not isinstance(start, bool) else -1,
-        })
-    return rows
-
-
-def _native_calls(server_tool_calls) -> list[dict]:
-    calls: list[dict] = []
-    for step in server_tool_calls or []:
-        for call in (step or {}).get("calls") or []:
-            action = call.get("action") or {}
-            calls.append({
-                "name": str(call.get("type") or "web_search"),
-                "args": action,
-                "ok": call.get("status") != "failed",
-                "ms": 0,
-                "summary": ("%s %s" % (action.get("type") or "", action.get("queries") or action.get("url") or ""))[:160],
-            })
-    return calls
-
-
 _assistant_gate = threading.Lock()
 _assistant_last = 0.0
 
@@ -4409,39 +4374,6 @@ def _wait_for_ark_assistant():
         if wait > 0:
             time.sleep(wait)
         _assistant_last = time.monotonic()
-
-
-def parse_doubao_search(data: dict) -> dict:
-    """助手检索卡是候选资料，不绑定到回答中的具体主张。"""
-    texts, trace, sources = [], [], []
-    seen = set()
-    for item in data.get("output") or []:
-        if item.get("type") != "doubao_app_call" or item.get("feature") != "ai_search":
-            continue
-        if item.get("status") != "completed":
-            raise RuntimeError("豆包助手联网调用未完成，请核对调用记录")
-        for block in item.get("blocks") or []:
-            if block.get("type") == "output_text" and block.get("text"):
-                texts.append(block["text"])
-            elif block.get("type") == "search":
-                results = block.get("results") or []
-                trace.append(dict(name="doubao_app.ai_search", ok=True, ms=0,
-                                  args=dict(queries=block.get("queries") or [], results=len(results)),
-                                  summary=str(block.get("summary") or "")[:200]))
-                for row in results:
-                    card = row.get("text_card") or {}
-                    url = str(card.get("url") or "").strip()
-                    if not url.startswith(("https://", "http://")) or url in seen:
-                        continue
-                    seen.add(url)
-                    sources.append(dict(url=url, title=str(card.get("title") or "")[:180],
-                                        start=-1, depth="retrieved"))
-    answer = "\n".join(texts).strip()
-    if not answer or data.get("status") not in ("completed", "incomplete"):
-        raise RuntimeError("豆包助手未返回有效的 ai_search 回答，未切换搜索渠道")
-    return dict(answer=answer, trace=trace, toolCalls=len(trace), nativeCitations=sources,
-                usage=data.get("usage") or {}, truncated=data["status"] == "incomplete",
-                numbers={}, searched=[], fetched=[], reads=[], native="doubao_app.ai_search")
 
 
 def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
@@ -4458,18 +4390,7 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
             "stream": False,
         }
         data = provider_post(route["base"] + "/chat/completions", route["key"], payload)
-        msg = ((data.get("choices") or [{}])[0].get("message") or {})
-        calls = _native_calls(msg.get("server_tool_calls"))
-        return {
-            "answer": str(msg.get("content") or "").strip(),
-            "trace": calls,
-            "toolCalls": len(calls),
-            "nativeCitations": _native_citations(msg.get("annotations")),
-            "numbers": {}, "searched": [], "fetched": [], "reads": [],
-            "usage": data.get("usage", {}),
-            "truncated": (data.get("choices") or [{}])[0].get("finish_reason")=="length",
-            "native": "deepseek_server_tool",
-        }
+        return ns.parse(ns.DS, payload, data, query)
     if kind == "dashscope_responses":
         payload = {
             "model": route["model"],
@@ -4477,45 +4398,10 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
             "tools": [{"type": "web_search"}],
             "stream": False,
         }
-        if scope.get("lightQuery"):
+        if scope.get("lightQuery") and scope.get("qwenSearch") != "auto":
             payload["enable_thinking"] = False
-        data = provider_post(route["base"] + "/responses", route["key"], payload, timeout=120 if scope.get("lightQuery") else 300)
-        texts: list[str] = []
-        calls: list[dict] = []
-        cites: list[dict] = []
-        seen: set[str] = set()
-        for item in data.get("output") or []:
-            if item.get("type") == "web_search_call":
-                action = item.get("action") or {}
-                calls.append({
-                    "name": "web_search",
-                    "args": {"queries": action.get("queries") or []},
-                    "ok": item.get("status") != "failed",
-                    "ms": 0,
-                    "summary": " / ".join(action.get("queries") or [])[:160],
-                })
-                for source in action.get("sources") or []:
-                    if len(cites) >= 30:
-                        break
-                    url = str((source or {}).get("url") or "")
-                    if not url or url in seen:
-                        continue
-                    seen.add(url)
-                    cites.append({"url": url, "title": "", "start": -1, "depth": "retrieved"})
-            elif item.get("type") == "message":
-                for part in item.get("content") or []:
-                    if part.get("text"):
-                        texts.append(str(part["text"]))
-        return {
-            "answer": "\n".join(texts).strip(),
-            "trace": calls,
-            "toolCalls": len(calls),
-            "nativeCitations": cites,
-            "numbers": {}, "searched": [], "fetched": [], "reads": [],
-            "usage": data.get("usage", {}),
-            "truncated": data.get("status")=="incomplete",
-            "native": "dashscope_responses_web_search",
-        }
+        data = provider_post(route["base"] + "/responses", route["key"], payload, timeout=120 if payload.get("enable_thinking") is False else 300)
+        return ns.parse(ns.QW, payload, data, query)
     if kind == "ark_plugin" and scope.get("arkSearch") == "ai_search":
         payload = {"model": route["model"], "input": ask, "stream": False,
                    "tools": [{"type": "doubao_app", "feature": {"ai_search": {"type": "enabled"}}}]}
@@ -4527,7 +4413,7 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
             if "ToolNotOpen" in str(err):
                 raise RuntimeError("请在火山方舟开通 Managed Agents（豆包助手）或另选原搜索") from err
             raise
-        return parse_doubao_search(data)
+        return ns.parse(ns.APP, payload, data, query)
     if kind == "ark_plugin":
         payload = {
             "model": route["model"],
@@ -4542,42 +4428,10 @@ def research_native(model: str, query: str, mode: str, scope: dict) -> dict:
             if "ToolNotOpen" in text or "not activated" in text:
                 raise RuntimeError("豆包官方联网未开通（需在方舟控制台开通联网搜索组件）") from err
             raise
-        texts: list[str] = []
-        calls: list[dict] = []
-        cites: list[dict] = []
-        seen: set[str] = set()
-        for item in data.get("output") or []:
-            if item.get("type") == "web_search_call":
-                action = item.get("action") or {}
-                calls.append({
-                    "name": "web_search",
-                    "args": action,
-                    "ok": item.get("status") != "failed",
-                    "ms": 0,
-                    "summary": str(action.get("query") or "")[:160],
-                })
-            elif item.get("type") == "message":
-                for part in item.get("content") or []:
-                    if part.get("text"):
-                        texts.append(str(part["text"]))
-                    for ann in part.get("annotations") or []:
-                        url = str(ann.get("url") or "")
-                        if not url or url in seen:
-                            continue
-                        seen.add(url)
-                        cites.append({"url": url, "title": str(ann.get("title") or ""), "start": -1})
-        if not cites and not scope.get("allowUncited"):
+        result = ns.parse(ns.WEB, payload, data, query)
+        if not result["observation"]["cited"] and not scope.get("allowUncited"):
             raise RuntimeError("豆包官方联网没有返回引用（组件可能未开通）")
-        return {
-            "answer": "\n".join(texts).strip(),
-            "trace": calls,
-            "toolCalls": len(calls),
-            "nativeCitations": cites,
-            "numbers": {}, "searched": [], "fetched": [], "reads": [],
-            "usage": data.get("usage", {}),
-            "truncated": data.get("status")=="incomplete",
-            "native": "ark_web_search_options",
-        }
+        return result
     raise RuntimeError("这个模型没有内建联网")
 
 
@@ -4609,17 +4463,21 @@ def research_citations(answer: str, result: dict) -> list[dict]:
         rows.append(row)
         by_url[url] = row
 
-    # 助手的一次检索就可能超过 40 条，按 URL 合并全部候选。
-    limit = None if result.get("native") == "doubao_app.ai_search" else 40
-    for row in (result.get("nativeCitations") or [])[:limit]:
-        add(row.get("url"), row.get("start", -1), "native", row.get("depth") or "cited", None, row.get("title"))
+    for row in result.get("nativeCitations") or []:
+        url = row.get("url")
+        add(url, row.get("start", -1), "native", row.get("depth") or "cited", None, row.get("title"))
+        if url in by_url:
+            by_url[url].update({k: row[k] for k in ("retrieval", "spans", "snippet") if k in row})
     for num, info in numbers.items():
         pos = answer.find("[%s]" % num)
         if pos < 0:
             continue
         add(info.get("url"), pos, "search", "cited", info.get("authority"), info.get("title"))
     for url, start in url_spans(answer):
-        add(url, start, "text", "cited")
+        if url in by_url:
+            by_url[url]["textStart"] = start
+        else:
+            add(url, start, "text", "cited")
     for row in result.get("fetched") or []:
         url = str(row.get("url") or "")
         if not row.get("ok"):

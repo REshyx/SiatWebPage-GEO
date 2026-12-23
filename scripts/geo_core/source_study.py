@@ -34,6 +34,8 @@ def channel(host,kind):
     return ch
 
 def hints(a):
+    if a.get('observation',{}).get('version'):
+        return a['observation']['returnedPrefer']
     qs=[q for t in a.get('trace',[]) if isinstance(t,dict) and isinstance(t.get('args'),dict) for q in (t['args'].get('queries') or []) if isinstance(q,str)]
     return sorted(set(x.lower().removeprefix('www.') for q in qs for x in re.findall(r'(?i)\bprefer:([a-z0-9.-]+\.[a-z]{2,})',q)))
 
@@ -66,7 +68,7 @@ def seed(s,b):
     for x in co.project(d,s):
         a=co.info(s,x)
         row={k:x.get(k) for k in ('code','aid','qid','model','scope','group','question','targetRole','valid','quote','truncated')}
-        row.update(mode=a.get('mode','未知'),search=a.get('searchMode','未知'),prefer=hints(a),links=[],peers=[])
+        row.update(mode=a.get('mode','未知'),search=a.get('searchMode','未知'),prefer=hints(a),observation=a.get('observation',{}),links=[],peers=[])
         seen=set()
         for r in a.get('refs',[]):
             k=register(r.get('url'),r.get('title'),r.get('type'))
@@ -74,9 +76,15 @@ def seed(s,b):
             pos=r.get('start',-1)
             if layer!=LAYERS[0] or type(pos)!=int or not 0<=pos<len(a['answer']):
                 pos=-1
-            if k and (k,layer,pos) not in seen:
-                row['links'].append(dict(id=k,layer=layer,pos=pos))
-                seen.add((k,layer,pos))
+            paths=[(layer,pos,end) for pos,end in r.get('spans',[])] or [(layer,pos,-1)]
+            if r.get('retrieval'):
+                paths.append((LAYERS[1],-1,-1))
+            if 'textStart' in r:
+                paths.append((LAYERS[2],-1,-1))
+            for via,start,end in paths:
+                if k and (k,via,start,end) not in seen:
+                    row['links'].append(dict(id=k,layer=via,pos=start,end=end))
+                    seen.add((k,via,start,end))
         for y in x['options']:
             row['peers'].append({k:y[k] for k in ('canonical','name','role','quote','reason','rank')})
             if y.get('check'):

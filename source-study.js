@@ -179,11 +179,11 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
     const original=x.peers.map(y=>`<p><b>${e(y.canonical)} · ${e(y.role)}</b>　${e(y.reason)}</p><blockquote>${e(y.quote)}</blockquote>`).join('');
     return menu('code','问题与平台',data.map(x=>[x.code,x.code+' · '+x.model+' · '+x.question]),code)+
       `<div class="co-tools">${data.filter(z=>z.qid===x.qid).map(z=>btn('open',z.model+' · '+z.code,z.code,z===x?'on':'')).join('')}</div>
-      <h3>${e(x.question)}</h3><p>${e(x.model)} · ${e(x.search)}　${tag(d.brand+' · '+x.targetRole)} ${e(x.prefer.map(h=>'prefer:'+h).join(' '))}</p>
+      <h3>${e(x.question)}</h3><p>${e(x.model)} · ${e(x.search)}　${tag(d.brand+' · '+x.targetRole)} ${e((x.prefer.length?(x.observation?.version?'检索返回 · ':'历史轨迹 · '):'')+x.prefer.map(h=>'prefer:'+h).join(' '))}</p>
       ${original?detail('同答对手与竞争理由 · '+x.peers.length,original):''}
       ${p?menu('page','关联页面 · '+ks.length,ks.map(k=>[k,origin(x,k)+' · '+v.pages[k].host+' · '+(v.pages[k].title||v.pages[k].url).slice(0,90)]),key):''}
       <div class="co-split"><section><h4>原始首答 · ${e(x.code)}</h4>
-      ${pos.length?'<p>接口偏移 '+pos.join('、')+'，仅用于定位附近文字。零偏移不绑定具体句子。</p>':''}
+      ${pos.length?'<p>接口偏移 '+pos.join('、')+'，仅用于定位附近文字。完整区间按平台标注高亮，缺少终点时不推断范围。</p>':''}
       <pre id="sr-raw">${v.stale?e(x.quote):'正在取回原文…'}</pre></section>
       <section><h4>信源内容</h4>${p?`<p>${url(p)}</p><p>${tag(origin(x,key))} ${tag(c?.status||'未读取')} ${e(p.channel)} · ${e(p.host)}</p>
       <small>${e(c?.source)}　${e(c?.at?.slice(0,10))}　${e(c?.error)}</small>
@@ -214,9 +214,11 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
         if(token!==seq)return;
         const t=r.text;
         pre.textContent=t;
-        const pos=draft?t.indexOf(draft.claim):row(code).links.find(z=>z.id===key&&z.pos>0)?.pos;
+        const link=row(code).links.find(z=>z.id===key&&z.end>z.pos&&z.pos>=0);
+        const idx=n=>Array.from(t).slice(0,n).join('').length;
+        const pos=draft?t.indexOf(draft.claim):link?idx(link.pos):-1;
         if(pos>=0){
-          const end=pos+(draft?.claim?.length||65);
+          const end=draft?pos+draft.claim.length:idx(link.end);
           pre.innerHTML=e(t.slice(0,pos))+'<mark>'+e(t.slice(pos,end))+'</mark>'+e(t.slice(end));
           pre.scrollTop=Math.max(0,pre.querySelector('mark').offsetTop-65);
         }

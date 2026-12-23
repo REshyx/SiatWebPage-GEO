@@ -2,7 +2,7 @@
 import re
 import json
 from collections import Counter
-from .study import checked,digest,named
+from .study import checked,digest,named,plan_hash
 
 TYPES=('求推荐','了解','比较','核实','操作','售后','询价')
 
@@ -53,7 +53,7 @@ def freeze(w,s,b):
 
 def plan(s):
     m=checked((s.get('manifests') or [None])[-1],'没有清单')
-    checked(m.get('standard') and m.get('started') and digest([m['rows'],m['models'],m['seed'],m['arkSearch']])==m['hash'],'标准清单未启动或已变更')
+    checked(m.get('standard') and m.get('started') and plan_hash(m)==m['hash'],'标准清单未启动或已变更')
     return m
 
 

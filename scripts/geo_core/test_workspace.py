@@ -249,6 +249,11 @@ class TestStage(TestCase):
         plan['arkSearch']='ai_search'
         with self.assertRaisesRegex(ValueError,'清单不一致'):
             w.change(None,self.p,s,dict(action='start',manifest=m['id'],calls=m['calls']))
+        plan['arkSearch']='web_search'
+        plan['qwenSearch']='light'
+        with self.assertRaisesRegex(ValueError,'清单不一致'):
+            w.change(None,self.p,s,dict(action='start',manifest=m['id'],calls=m['calls']))
+        del plan['qwenSearch']
         del plan['arkSearch']
         plan['hash']=f.digest([plan['rows'],plan['models'],plan['seed']])
         w.change(None,self.p,s,dict(action='start',manifest=m['id'],calls=m['calls']))

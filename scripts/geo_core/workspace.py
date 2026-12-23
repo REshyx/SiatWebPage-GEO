@@ -220,9 +220,14 @@ def freeze_plan(s,b,rows,pool,exclude,seed,extra):
     scope='仅原问 · 原生搜索可用'
     if any(model.startswith('ark/') for model in targets):
         scope+=' · '+('豆包助手联网' if ark=='ai_search' else '豆包原搜索')
-    return dict(**extra,id=uid('plan'),at=now(),arkSearch=ark,rows=rows,seed=seed,models=targets,batches=[list(v.query_ids) for v in batches],
-                calls=sum(v.calls for v in batches),mode='native',scope=scope,hash=digest([rows,targets,seed,ark]),
+    qwen=f.qwen_search(b)
+    if any(model.startswith('qwen/') for model in targets):
+        scope+=' · 千问'+('平台默认' if qwen=='auto' else '轻量复测')
+    plan=dict(**extra,id=uid('plan'),at=now(),arkSearch=ark,qwenSearch=qwen,rows=rows,seed=seed,models=targets,batches=[list(v.query_ids) for v in batches],
+                calls=sum(v.calls for v in batches),mode='native',scope=scope,
                 revision=s['rev']+1,excluded=exclude,criteria=str(b.get('criteria',''))[:400],version=s['version'],poolHash=digest(pool),stage=s['id'])
+    plan['hash']=f.plan_hash(plan)
+    return plan
 
 
 def change(c,p,s,b):
@@ -405,10 +410,7 @@ def change(c,p,s,b):
         m=s['manifests'][-1]
         checked(m['poolHash']==digest([q for q in s['pool'] if q['id'] not in m.get('excluded',[])]) and b['manifest']==m['id'] and not m.get('started'),'请选择当前未启动清单')
         byid={r['id']:r for r in m['rows']}
-        seal=[m['rows'],m['models'],m['seed']]
-        if 'arkSearch' in m:  # 旧版已预演清单使用三项摘要
-            seal.append(f.ark_search(m))
-        checked(digest(seal)==m['hash'],'清单不一致')
+        checked(f.plan_hash(m)==m['hash'],'清单不一致')
         for n,batch in enumerate(m['batches']):
             for q in batch:
                 jobs.extend(make('collect',model=model,qid=q,text=byid[q]['text'],batch=n,manifest=m['id']) for model in m['models'])

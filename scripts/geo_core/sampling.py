@@ -55,7 +55,7 @@ def copy_batch(w, conn, path, current, body):
     if t.get('questionSkill'):
         extra.update(coverage=question_skill.coverage(t,active,rows), skillHash=t['questionSkill']['hash'],
                      restore=m.get('restore',[]), spread=False, fill=False)
-    args = dict(arkSearch=study.ark_search(body), models=body['models'], criteria=strategy)
+    args = dict(arkSearch=study.ark_search(body), qwenSearch=study.qwen_search(body) if 'qwenSearch' in body else m.get('qwenSearch','light'), models=body['models'], criteria=strategy)
     draft = w.freeze_plan(t,args,rows,active,m.get('excluded',[]),m['seed'],extra)
     t['manifests'].append(draft)
     return t

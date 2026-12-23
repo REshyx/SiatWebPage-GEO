@@ -115,7 +115,7 @@ def revise(w,s,b):
         if s.get('questionSkill'):
             r['coverage']=w.qs.coverage(s,active,r['rows'])
     r.update(id=w.uid('plan'),at=now(),revision=s['rev']+1,previous=m['id'],arkSearch=study.ark_search(m))
-    r['hash']=digest([r['rows'],r['models'],r['seed'],r['arkSearch']])
+    r['hash']=study.plan_hash(r)
     s['manifests'].append(r)
 
 

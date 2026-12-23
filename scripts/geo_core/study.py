@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
+import time
 import random
 import re
 import urllib.parse
@@ -215,6 +216,21 @@ def ark_search(params):
     return value
 
 
+def qwen_search(params):
+    value=params.get('qwenSearch','auto')
+    checked(value in ('auto','light'),'未知千问搜索方式')
+    return value
+
+
+def plan_hash(m):
+    seal=[m['rows'],m['models'],m['seed']]
+    if 'arkSearch' in m:
+        seal.append(ark_search(m))
+    if 'qwenSearch' in m:
+        seal.append(qwen_search(m))
+    return digest(seal)
+
+
 def answer(g,s,cell,log):
     query=cell['text']
     if cell['kind']=='follow':
@@ -222,20 +238,29 @@ def answer(g,s,cell,log):
         query='同一用户的上一问\n'+parent['question']+'\n上一轮实际答复\n'+parent['answer']+'\n请只回答这次追问\n'+query
     log['config']=dict(nativeThinking=False,allowUncited=True,lightQuery=True)
     # 题单启动即冻结，后续追问、失败重试、专项和原题复测沿用同一渠道。
+    if cell['model'].startswith('qwen/'):
+        m=(s.get('manifests') or [{}])[-1]
+        log['config']['qwenSearch']=qwen_search(m) if 'qwenSearch' in m else 'light'
     if cell['model'].startswith('ark/'):
         log['config']['arkSearch']=ark_search((s.get('manifests') or [{}])[-1])
+    started=time.monotonic()
     r=g.research_native(cell['model'],query,'native',log['config'])
     log['usage']=r.get('usage')
     log['truncated']=bool(r.get('truncated'))
     text=checked(r['answer'],'未返回回答')
     refs=g.research_citations(text,r)
+    observation=r.get('observation') or {}
     confirmed=any(c.get('ok') for c in r['trace'])
+    if observation:
+        observation['ms']=round((time.monotonic()-started)*1000)
+        observation['printed']=sum(t.get('via')=='text' or 'textStart' in t for t in refs)
+        log['observation']={k:observation[k] for k in ('status','retrieved','cited','located','omitted')}
     search_mode='native' if confirmed else 'unconfirmed'
     if r['native']=='doubao_app.ai_search':
         search_mode='ai_search' if confirmed else 'ai_search_unconfirmed'
     return dict(id=cell['id'],question=cell['text'],qid=cell['qid'],kind=cell['kind'],model=cell['model'],
                 at=now(),mode='native',searchMode=search_mode,
-                provider=r['native'],truncated=log['truncated'],trace=r['trace'],parent=cell.get('parent'),answer=text,sha=digest(text),refs=refs,
+                provider=r['native'],observation=observation,truncated=log['truncated'],trace=r['trace'],parent=cell.get('parent'),answer=text,sha=digest(text),refs=refs,
                 reviewed=False,label='待复核',quote='',other=[])
 
 

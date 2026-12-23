@@ -282,6 +282,8 @@
         area(proposed?'proposedRows':'standardRows','示例　选购比较 | 求推荐 | *预算有限，有哪些选择？',proposed,proposed?12:4)+
         '<p id="st-mix" aria-live="polite">'+esc(questionMix(s.proposedQuestions||[]))+'</p>'+
         note('检查后锁定题单。下一步可一次确认 120 份首答、24 份复测、最多 24 次补标、联合研判 2 次、双册各 1 次总编取证、1 次写作和 1 次设计。')+
+        '<div class="st-row"><label>千问<select id="st-stdThinking">'+opt('auto','平台默认 · 自主搜索')+opt('light','轻量对照 · 关闭思考')+'</select></label><label>豆包<select id="st-stdArk">'+opt('ai_search','豆包助手联网')+opt('web_search','原搜索 · 对照')+'</select></label></div>'+
+        note('平台默认思考可能增加延迟与检索费用。豆包助手和原搜索独立采集，不自动追加请求。')+
         btn('standardPlan','检查并锁定题单',!!proposed)));
     }
     const rows=answers(),first=rows.filter(x=>x.kind==='collect').length,again=rows.filter(x=>x.kind==='repeat').length;
@@ -333,6 +335,7 @@
       '<details><summary>另加顾问问题</summary>'+field('extra','问题')+field('intent','主意图')+btn('extra','加入候选')+'</details>')+'</details>';
       h+=card('冻结抽样范围 · '+s.pool.length+' 条候选',(s.questionSkill?note('提问研究建议排除 '+s.questionSkill.excluded.length+' 题。可在逐题调整中勾选恢复。补题只参加诊断，先按复核建议选题，不足时沿用原评分排序。')+btn('tab','查看研究依据',false,'pool'):'')+note('按来源和点名条件分层，层内按意图规模的平方根分配基准题。诊断题独立选，重合题只采一次。')+
         '<div class="st-row">'+field('base','基准题数',m?.rows.filter(x=>x.base).length??6,'number')+field('diag','诊断题数',m?.rows.filter(x=>x.diagnostic).length??2,'number')+field('seed','随机种子',m?.seed||20261216,'number')+'</div>'+
+        '<label>千问联网方式<select id="st-qwenSearch">'+opt('auto','平台默认思考 · 自主搜索',!m||m.qwenSearch==='auto')+opt('light','轻量对照 · 关闭思考',m&&m.qwenSearch!=='auto')+'</select></label>'+
         '<label>豆包联网方式<select id="st-arkSearch">'+opt('ai_search','豆包助手联网（约 ¥0.20/次）',!m||m.arkSearch==='ai_search')+opt('web_search','原搜索（对照）',m&&m.arkSearch!=='ai_search')+'</select></label>'+
         (s.questionSkill?'<label><input type="checkbox" id="st-fill" '+(!m||m.fill?'checked':'')+'> 优先补基准题未覆盖的目标，题目不重复</label><label><input type="checkbox" id="st-spread" '+(m?.spread?'checked':'')+'> 关闭补缺后，诊断题分散覆盖</label>'+note('按模型优先顺序，先选能增加诊断目标的题，再按原顺序补足。基准题保持独立。'):'')+
         field('criteria','入选依据',m?.criteria||'')+'<details><summary>逐题调整范围 · 勾选纳入</summary>'+s.pool.map(x=>'<label><input type="checkbox" id="st-sel-'+esc(x.id)+'" '+((m?.excluded??s.questionSkill?.excluded??[]).includes(x.id)?'':'checked')+'> '+esc(x.id+'　'+x.text)+(s.questionSkill?.excluded.includes(x.id)?' '+tag('建议排除 · 勾选恢复'):'')+'</label>').join('')+'</details>'+
@@ -359,11 +362,9 @@
     if(r.action&&!r.next)h+=note('模拟用户决定 · '+r.action);
     if(r.kind==='collect'&&s.mode==='live'&&!manifest()?.standard)h+=btn('round5','继续复测 · 1 次',false,r.id);
     h+=card('实际原答',GeoText.evidence(r.answer));
+    h+=window.GeoNative.inspect(r);
     h+=card('判断与复核',GeoText.md(r.reason||'尚未评审')+note('随答出现的其他主体 · '+(r.other.join('、')||'未标注'))+
       '<select id="st-label">'+labels.map(k=>opt(k,k,k===r.label)).join('')+'</select>'+area('quote','连续原文摘录（未提及可留空）',r.quote)+btn('label','保存复核并标记旧报告',true,r.id));
-    h+=card('来源与检索轨迹',note('检索候选、原生引用与正文链接均待核实。缺少位置时不绑定主张。')+
-      r.refs.map(v=>'<p>'+tag(v.depth==='retrieved'?'检索候选':v.via==='text'?'正文链接':'原生引用')+' '+(v.start>=0?'位置 '+v.start:'未绑定')+' '+(/^https?:\/\//i.test(v.url)?'<a target="_blank" rel="noopener noreferrer" href="'+esc(v.url)+'">'+esc(v.title||v.domain||'原始链接')+'</a>':'')+'</p>').join('')+
-      (r.refs.length?'':note('无引用'))+'<details><summary>检索过程</summary><div class="st-answer">'+esc(JSON.stringify(r.trace,null,2))+'</div></details>');
     return h;
   }
   const shortStampQ=t=>new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
@@ -386,6 +387,7 @@
         groups.get(key).push(a);
       }
     }
+    h+=window.GeoNative.panel(first);
     h+=GeoOverview.evidence(all,groups);
     const codes=new Map(all.map((a,i)=>[a.id,a.code||'E'+String(i+1).padStart(2,'0')]));
     const lookup=new Map([...s.pool,...rows].map(q=>[q.id,q]));
@@ -516,7 +518,7 @@
         const [topic,intent,text]=cols;
         return {topic,intent,text:text.replace(/^[*＊]\s*/,''),repeat:/^[*＊]/.test(text)};
       });
-      return send(a,{queries,arkSearch:'ai_search'},'sample');
+      return send(a,{queries,qwenSearch:val('stdThinking'),arkSearch:val('stdArk')},'sample');
     }
     if(a==='stdRetry'){
       const ids=failures().filter(j=>j.kind==='collect'&&j.state==='failed'&&j.model.startsWith('ark/')&&j.error?.includes('HTTP 5')).map(j=>j.id);
@@ -606,7 +608,7 @@
       return;
     }
     if(a==='extra')return send('candidate',{text:val('extra'),intent:val('intent')});
-    if(a==='preview')return send(a,{models:s.models?.filter((_,i)=>$('st-platform'+i)?.checked!==false),...(s.questionSkill?{fill:!!$('st-fill')?.checked,spread:$('st-spread').checked,restore:s.questionSkill.excluded.filter(id=>$('st-sel-'+id).checked)}:{}),arkSearch:val('arkSearch'),base:num('base'),diagnostic:num('diag'),seed:num('seed'),criteria:val('criteria'),excluded:s.pool.filter(x=>!$('st-sel-'+x.id).checked).map(x=>x.id)});
+    if(a==='preview')return send(a,{models:s.models?.filter((_,i)=>$('st-platform'+i)?.checked!==false),...(s.questionSkill?{fill:!!$('st-fill')?.checked,spread:$('st-spread').checked,restore:s.questionSkill.excluded.filter(id=>$('st-sel-'+id).checked)}:{}),qwenSearch:val('qwenSearch'),arkSearch:val('arkSearch'),base:num('base'),diagnostic:num('diag'),seed:num('seed'),criteria:val('criteria'),excluded:s.pool.filter(x=>!$('st-sel-'+x.id).checked).map(x=>x.id)});
     if(a==='start'){
       const m=manifest();
       if(num('base')!==m.rows.filter(x=>x.base).length||num('diag')!==m.rows.filter(x=>x.diagnostic).length||
@@ -615,6 +617,7 @@
     }
     if(a==='start'&&s.questionSkill&&($('st-fill').checked!==!!manifest().fill||$('st-spread').checked!==!!manifest().spread))throw Error('诊断题策略已调整，请重新预演。');
     if(a==='start'&&s.models?.some((m,i)=>$('st-platform'+i).checked!==manifest().models.includes(m)))throw Error('选择的平台已变化，请重新预演。');
+    if(a==='start'&&val('qwenSearch')!==(manifest().qwenSearch||'light'))throw Error('千问联网方式已调整，请重新预演题单。');
     if(a==='start'&&val('arkSearch')!==(manifest().arkSearch||'web_search'))throw Error('豆包联网方式已调整，请重新预演题单。');
     if(a==='start')return send(a,{manifest:manifest().id,calls:num('calls')},'sample');
     if(a==='prioritize')return send(a,{qid:k});

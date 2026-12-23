@@ -46,7 +46,9 @@ def present(s):
     answers=s['answers']
     for r in answers.values():
         r['sources5']=[dict(url=x['url'],domain=x.get('domain',''),via=x.get('via',''),
-                           bound=x.get('start',-1)>=0,depth=x.get('depth',''))
+                           bound=x.get('start',-1)>=0 and x.get('via')!='text' and x.get('depth')=='cited',
+                           depth=x.get('depth',''),candidate=bool(x.get('retrieval') or x.get('depth')=='retrieved'),
+                           printed='textStart' in x or x.get('via')=='text',spans=x.get('spans',[]))
                        for x in r['refs'] if x.get('url','').startswith(('http://','https://'))]
         r['paired']=r.get('parent') in answers and comparable(answers[r['parent']],r)
 
