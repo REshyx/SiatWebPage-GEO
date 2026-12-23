@@ -150,8 +150,8 @@ def chapter(g,s,j,log):
     book=records(s)
     rows=[r for r in book.values() if r['topic']==j['topic']]
     readings=sample(s,rows)
-    task="""同一主题写两份相互独立的长文。在洞察篇解释人带着什么具体问题来、不同模型如何帮人选择、哪个条件能改变判断。在策略篇为委托品牌提出可执行且可验收的经营方案。不要把行动写成已经实现。不同主题不要全都建议建网页或打电话。选最有分析价值的两三个原问。无需给每个平台平均分配字数。务必分别核对题号、首答或复测和模型名，不要挪用另一题的措辞。只引用当前提供的原文。不要把复测混入首答。表述重要发现时，在句末明确标记证据编号如〔S01A〕，用实际输入编号，每段一到两处，指向那条回答。务必只返回一个 JSON 对象，使用以下键，每个值为字符串。
-{"title":"洞察篇标题，22字内，点出具体差别","lead":"一句话核心发现，约55字","body":"约140字，针对一条原问细读两个回答，给出决定性细节和证据号","detail":"约150字，另一条原问或同一问题的反例、不同解释，给证据号","sub":"引出判断边界的短标题","end":"约130字，不同情境下判断为何发生变化，给证据号","limit":"约95字，这批回答实际留下的未知项，具体到这类需求","code":"挑选一个首答原文编号","excerpt":"对应原答中连续原话25至70字，保留限制词","goal":"策略篇标题，20字以内，说明应做的决定","why":"约95字，联系一个本章的具体证据说明为什么做，带编号","move":"约140字，明确责任人、使用场景和交付物，给出经营动作，不能虚构既有条件","example":"约120字，写出建议内部实际执行的一次完整演练或一条可用的服务示例，只写建议，不能承诺未证实业务","check":"约130字，怎么验收，哪种相反结果会令方案改向","owner":"责任岗位","deliverable":"十二字以内验收物","stop":"二十字以内不通过的判断条件"}。"""
+    task="""同一主题写两份相互独立的长文。在洞察篇解释人带着什么具体问题来、不同模型如何帮人选择、哪个条件能改变判断。在策略篇为委托品牌提出可执行且可验收的经营方案。不要把行动写成已经实现。不同主题不要全都建议建网页或打电话。选最有分析价值的两三个原问。无需给每个平台平均分配字数。务必分别核对题号、首答或复测和模型名，不要挪用另一题的措辞。只引用当前提供的原文。不要把复测混入首答。表述重要发现时，在句末明确标记证据编号如〔S01A〕，用实际输入编号，每段一到两处，指向那条回答。务必只返回一个 JSON 对象，使用以下键，除 visualTerms 为字符串数组外，每个值为字符串。
+{"title":"洞察篇标题，22字内，点出具体差别","lead":"一句话核心发现，约55字","body":"约140字，针对一条原问细读两个回答，给出决定性细节和证据号","detail":"约150字，另一条原问或同一问题的反例、不同解释，给证据号","sub":"引出判断边界的短标题","end":"约130字，不同情境下判断为何发生变化，给证据号","limit":"约95字，这批回答实际留下的未知项，具体到这类需求","code":"挑选一个首答原文编号","excerpt":"对应原答中连续原话25至70字，保留限制词","goal":"策略篇标题，20字以内，说明应做的决定","why":"约95字，联系一个本章的具体证据说明为什么做，带编号","move":"约140字，明确责任人、使用场景和交付物，给出经营动作，不能虚构既有条件","example":"约120字，写出建议内部实际执行的一次完整演练或一条可用的服务示例，只写建议，不能承诺未证实业务","check":"约130字，怎么验收，哪种相反结果会令方案改向","owner":"责任岗位","deliverable":"十二字以内验收物","stop":"二十字以内不通过的判断条件","visualTerms":["从原答中挑选三至五个与决策直接相关、能在本章正文找到的短词，每个词二到六字，挑出出现情况有差异、适合对照的词，不写数字"]}。"""
     material=dict(brand=s['brand'],topic=j['topic'],samples=readings)
     obj=ask(g,j['model'],VOICE+task+dump(material),3950,.22,log)
     code=obj.get('code')
@@ -159,6 +159,9 @@ def chapter(g,s,j,log):
         code=next(r['code'] for r in rows if not r['repeat'])
     allowed={r['code'] for r in rows}
     article=verify(obj,'title lead body detail sub end limit goal why move example check owner deliverable stop',allowed)
+    terms=obj.get('visualTerms')
+    if isinstance(terms,list):
+        article['visualTerms']=[w for w in terms[:5] if isinstance(w,str) and re.fullmatch(r'[一-鿿]{2,6}',w)]
     article.update(code=code,excerpt=passage(public_text(s['answers'][book[code]['id']]),obj.get('excerpt')))
     return article
 

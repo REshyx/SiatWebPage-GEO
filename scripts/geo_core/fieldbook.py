@@ -3,7 +3,7 @@ from collections import Counter
 from datetime import datetime,timezone,timedelta
 import math
 import re
-from . import folio as f, standard as std
+from . import folio as f, standard as std, highlights as graphics
 from .study import now,short,digest,checked
 
 TAU=math.tau
@@ -88,10 +88,11 @@ def cover(b,qs,data,nums,plan):
 
 def fit(b,tag,title,fn):
     n,fig=len(b.pages),b.fig
-    for i,(size,lead) in enumerate(((11.7,21.8),(11.3,20.6),(10.8,19.1))):
+    for i,(size,lead) in enumerate(((11.7,21.8),(11.3,20.6),(10.8,18.5))):
         b.section_start(tag,safe(title))
         def para(t):
-            b.para(safe(t),size,lead,after=12)
+            b.para(safe(t),size,lead,after=12 if i<2 else 7)
+        para.tight=i==2
         fn(para)
         if len(b.pages)==n+1 or i==2:
             return
@@ -114,14 +115,19 @@ def overview(b,top,nums,plan):
     fit(b,'执行摘要' if plan else '核心发现',top['strategy' if plan else 'headline'],body)
 
 
-def topic_page(b,topic,i,qs,data,r,plan):
+def topic_page(b,topic,i,qs,data,r,plan,graphic):
     rows=[a for a in data.values() if a['topic']==topic and not a['repeat']]
     code=r['code']
     a=data[code]
     def body(p):
-        b.lead(safe(r['why' if plan else 'lead']))
+        lead=safe(r['why' if plan else 'lead'])
+        if p.tight:
+            b.para(lead,12,20,INK,True,8)
+        else:
+            b.lead(lead)
         if plan:
             p(r['move'])
+            graphics.topic(b,graphic)
             b.sub('试点怎么做')
             p(r['example'])
             b.quote('原问  '+a['qid']+'    '+a['question'])
@@ -133,6 +139,7 @@ def topic_page(b,topic,i,qs,data,r,plan):
             p(r['body'])
             b.quote('“'+safe(r['excerpt'])+'”')
             b.note('%s   /   %s 首答，未核实    ·    原问  %s'%(code,short(a['model']),a['question']))
+            graphics.topic(b,graphic)
             p(r['detail'])
             b.sub(r['sub'])
             p(r['end'])
@@ -170,8 +177,8 @@ def discovery(s,data,qs):
 def comparison(b,info,nums):
     b.section_start('场景对照','没点名时，回答里出现了谁？')
     b.lead('把同一批 %d 道选店题固定下来，每个模型各答一次。这样可以区分答复根本不列商家和答复列出其他名字这两种情况。'%info['questions'])
-    b.table(['检索词','DeepSeek','千问','豆包','合计'],info['terms'],[32,19,17,16,16])
-    b.note('仅统计首答中的连续原文，每份对同一词只计一次。对照词从本轮点名比较题抽取，比较题本身不计入。各行可以重叠，提到名字不等于正面推荐。')
+    graphics.tracks(b,info['terms'],info['questions'],'同一组选店题中，多少份首答写出了这些名字？',
+        '各模型分母均为 %d。仅统计首答中的连续原文，每份对同一词只计一次。对照词从点名比较题抽取，比较题本身不计入。各行可以重叠，提到名字不等于正面推荐。'%info['questions'])
     if len(info['terms'])>1:
         row=max(info['terms'][1:],key=lambda x:x[-1])
         b.para('在这 %d 份回答里，“%s”出现于 %d 份，“%s”出现于 %d 份。题单覆盖的是预先选择的服务场景，不能据此给本地商家排座次。'%(nums['open'][1],row[0],row[-1],b.brand,nums['open'][0]))
@@ -189,11 +196,7 @@ def source_plan(b,info,nums,qs):
     sample=next(q for q in qs if not q['named'] and q['task']=='选店')
     b.lead('选择一道未点名原问做试点。先检查公开材料能否回答这个问题，再观察模型会不会把品牌带入选择。')
     b.quote(sample['id']+'    '+sample['text'])
-    rows=[]
-    for task,k,den in [('未点名选店','openHosts','open'),('点名提问','namedHosts','named')]:
-        rows.append([task,nums[den][1],'、'.join('%s（%d）'%(host,n) for host,n in info[k]) or '无域名记录'])
-    b.table(['首答范围','份数','返回较多的域名及覆盖回答数'],rows,[21,11,68],size=10,lead=15,pad=6)
-    b.note('同一域名在一份回答内计一次，每组最多列三个。随答链接可能只是检索结果，不能证明模型采用了页面内容。没有返回域名的回答仍计入分母。')
+    graphics.domains(b,info,nums)
     b.sub('先查错配，再决定在哪里发布')
     b.para('请运营从选店组和点名组各取一条实际返回的链接，记录标题、城市、门店和可核对的服务条件。将招聘、企业登记、门店目录和促销信息分开。登记主体可作身份核验线索，不能证明某个地址今天可以取件。域名出现得多也不足以支持广告采购。',11.3,20)
     b.para('先选一家能出具服务记录的门店。在经过核验的官方入口写明服务区域、单件费用、截止时间、例外情况和更新日期。门店目录链接到同一份说明，客服用相同地址演练一次。查不到范围或实际报价不一致时，暂停扩展到其他门店。',11.3,20)
@@ -205,17 +208,8 @@ def source_plan(b,info,nums,qs):
 def retest(b,qs,data,nums,info):
     b.section_start('复测','同一个问题再问一次，哪里变了？')
     b.lead('24 对回答中，%d 对的全名出现状态发生变化。这个指标只能描述文字是否出现，不能衡量推荐立场是否一致。'%nums['changes'])
-    records=[]
-    for q in qs:
-        if not q['priority']:
-            continue
-        a=q['id']
-        line=[a,q['intent']]
-        for m in 'ABC':
-            line.append(' → '.join('有' if data[a+m+k]['hit'] else '无' for k in ('','R')))
-        records.append(line)
-    b.table(['题号','情境','DeepSeek','千问','豆包'],records,[12,25,21,21,21])
-    b.note('每格从首答读到复测。两次均使用同一道原问、同一模型和相同的请求设置。没有把首答作为对话上下文。')
+    graphics.paired(b,qs,data)
+    b.note('两轮使用同一原问、模型和请求设置，复测不附首答上下文。全名出现状态逐对标在策略报告封面。')
     b.sub('检索条件也要核对')
     b.para('首答与复测均留有检索轨迹且检索状态相同的有 %d 对，其中 %d 对的全名出现状态不同。其他组合即使没有轨迹，也不能据此认定模型没有检索。'%(nums['confirmed'],nums['confirmedChanges']))
     b.para('上述 %d 对中有 %d 对返回的域名集合发生变化。只要新增或减少一个域名就算变化，不能据此断言答案改了立场。每题只复测一次，无法衡量长期稳定性。'%(nums['confirmed'],info['changedHosts']))
@@ -226,12 +220,7 @@ def audit_page(b,m,data,nums):
     b.section_start('证据范围','哪些信息可以复算？')
     b.lead('本轮只使用这份清单对应的模型接口回答和随答返回的检索记录。没有导入旧报告、企业资料、历史回答或外部市场统计。')
     b.para('原问由研究者模拟并按决策情境选定，覆盖八个主题。每个模型收到相同原问，不附目标品牌背景或期望答案。题目按主任务归类，选店只统计明确要求寻找商家的未点名题。回答中按原文查找品牌全名，简称和近似名称没有自动合并。',11.3,20)
-    rows=[]
-    for i,model in enumerate(m['models']):
-        responses=[a for a in data.values() if a['model']==model and not a['repeat']]
-        rows.append([chr(65+i)+'   '+short(model),len(responses),sum(a['trace'] for a in responses),
-                     sum(a['refs'] for a in responses),len(set(h for a in responses for h in a['hosts']))])
-    b.table(['证据后缀及模型','首答','有轨迹','链接记录','去重域名'],rows,[33,13,16,19,19])
+    graphics.audit(b,data)
     b.para('首答共返回 %d 条链接记录，涉及 %d 个不同域名。域名按整批去重，不能直接把各行相加。记录只反映接口返回内容，未逐页外查。原生检索已启用，没有返回可核轨迹的回答单列为未确认。不能由此推算网页端曝光、成交率或模型偏好。'%(nums['refs'],nums['domains']),11,19)
     exceptions=[r for r in data.values() if r.get('alternate') and not r['repeat']]
     if exceptions:
@@ -270,6 +259,7 @@ def time_case(b,s,qs,data):
         for a,t in zip(rows,quotes):
             b.quote(safe(t))
             b.note('%s   /   %s 首答开头    ·    %s    ·    %d 条链接记录'%(a['code'],short(a['model']),'有检索轨迹' if a['trace'] else '检索未确认',a['refs']))
+        graphics.answer_hosts(b,rows)
         b.sub('区分明确的数字与可兑现的日期')
         b.para('同一道题，一份回答给出具体天数，另有回答表示找不到统一口径。两种说法对临近出行的人意味着不同的决策。前者容易让人照着天数倒排日程，后者还需要在下单前核对一次。')
         b.para('随答链接的数量无法裁定哪个时间准确。先查引用页面是否明确写出同一城市、同一服务和适用日期，再看计时从哪一步开始、到哪一步结束。门店未能确认时，应把模型给出的天数保留为待核线索。')
@@ -313,7 +303,15 @@ def books(s,data,articles,top):
         title='GEO 总体策略报告' if plan else '用户搜索洞察报告'
         b=f.Book(s['brand'],title,top['strategy' if plan else 'headline'],day,'标准研究    /    '+day,title)
         b.theme='plum' if plan else 'sage'
+        topics=order if plan else std.topics(m)
         def compose():
+            def fits(t,chart):
+                # Test actual text wrapping in the registered font before choosing a page.
+                proof=f.Book(s['brand'],title,'',day)
+                topic_page(proof,t,topics.index(t)+1,qs,data,articles[t],plan,chart)
+                return len(proof.pages)==1
+            selected=graphics.select(s,data,topics,articles,plan,fits)
+            b.visuals={k:list(g['terms']) for k,g in selected.items()}
             cover(b,qs,data,nums,plan)
             overview(b,top,nums,plan)
             if plan:
@@ -323,8 +321,8 @@ def books(s,data,articles,top):
                     source_plan(b,info,nums,qs)
                 else:
                     comparison(b,info,nums)
-            for i,t in enumerate(order if plan else std.topics(m),1):
-                topic_page(b,t,i,qs,data,articles[t],plan)
+            for i,t in enumerate(topics,1):
+                topic_page(b,t,i,qs,data,articles[t],plan,selected.get(t))
             if plan:
                 gates(b,top,nums)
             else:
@@ -334,7 +332,7 @@ def books(s,data,articles,top):
             audit_page(b,m,data,nums)
             return b
         html,pdf=f.publish(compose)
-        snap=dict(layout='standard-40-v1',title=title,at=now(),pages=len(b.pages),figures=b.fig,stats=nums,
-                  executionOrder=order,contrast=info,evidence=data,manifest=m['hash'],analysis=articles,opening=top,brand=s['brand'],fingerprint=digest(data))
+        snap=dict(layout='standard-40-v2',title=title,at=now(),pages=len(b.pages),figures=b.fig,stats=nums,
+                  executionOrder=order,visuals=b.visuals,contrast=info,evidence=data,manifest=m['hash'],analysis=articles,opening=top,brand=s['brand'],fingerprint=digest(data))
         out.append((snap,html,pdf))
     return out
