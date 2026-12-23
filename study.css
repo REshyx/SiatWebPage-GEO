@@ -122,3 +122,22 @@
   .study .mt-list{flex-direction:row;margin:8px 0 14px}
   .study .mt-nav button{font-size:12px;padding:6px 8px}
 }
+
+.iq-cue,.iq-history{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.iq-cue{justify-content:space-between;padding:12px 16px;background:color-mix(in srgb,currentColor 4%,transparent);border-radius:10px;font-size:13px}
+.iq-cue span{flex:1 1 250px}
+#iq-preset .iq-choice{display:inline-flex;margin-right:16px}
+#iq-panel .iq-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(236px,100%),1fr));gap:10px;margin:12px 0}
+#iq-panel .iq-choice{display:flex;align-items:flex-start;gap:10px;cursor:pointer;border:1px solid #83948b55;border-radius:10px;margin:0;padding:14px}
+#iq-panel .iq-choice:has(:checked){border-color:#32837499;background:#3283740d}
+#iq-panel .iq-choice input{margin:2px 0;width:16px;height:16px;flex-shrink:0;accent-color:#247967}
+#iq-panel small{display:block;margin-top:4px;line-height:1.6}
+#iq-panel details{padding:10px 0}
+#iq-panel .iq-result{border-top:1px solid #89948a44}
+#iq-panel summary{cursor:pointer;font-weight:600;line-height:1.65}
+#iq-panel .iq-scroll{overflow:auto;margin-block:12px}
+#iq-panel table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#iq-panel td,#iq-panel th{padding:7px 9px;border-bottom:1px solid #89948a33;text-align:start;white-space:nowrap;font-size:13px}
+#iq-panel th{background:#32837411}
+#iq-panel .iq-raw{white-space:pre-wrap;font:inherit;overflow-wrap:anywhere}
+#iq-panel select{max-width:100%}

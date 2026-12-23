@@ -1,6 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
+from . import research_flow as rf
 from . import director, cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
 import json
 import os
@@ -251,6 +252,9 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a in ('geoRun','geoReport','geoProbe'):
+        import sys
+        return rf.change(sys.modules[__name__],s,b)
     if a in ('standardPlan','standardLaunch','standardQuestions','standardRepeat','standardReports'):
         import sys
         checked(s['mode']=='live','仅支持在线委托')
@@ -268,7 +272,11 @@ def change(c,p,s,b):
     if a=='standardReports':
         import sys
         checked(s['mode']=='live' and os.getenv('GEO_V3_REPORT','on')=='on','未开放标准报告')
-        return standard.begin(sys.modules[__name__],s,b)
+        if s.get('standardDraft'):
+            return standard.begin(sys.modules[__name__],s,b)
+        standard.records(s)
+        return rf.change(sys.modules[__name__],s,dict(b,action='geoRun',mode='review',
+                         keys=list(rf.iq.MODULES),books=list(rf.VOLUMES)))
     if a=='standardRepeat':
         import sys
         return authorize(s,b,standard.repeat_jobs(sys.modules[__name__],s))
@@ -417,6 +425,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
+            checked(j['kind'] not in rf.JOBS,'请在研究组合中按缺项继续')
             checked(j['kind'] not in standard.JOBS,'请用标准研究补齐缺少的主题')
             checked(j['kind'] not in (cover.JOB,graphics.JOB),'原文保留，请从报告编制重新设计')
             checked(j['kind'] not in feature.STEPS,'请从报告编制重新生成自动长文')
@@ -574,6 +583,12 @@ def drain(sid):
                     if not batch:
                         save(c,s,'条件未触发或缺少输入 · '+j['phase'])
                         continue
+                if j['kind'] in rf.JOBS and rf.blocked(s,j):
+                    j.update(state='blocked',error='上游未完成，请回到研究组合继续')
+                    save(c,s,j['error'])
+                    continue
+                if j['kind']=='geoJudge':
+                    batch=[x for x in queue if x['kind']=='geoJudge' and x['grant']==j['grant']][:3]
                 if j['kind'] in standard.JOBS and director.blocked(s,j):
                     j.update(state='blocked',error='保留已完成部分，请补齐标准研究')
                     save(c,s,j['error'])
@@ -655,6 +670,8 @@ def execute(s,j,log):
                     excerpt=body[max(0,i-80):i+160] if i>=0 else '',**page)
     if k in methods.JOBS:
         return methods.execute(G,s,j,log)
+    if k in rf.JOBS:
+        return rf.execute(G,s,j,log)
     if k in standard.JOBS:
         return standard.execute(G,s,j,log)
     if k==graphics.JOB:
@@ -699,6 +716,8 @@ def merge(c,s,j,r):
         return
     if kind in methods.JOBS:
         return methods.merge(s,j,r)
+    if kind in rf.JOBS:
+        return rf.merge(sys.modules[__name__],c,s,j,r)
     if kind in standard.JOBS:
         return standard.merge(sys.modules[__name__],c,s,j,r)
     if kind in (cover.JOB,graphics.JOB):
@@ -775,6 +794,7 @@ def view(p,sid,after=0):
             return response
         s=get(c,sid or response['stages'][0]['id'],project)
         s.pop('featureDraft',None)
+        rf.present(s)
         s['canStandard']=director.fresh(s) and s.get('mode')=='live'
         if s.get('version')=='standard-40-v1':
             for q in s['raw']:
@@ -844,7 +864,7 @@ def chat(p,stage_id='',question=''):
                         matches=summary['matches'],reports=len(latest['reports']))
         reports=[dict(type=ed.MODES[e['spec']['mode']],focus=e['spec']['focus'],version=e['number'],frozen=bool(e['report']),
                       chapters=[r['title'] for r in e['chapters']],changed=ed.changed(s,e)) for e in s.get('editions',[])[-3:]]
-        return dump(dict(scope={k:s.get(k) for k in ('region','store','counter','aliases','matter','taskName')},workspaceNotes=research5.context(s),background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
+        return dump(dict(scope={k:s.get(k) for k in ('region','store','counter','aliases','matter','taskName')},workspaceNotes=research5.context(s),research=rf.iq.current(s),background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
             mission=mission.states(s) if s.get('mission') else None,brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
             gaps=s['gaps'],reports=len(s['reports'])))
 
@@ -901,6 +921,11 @@ def http(h,parts,qs,body=None):
                     h.send_header('Content-Length',str(len(data)))
                     h.end_headers()
                     return h.wfile.write(data)
+            if op=='research-extra' and len(parts)==5:
+                item=next((x for x in s.get('geoExtras',[]) if x['id']==parts[4]),None)
+                if not item:
+                    raise FileNotFoundError
+                return h._json(200,dict(ok=True,item=item))
             if op=='observations':
                 return h._json(200,dict(ok=True,item=s['answers'][parts[4]]))
             if op=='reports' and parts[-1]=='evidence':

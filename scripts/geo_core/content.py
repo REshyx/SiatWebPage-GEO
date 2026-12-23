@@ -32,7 +32,10 @@ def tools():
 
 def sources(s):
     from .research5 import active_facts
+    from .inquiry import current
     out = {}
+    for item in current(s):
+        out[item['code']] = dict(type='研究判断 · 待核',title=item['name'],excerpt=item['text'],hash=digest(item))
     docs = s.get('sourceCopies') or ([dict(name=s['source'],text=s['material'])] if s.get('source') else [])
     for i,doc in enumerate(docs,1):
         out['D'+str(i)] = dict(type='用户提供',title=doc['name'],excerpt=doc['text'][:420],hash=digest(doc['text']))
@@ -78,9 +81,9 @@ def audit(item,refs):
     elif not any(r['type'] in ('用户提供','网页正文','核验事实') for r in bound.values()):
         warnings.append('仅有原答或检索摘要，请补充可核实的事实来源')
     for key,r in bound.items():
-        if key.startswith(('D','E','V')) and refs.get(key,{}).get('hash')!=r['hash']:
+        if key.startswith(('D','E','V','G')) and refs.get(key,{}).get('hash')!=r['hash']:
             warnings.append(key+' 已变化或不在本次范围，请重新选择')
-    unknown = sorted(set(re.findall(r'\[([DESFV]\d+)\]',text))-bound.keys())
+    unknown = sorted(set(re.findall(r'\[([DESFVG]\d+)\]',text))-bound.keys())
     if unknown:
         warnings.append('正文编号未关联：'+'、'.join(unknown))
     if re.search(r'全网第一|唯一|绝对|百分之百|100%|最强|保证效果|行业第一',text):

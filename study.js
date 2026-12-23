@@ -19,13 +19,13 @@
   const search=v=>({ai_search:'豆包助手 · 有检索轨迹',ai_search_unconfirmed:'豆包助手 · 未确认检索',native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
   const channel=a=>a.provider==='doubao_app.ai_search'?'豆包助手联网':a.provider==='ark_web_search_options'?'豆包原搜索':short(a.model);
   const names={create:'委托',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',methods:'方法与工具',log:'记录'};
-  const tasks={stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
+  const tasks={geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
   const failText=x=>x==='TimeoutError'?'接口超时，已发费用待核':x;
   const status={ready:'待规划',queued:'排队中',running:'执行中',paused:'已暂停',cancelled:'已取消',done:'本轮结束',failed:'失败',unknown:'待对账',blocked:'待补齐'};
   let project='',stage='',data={},s=null,tab='',timer=0,sequence=0,pending=false,current='',detail=null,draft={},lastError='';
   const labels=['未提及','提及','候选','明确推荐','劝退','主体待核','待复核'];
   const live=()=>['running','queued'].includes(s?.status)||s?.cells.some(j=>j.state==='running');
-  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced&&!j.kind.startsWith('method')&&!j.kind.startsWith('std'))||[];
+  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced&&!j.kind.startsWith('method')&&!j.kind.startsWith('std')&&!j.kind.startsWith('geo'))||[];
   const answers=()=>Object.values(s?.answers||{}).sort((a,b)=>[a.qid,a.kind,a.model].join('|').localeCompare([b.qid,b.kind,b.model].join('|'),'en'));
   const manifest=()=>s?.manifests.at(-1);
   const next=()=>!s?'create':s.reports.length?'report':answers().length?'answer':s.pool.length?'sample':s.brief?'pool':'scope';
@@ -46,6 +46,16 @@
     clear(){ for(const k of Object.keys(draft))if(k.startsWith('methods'))delete draft[k]; }});
   Object.assign(tasks,addon.types,{methodDesign:'拟定方法',methodJudge:'角色对照',methodTest:'隔离计算',edGraphics:'DeepSeek 设计封面与正文插图',edCover:'DeepSeek 设计封面',edRead:'核对长文证据',edDemand:'研究搜索需求',edCases:'撰写案例',edFinish:'审读与排版',edPlan:'拟定研究计划',edSection:'分章对照原答',edRevise:'按审读意见修订',edWrite:'综合研判与写作',edReview:'独立审读',edWeave:'跨章研判'});
   status.skipped='条件未触发';
+  const researchUI=window.GeoResearch({stage:()=>s,esc,btn,tag,note,card,opt,field,area,short,val,send,links,
+    read:k=>request(path(k)),redraw(open){
+      if(open)return switchTab('inquiry');
+      remember();
+      clearResearchFields();
+      render();
+    }});
+  function clearResearchFields(){
+    for(const key of Object.keys(draft))if(/^inquiryst-iq(Ev|Date|Task|Text|Gap|B)/.test(key))delete draft[key];
+  }
   function remember(){
     if(!dialog.querySelector('#st-scroll'))return;
     for(const el of dialog.querySelectorAll('#st-scroll [id]'))if(!filesPanel.contains(el)&&el.matches('input:not([type=file]),textarea,select'))draft[tab+el.id]=el.type==='checkbox'?el.checked:el.value;
@@ -65,6 +75,7 @@
       if(cursor&&result.stage&&result.stage.id===s?.id)result.stage.events=[...s.events,...result.stage.events].slice(-300);
       if(id!==sequence)return;
       if(keep)remember();
+      if(result.stage?.inquiry?.runs[0]?.id!==s?.inquiry?.runs[0]?.id)clearResearchFields();
       data=result;s=data.stage||null;stage=s?.id||'';
 
       GeoHome.draw(s,project,data);
@@ -97,6 +108,7 @@
       stage=r.stage;lastError='';detail=null;current='';
       if(target)tab=target;
       if(newStage){studio.reset();draft={};intent=selectionOwner='';addon.reset();editions.reset();methods.reset();}
+      if(action.startsWith('geo')){remember();clearResearchFields();}
       if(action.startsWith('lab')||action.startsWith('ed'))draft={};
       if(['create','edit','preview','candidate','label','questions','start','standardQuestions','standardPlan'].includes(action))draft={};
       await refresh(false);
@@ -228,7 +240,7 @@
         (live()?note('正在准备题单…'):(!proposed?btn('standardQuestions','按业务拟题 · 1 次',true):'')+
         area(proposed?'proposedRows':'standardRows','示例　选购比较 | 求推荐 | *预算有限，有哪些选择？',proposed,proposed?12:4)+
         '<p id="st-mix" aria-live="polite">'+esc(questionMix(s.proposedQuestions||[]))+'</p>'+
-        note('检查后锁定题单。下一步可一次确认 120 份首答、24 份复测和 19 次写作、审读与设计请求。')+
+        note('检查后锁定题单。下一步可一次确认 120 份首答、24 份复测、最多 24 次补标、1 次研究研判、双册各 1 次写作和 1 次设计。')+
         btn('standardPlan','检查并锁定题单',!!proposed)));
     }
     const rows=answers(),first=rows.filter(x=>x.kind==='collect').length,again=rows.filter(x=>x.kind==='repeat').length;
@@ -241,10 +253,11 @@
       (first?'<details><summary>按报告编号查原答 · '+(first+again)+' 份</summary>'+
         note('A 为 DeepSeek，B 为千问，C 为豆包。带 R 的编号为复测。')+
         m.rows.map(q=>'<p>'+esc(q.text)+'</p>'+rows.filter(a=>a.qid===q.id&&bookCode(a)).sort((a,b)=>bookCode(a).localeCompare(bookCode(b))).map(a=>btn('stdEvidence',bookCode(a),false,a.id)).join('')).join('')+'</details>':'')+
-      (live()?note('正在执行，可在记录中查看进度。'):!m.started?btn('standardLaunch','启动完整研究 · 163 次',true)+btn('stdStart','按清单采集 · 120 次',true):
+      (!m.started?note('默认研究六个方向，含 120 次采集、24 次复测、最多 24 次补标、1 次研判及 4 次双册写作与设计。也可只采集，再到研究组合选方向。'):'')+
+      (live()?note('正在执行，可在记录中查看进度。'):!m.started?researchUI.preset()+btn('standardLaunch','完整研究与双册 · 最多 173 次',true)+btn('stdStart','按清单采集 · 120 次',true):
        first<120||again>0&&again<24?note('请在记录里重试尚未取得回答的任务。')+(retry.length?btn('stdRetry','豆包原生搜索补采 · '+retry.length+' 次'):''):
        !again?btn('standardRepeat','重点题同模型复测 · 24 次',true):
-       s.readings?.some(x=>x.standard)&&s.pendingStandard==null?note('两份报告已保存到报告库。'):btn('standardReports',(s.pendingStandard!=null?'补齐报告':'生成洞察与策略两份报告')+' · '+n+' 次',true))+
+       s.pendingStandard!=null?btn('standardReports','续做旧版报告 · '+n+' 次',true):btn('tab','查看研究与生成报告',true,'inquiry'))+
       '<details'+(m.started?'':' open')+'><summary>40 道原问与复测安排</summary>'+m.rows.map(x=>
         '<p>'+tag(x.id+(x.priority?' *':''))+' '+esc(x.intent+' · '+x.task+'　'+x.text)+'</p>').join('')+'</details>');
   }
@@ -381,10 +394,12 @@
     if(s?.unavailableEditions?.length&&['books','versions','report','editions'].includes(tab))
       h+=note('有 '+s.unavailableEditions.length+' 份报告未通过当前版本校验，暂时无法显示。原稿已保留，其他批次可继续使用。');
     h+=Suite.header(tab,detail);
+    if(s)h+=researchUI.cue(tab);
     if(s&&!(tab==='answer'&&detail)&&!(questions&&tab==='pool'))h+=window.Geo5?.extra(tab)||'';
-    if(s&&['editions','report'].includes(tab)&&manifest()?.standard)h+=standardCard();
+    if(s&&tab==='inquiry')h+=researchUI.page();
+    else if(s&&['editions','report'].includes(tab)&&manifest()?.standard)h+=standardCard();
     else{
-      if(s&&['editions','report','pool'].includes(tab)&&!manifest()?.standard)h+=card('用户搜索洞察 + GEO 总体策略',note('同一批回答，逐章撰写与审读，两册分别设计图表。')+btn('tab','进入完整标准研究',true,'sample'));
+      if(s&&['editions','report','pool'].includes(tab)&&!manifest()?.standard)h+=card('用户搜索洞察 + GEO 总体策略',note('两册共用同一版研究成果，分别写作和设计。')+btn('tab','进入完整标准研究',true,'sample'));
       h+=renderer?renderer():Geo5.page(tab);
     }
     parkFiles();
@@ -399,6 +414,7 @@
     if($('src-slot')){
       $('src-slot').append(filesPanel);filesPanel.hidden=false;choose();
     }
+    researchUI.update();
     window.Geo5?.after();
     questions?.after(tab);
     GeoOverview.filterAnswers();
@@ -432,9 +448,10 @@
     if(dialog.open&&tab)remember();tab=key;detail=null;current='';lastError='';render(true);
   }
   async function act(a,k){
+    if(a.startsWith('geo'))return researchUI.act(a,k);
     if(a==='standardNew')return send('create',{brand:s.brand,goal:s.goal,region:s.region,exclude:s.exclude,taskName:'标准研究 · '+s.brand},'sample');
     if(a==='standardQuestions')return send(a,{calls:1},'sample');
-    if(a==='standardLaunch')return send(a,{manifest:manifest().id,confirmed:true,calls:163},'sample');
+    if(a==='standardLaunch')return send(a,{manifest:manifest().id,confirmed:true,...researchUI.launch()},'sample');
     if(a==='standardPlan'){
       const queries=val(s.proposedQuestions?.length?'proposedRows':'standardRows').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(line=>{
         const cols=line.split(/[|\t]/).map(x=>x.trim());

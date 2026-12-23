@@ -85,7 +85,7 @@ def cover(b,qs,data,nums,plan):
     b.rect(L,660,W,.7,f.LINE)
     metrics=[('实测原问',len(qs)),('首答',nums['first'][1]),('重点题复测',nums['repeat'][1]),('回答模型',3)]
     if custom:
-        metrics=[('未点名求推荐 · 提及',ratio(nums['open'])),('点名提问 · 提及',ratio(nums['named'])),
+        metrics=[('未点名求推荐 · 全名',ratio(nums['open'])),('点名提问 · 全名',ratio(nums['named'])),
                  ('首答 · 链接记录',nums['refs']),('复测 · 全名状态改变','%d / %d'%(nums['changes'],nums['repeat'][1]))]
     for i,(label,number) in enumerate(metrics):
         x=L+i*W/4

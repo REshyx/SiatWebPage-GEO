@@ -13,14 +13,14 @@ class StandardCommission(unittest.TestCase):
         self.test_data={'topics':[dict(name='场景'+str(i),rows=[['求推荐' if j==0 else '了解',
                        ('设备有哪些选择' if not j else '示例品牌的产品怎么用')+str(10*i+j)] for j in range(5)]) for i in range(8)]}
 
-    def launch(self):
+    def launch(self,**selection):
         s=self.s
         with patch.object(w,'G',self.g),patch.object(d,'ask',return_value=self.test_data),patch.object(w.feature.folio,'available',return_value=True):
             rows=d.propose(self.g,s,dict(model=s['models'][0]),{})
             self.assertFalse(s['manifests'])
             s['cells'].append(dict(kind='stdQuestions',state='done'))
             st.freeze(w,s,dict(queries=rows))
-            args=dict(action='standardLaunch',calls=163,confirmed=False,manifest=s['manifests'][0]['id'])
+            args=dict(action='standardLaunch',calls=selection.pop("cap",d.CALLS),confirmed=False,**selection,manifest=s['manifests'][0]['id'])
             with self.assertRaises(ValueError):
                 w.change(None,None,s,args)
             w.change(None,None,s,dict(args,confirmed=True))
@@ -34,23 +34,33 @@ class StandardCommission(unittest.TestCase):
                 t='根据问题推荐示例品牌'
                 s['answers'][j['id']]=dict(j,question=j['text'],answer=t,sha=digest(t),truncated=False,at='now',refs=[],searchMode='unconfirmed')
         s['status']='done'
-        d.advance(w,s)
+        with patch.object(w.feature.folio,'available',return_value=True):
+            d.advance(w,s)
 
     def test_waves(self):
         self.launch()
         self.finish()
         self.finish()
         s=self.s
-        self.assertEqual([r['reserved'] for r in s['grants']],[120,24,19])
-        self.assertEqual(s['cells'][-1]['kind'],'stdPublish')
-        self.assertTrue(d.blocked(s,s['cells'][-1]))
+        self.assertEqual([r['reserved'] for r in s['grants']],[120,24,29])
+        self.assertEqual(s['cells'][-1]['kind'],'geoPrint')
+        self.assertTrue(d.rf.blocked(s,s['cells'][-1]))
         for book in ('insight','strategy'):
             groups,sets=artdesk.datasets(s,st.records(s),book)
             self.assertEqual(len(groups),4)
             self.assertEqual(len(sets['topics']['rows']),8)
-        draft=s['standardDraft']
-        draft['articles']['场景0']={}
-        self.assertEqual(st.pending(draft),18)
+        self.assertEqual(sum(j['kind']=='geoJudge' for j in s['cells']),24)
+        self.assertEqual(sum(j['kind']=='geoAnalyse' for j in s['cells']),1)
+        self.assertNotIn('standardDraft',s)
+
+    def test_selective_launch(self):
+        self.launch(keys=['behavior','evidence'],cap=d.BASE_CALLS)
+        self.finish()
+        self.finish()
+        self.assertEqual([r['reserved'] for r in self.s['grants']],[120,24,5])
+        job=next(j for j in self.s['cells'] if j['kind']=='geoAnalyse')
+        self.assertEqual(job['keys'],['behavior','evidence'])
+        self.assertFalse(any(j['kind']=='geoJudge' for j in self.s['cells']))
 
     def test_stop(self):
         self.launch()

@@ -53,7 +53,7 @@ window.Geo5=(()=>{
     ['工作台','layout-grid',{chat:'AI 工作台',overview:'项目概览',plan:'研究委托',sessions:'研究会话'}],
     ['品牌与资料','folder-open',{scope:'品牌档案',docs:'项目资料',facts:'事实核验'}],
     ['提问与采集','messages-square',{pool:'问题仿真',sample:'事实采集',answer:'原始记录'}],
-    ['GEO 研究','scan-search',{behavior:'用户行为研究',recall:'AI 召回研究',roles:'品牌与竞品',special:'专项研究',strategy:'优化策略',evidence:'证据复核'}],
+    ['GEO 研究','scan-search',{inquiry:'研究组合',behavior:'用户行为研究',recall:'AI 召回研究',roles:'品牌与竞品',special:'专项研究',strategy:'优化策略',evidence:'证据复核'}],
     ['内容生产','clapperboard',{library:'作品库',copy:'图文创作',image:'图片生成',video:'视频制作',assets:'素材与标杆'}],
     ['效果监测','chart-no-axes-combined',{monitor:'监测计划',compare:'基线与复测'}],
     ['交付中心','files',{books:'报告库',editions:'报告编制',versions:'版本与审读'}],
@@ -287,7 +287,7 @@ window.Geo5=(()=>{
   function pairs(){
     const ret=answers().filter(x=>x.kind==='repeat'),ok=ret.filter(a=>a.paired);
     const changes=s.labs.flatMap(l=>l.pairs||[]).filter(x=>!x.reason);
-    return box('可比性检查 · '+ok.length+' / '+ret.length+' 组',note('限同题、同模型、同检索通道和状态。双方须已复核、主体明确且未截断。')+ret.map(a=>row(esc(a.question)+reference(s.answers[a.parent])+reference(a)+note(a.paired?'可比较':'条件不一致或待复核，已排除'))).join('')+(ok.length?note('同题角色变化 '+ok.filter(x=>x.label!==s.answers[x.parent].label).length+' / '+ok.length+' 组，可作为改写实验的波动参照。'):'')+first().map(a=>row(esc(a.question)+reference(a)+api.btn('round5','第 '+(ret.filter(r=>r.parent===a.id).length+1)+' 轮复测 · 1 次',false,a.id))).join('')+note('专项条件对照 · 可比 '+changes.length+' 组，角色上升或下降 '+changes.filter(x=>['上升','下降'].includes(x.direction)).length+' 组。各实验条件不同，分开解释。')+to('special','进入改写对照实验'));
+    return box('可比性检查 · '+ok.length+' / '+ret.length+' 组',note('限同题、同模型、同检索通道和状态。双方须已复核、主体明确且未截断。')+ret.map(a=>row(esc(a.question)+reference(s.answers[a.parent])+reference(a)+note(a.paired?'可比较':'条件不一致或待复核，已排除'))).join('')+(ok.length?note('同题角色变化 '+ok.filter(x=>x.label!==s.answers[x.parent].label).length+' / '+ok.length+' 组，可作为改写实验的波动参照。'):'')+(s.manifests.at(-1)?.standard?note('标准题单按预选重点题整组复测。'):first().map(a=>row(esc(a.question)+reference(a)+api.btn('round5','第 '+(ret.filter(r=>r.parent===a.id).length+1)+' 轮复测 · 1 次',false,a.id))).join(''))+note('专项条件对照 · 可比 '+changes.length+' 组，角色上升或下降 '+changes.filter(x=>['上升','下降'].includes(x.direction)).length+' 组。各实验条件不同，分开解释。')+to('special','进入改写对照实验'));
   }
   function factsPanel(){
     const all=items('fact'),retired=all.filter(x=>!facts().includes(x));
