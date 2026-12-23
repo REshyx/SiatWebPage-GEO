@@ -200,8 +200,11 @@ def opportunities(b,qs,data,plan):
         selected=pool[offset:offset+14]
         b.section_start('开放选择    /    '+str(offset+1)+'–'+str(offset+len(selected)),
             '哪些选择有出处可查？' if plan else '哪些问法会带出品牌？')
-        b.lead(('在 %d 道未点名的求推荐题中，%d 道题的三份首答都附有来源记录，%d 道题的三份都没有。'
-            if plan else '在 %d 道未点名的求推荐题中，%d 道题的三份首答都写出品牌全名，%d 道题的三份都没有。')%(n,all3,none))
+        if plan:
+            counts=[sum(bool(data[q['id']+k]['refs']) for q in pool) for k in 'ABC']
+            b.lead('同样的 %d 道求推荐题，DeepSeek 有 %d 份首答附带链接，千问有 %d 份，豆包有 %d 份。没有返回链接的回答，不能据此判断是否检索过。'%(n,*counts))
+        else:
+            b.lead('在 %d 道未点名的求推荐题中，有 %d 道三家都写出了品牌全名，另有 %d 道三家都没写。'%(n,all3,none)+('其余 %d 道因模型而异。'%(n-all3-none) if n>all3+none else ''))
         y=b.figure('同一道原问，哪些模型返回了链接？' if plan else '同一道原问，哪些模型写出了全名？',
             ('实心圆表示有随答链接，空心圆表示没有。数字是链接记录数，检索结果不一定支持正文。' if plan else
              '实心圆表示出现全名，空心圆表示没有。按命中数排序，同分按题号排列。仅比较首答，提到名字不等于建议购买。')+' 较长的原问按版面节选。',
@@ -227,7 +230,8 @@ def opportunities(b,qs,data,plan):
         if score(pool[0])!=score(pool[-1]):
             a,c=pool[0],next(q for q in pool if score(q)==score(pool[-1]))
             b.sub('核对两条原问')
-            b.para('%s  %s    %s  %s'%(a['id'],a['text'],c['id'],c['text']),11,19)
+            for q in (a,c):
+                b.para(q['id']+'    '+q['text'],11,18,after=5)
             b.note('两题条件可能同时变化。下一轮只换一个条件，再检查来源是否支持具体说法。' if plan else
                    '原问可能同时改变了多项条件。要判断哪项影响选择，下一轮可保留其他词，只替换其中一个条件。')
 
@@ -355,6 +359,7 @@ def books(s,data,articles,top):
     for plan in (False,True):
         title='GEO 总体策略报告' if plan else '用户搜索洞察报告'
         b=f.Book(s['brand'],title,top['strategy' if plan else 'headline'],day,'标准研究    /    '+day,title)
+        b.compact_contents=True
         b.scenes,b.groups=artdesk.compile_art(s,data,'strategy' if plan else 'insight')
         b.theme='plum' if plan else 'sage'
         topics=order if plan else std.topics(m)

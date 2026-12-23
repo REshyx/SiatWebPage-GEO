@@ -307,7 +307,12 @@ class Book:
 
     def finish(self):
         # Additional contents pages are inserted before chapter starts are numbered.
-        extra=(max(1,len(self.contents))-1)//16
+        per_page=18 if getattr(self,'compact_contents',False) else 16
+        extra=(max(1,len(self.contents))-1)//per_page
+        if getattr(self,'compact_contents',False):
+            per_page=(len(self.contents)+extra)//(extra+1)
+        pitch=min(38,614/max(1,per_page))
+        gap=137 if getattr(self,'compact_contents',False) else 100
         for i in range(extra):
             self.pages.insert(2,('阅读目录',[]))
         for i in range(extra+1):
@@ -315,10 +320,10 @@ class Book:
             self.label(L,85,'目录' if not i else '目录 · 续',24,INK,True)
             self.label(R,97,'CONTENTS',10,FOREST,True,'right')
             self.rect(L,129,SPAN,1.2,INK)
-            for k,(tag,name,page) in enumerate(self.contents[i*16:(i+1)*16]):
-                y=152+k*38
-                self.label(L,y,shorten(tag,90,10.3,True),10.3,FOREST,True)
-                self.label(L+100,y,shorten(name,345,11.6),11.6,INK)
+            for k,(tag,name,page) in enumerate(self.contents[i*per_page:(i+1)*per_page]):
+                y=152+k*pitch
+                self.label(L,y,shorten(tag,gap-10,10.3,True),10.3,FOREST,True)
+                self.label(L+gap,y,shorten(name,445-gap,11.6),11.6,INK)
                 self.label(R,y,'%02d'%(page+extra),11.2,INK,True,'right')
                 self.rect(L,y+26,SPAN,.6,LINE)
                 self.operations.append(('link',L,y-4,R,y+22,page+extra))

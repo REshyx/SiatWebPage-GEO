@@ -90,16 +90,23 @@ def outline(samples,limit):
 
 def separate_closed_tracks(traces,rows,ops):
     """Detect coincident circles even when phase or winding differs."""
-    if not 2<=len(traces)<=11:
+    # Standard volumes have four groups of three. Circular paths can wind
+    # twice or intersect even when each answer has its own radius.
+    grouped=(len(traces)==12 and len({r['color'] for r in rows})==4 and
+             all(isinstance(r['values'].get('a'),(int,float)) and 0<=r['values']['a']<=1 for r in rows))
+    if not grouped and not 2<=len(traces)<=11:
         return False
     radii=[]
     for _,coords,_,_ in traces:
-        radii.extend(math.hypot(x-180,y-180) for x,y,_ in coords)
+        rr=[math.hypot(x-180,y-180) for x,y,_ in coords]
+        if grouped and max(rr)-min(rr)>1:
+            return False
+        radii.extend(rr)
         if math.dist(coords[0][:2],coords[-1][:2])>1:
             return False
         if max(x for x,y,_ in coords)-min(x for x,y,_ in coords)<100:
             return False
-    if max(radii)-min(radii)>1:
+    if not grouped and max(radii)-min(radii)>1:
         return False
     # Move coincident strokes to independent lanes. Preserve each stroke's
     # color and data-driven width. Give all tracks a common starting point.
@@ -120,13 +127,16 @@ def separate_closed_tracks(traces,rows,ops):
             a=math.radians(-87+354*z)
             return (180+r*math.cos(a),180+r*math.sin(a))
         weights=[v[2] for v in coords]
+        if grouped:
+            # The normalized lanes use width alone to compare response lengths.
+            weights=[1.25+4.6*rows[i]['values']['a']]
         checked(max(weights)<pitch*.8,'环形轨道过宽')
         coords[:]=[(*at(j/240),weights[round((len(weights)-1)*j/240)]) for j in range(241)]
-        ops.append(('arc',NAMED['paper'],[180,180,r,-88,268,9]))
+        ops.append(('arc',NAMED['paper'],[180,180,r,-88,268,7.8 if grouped else 9]))
         ops.append(('poly',colors[i],outline(coords,360)))
         for j in range(1,10):
             a=-87+35.4*j
-            ops.append(('arc',NAMED['paper'],[180,180,r,a-24/r,a+24/r,9]))
+            ops.append(('arc',NAMED['paper'],[180,180,r,a-24/r,a+24/r,7.8 if grouped else 9]))
     return True
 
 

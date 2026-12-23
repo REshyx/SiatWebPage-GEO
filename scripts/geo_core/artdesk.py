@@ -87,14 +87,16 @@ def compile_art(s,data,book):
 
 
 def front(b,art,groups):
-    guide=graphics.draw_front_plot(b,art['scene'],art['data']['rows'],groups,((folio.L+folio.R)/2-182,182,364,364))
+    guide=graphics.draw_front_plot(b,art['scene'],art['data']['rows'],groups,((folio.L+folio.R)/2-176,202,352,352))
     for i,g in enumerate(groups):
         x=folio.L+(i%2)*242
         y=567+19*(i//2)
         b.rect(x,y+3,7,7,art['palette'][i])
         b.label(x+13,y,folio.shorten(g['label'],213,10),10,folio.INK,True)
     b.y=608
-    b.note('封面选取四道原问的十二份首答。'+guide)
+    if art['scene']['separated']:
+        guide='按图例顺序从外向内读，每组三圈依次为 DeepSeek、千问、豆包。从正上方顺时针读，线宽表示首答篇幅，黑点为品牌全名出现位置。'
+    b.note('四道原问，十二份首答。'+guide)
 
 
 def overview(b,art,plan,qs,data):
