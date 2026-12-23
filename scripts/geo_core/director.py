@@ -85,10 +85,10 @@ def audit(g,s,j,log):
     prompt=longform(log)+st.VOICE+"""
 对照提供的原答，独立审读两篇本章正文。特别检查将别题、别的平台或复测写进首答，断言服务或产品事实，
 推荐理由失实，遗漏反例，存在不合语境的套话。修正每处错误，在修订后的段落保留正确的〔S01A〕式编号，原文引用不增字。
-优先修改有问题的字段，避免改写全文。没有问题时 fixes 为空对象。返回 JSON
+优先修改有问题的字段，避免改写全文。每章综合多道原问，可以并列对照不同题号，须分清各自的依据。不得把本主题的其他原问误判为跨主题。禁止删除字段或把内容改为空串，需要修正时给出完整替换段落。没有问题时 fixes 为空对象。返回 JSON
 {"note":"主要校正或核对依据，八十字内","fixes":{"字段":"替换后的整段"}}。
 可以修改 title lead body detail sub end limit goal why move example check owner deliverable stop。"""
-    obj=ask(g,j['model'],prompt+dump(dict(brand=s['brand'],topic=topic,article=article,samples=st.sample(s,rows))),3700,.1,log)
+    obj=ask(g,j['model'],prompt+dump(dict(brand=s['brand'],topic=topic,article=article,samples=st.sample(s,rows)))+st.DENSITY,3700,.1,log)
     changes=obj.get('fixes',{})
     checked(isinstance(changes,dict),'未返回审校意见')
     keys='title lead body detail sub end limit goal why move example check owner deliverable stop'

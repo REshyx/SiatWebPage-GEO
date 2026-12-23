@@ -54,26 +54,25 @@ def datasets(s,data,book):
 
 
 def design(g,s,j,data,log):
-    groups,sets=datasets(s,data,j['book'])
+    from .study import ask,dump
+    from . import surface
+    groups,_=datasets(s,data,j['book'])
     d=s['standardDraft']
     strategy=j['book']=='strategy'
     direction=cover.SKILL.read_text('utf8').split('## 构图')[0]
-    brief=direction+"""
-本次只做 cover 和 topics 两幅。封面轨迹只用首答，按四道题分组，每组三条依次为 DeepSeek、千问、豆包。
-每组应容易分辨，曲线之间保持间距，避免装饰盖住主线。图例具体说明如何读顺序。正文 topics 只用统一的线性刻度，
-每行独立小画布，width 280、height 24、shared 为 false，以 a 编码长度，不写固定比例。无需其他图。"""
-    snap=dict(materials=dict(brand=s['brand'],cases=[dict(name=g['label']) for g in groups]),
-              article=dict(summary=dict(body=d['opening']['basis' if strategy else 'decision'])),
-              standardBrief=brief+('策略篇采用纵向结构和梅紫配色。' if strategy else '洞察篇采用横向结构和松绿配色。'))
-    log['coverSkillHash']=digest(direction)
-    obj=graphics.propose(g,j['model'],snap,sets,log)
-    art=dict(skill=log['skill'],skillHash=log['skillHash'],coverSkillHash=log['coverSkillHash'],
-             model=j['model'],headline=graphics.question(obj.get('headline','')),
-             palette=[v.lstrip('#') for v in obj['palette']],figures=obj['figures'])
-    compiled,errors=graphics.prepare(sets,art)
-    checked('cover' in compiled,'封面未通过校验，请重试设计。'+str(errors.get('cover',''))[:48])
-    art['fallback']=log['fallback']=errors
-    art['used']=list(compiled)
+    graphic=graphics.SKILL.read_text('utf8').split('## 布局')[0]
+    skill=graphic+direction+graphics.SKILL.with_name('standard.md').read_text('utf8')
+    brief=dict(brand=s['brand'],goal=s.get('goal','')[:480],brief=s.get('brief','')[:350],
+               volume='策略册' if strategy else '洞察册',summary=d['opening']['basis' if strategy else 'decision'],
+               scenes=[dict(topic=g['label'],question=data[g['tracks'][0]['code']]['question'],
+                     lengths=[t['size'] for t in g['tracks']],mentions=[len(t['hits']) for t in g['tracks']]) for g in groups],
+               chapters={k:[v['goal' if strategy else 'title'],v.get('visualTerms',[])] for k,v in d['articles'].items()})
+    log.update(skill='report-graphics',skillHash=digest(skill),coverSkillHash=digest(direction))
+    obj=ask(g,j['model'],skill+'\n本次数据\n'+dump(brief)+'\n信息密度要高。每一处视觉强调都应有对应的证据。',2400,.58,log)
+    art=surface.validate(obj,brief)
+    art.update(skill=log['skill'],skillHash=log['skillHash'],coverSkillHash=log['coverSkillHash'],
+               model=j['model'],used=['cover','topics'],protocol='surface-v1')
+    log['fallback']=art['fallback']
     return art
 
 
@@ -82,6 +81,8 @@ def compile_art(s,data,book):
     if not art:
         return {},[]
     groups,sets=datasets(s,data,book)
+    if art.get('protocol')=='surface-v1':
+        return dict(cover=art,topics=sets['topics']),groups
     scenes,_=graphics.prepare(sets,art)
     return scenes,groups
 
@@ -101,7 +102,11 @@ def front(b,art,groups):
 
 def overview(b,art,plan,qs,data):
     b.section_start('主题对照','哪些主题能继续查到原页？' if plan else '换一个问题，模型还会提到它吗？')
-    graphics.figure(b,'topics',{},art)
+    if 'scene' in art:
+        graphics.figure(b,'topics',{},art)
+    else:
+        from . import highlights
+        highlights.atlas(b,qs,data,plan)
     b.sub('逐题核对')
     if plan:
         b.para('先查随答链接与原答中的具体说法能否对应。把页面发布日期、适用对象和限制写在同一条核对记录里。有检索轨迹但没有随答链接的回答单列，避免把缺少出处误读成内容错误。')

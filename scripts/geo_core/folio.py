@@ -41,16 +41,18 @@ def lines(text,width,size,bold=False):
     text=re.sub(r'\s+',' ',str(text)).strip()
     out=[]
     line=''
-    for word in re.findall(r'[a-zA-Z0-9]+(?:[./%-][a-zA-Z0-9]+)*|.',text):
+    for word in re.findall(r'〔S\d{2}[ABC]R?〕|[a-zA-Z0-9]+(?:[./%-][a-zA-Z0-9]+)*|.',text):
         for item in ([word] if measure(word,size,bold)<=width else list(word)):
             if line and measure(line+item,size,bold)>width:
                 suffix=''
-                while line and line[-1] in '“（[《「【':
+                while line and line[-1] in '“（[《「【〔':
                     suffix=line[-1]+suffix
                     line=line[:-1]
-                if line and item in '。，；！？、”）》」】％%…：,.)]':
-                    suffix=line[-1]+suffix
-                    line=line[:-1]
+                if line and item in '。，；！？、”）》」】〕％%…：,.)]':
+                    tail=re.search(r'〔S\d{2}[ABC]R?〕$',line)
+                    cut=tail.start() if tail else len(line)-1
+                    suffix=line[cut:]+suffix
+                    line=line[:cut]
                 if line.strip():
                     out.append(line.strip())
                 line=suffix+item.lstrip()
@@ -313,6 +315,8 @@ class Book:
             per_page=(len(self.contents)+extra)//(extra+1)
         pitch=min(38,614/max(1,per_page))
         gap=137 if getattr(self,'compact_contents',False) else 100
+        for box,page in getattr(self,'cover_targets',[]):
+            self.pages[0][1].append(('link',*box,page+extra))
         for i in range(extra):
             self.pages.insert(2,('阅读目录',[]))
         for i in range(extra+1):
@@ -338,7 +342,7 @@ class Book:
             self.label(L,804,shorten(self.edition,245,9),9,GRAY)
             self.label(R,803,'%02d   /   %02d'%(i,len(self.pages)),10,INK,True,'right')
             self.operations.append(('link',L,24,R,51,2))
-        if getattr(self,'theme','auto')!='auto':
+        if getattr(self,'palette',None) or getattr(self,'theme','auto')!='auto':
             from .depth import apply
             apply(self)
         return self

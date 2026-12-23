@@ -52,7 +52,7 @@ def theme(key):
 
 def apply(book):
     from . import folio as f
-    colors=THEMES.get(getattr(book,'theme','auto'))
+    colors=getattr(book,'palette',None) or THEMES.get(getattr(book,'theme','auto'))
     if not colors:
         return
     def tint(c,t):

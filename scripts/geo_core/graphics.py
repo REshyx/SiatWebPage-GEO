@@ -139,7 +139,7 @@ def propose(g,model,snap,sets,log):
         skill+='\n'+snap['standardBrief']
     if list(sets)==['cover']:
         skill+='\n本次任务只设计封面，忽略正文要求。依据行业相关物件与运动选择独特构图。上一版若用了横向分组，这次请探索不同的布局，例如借助旋转对称或透视投影。封面只写 cover，轨迹务必用 trace。'
-    skill+='\n可读性优先。避免纹理遮住数据，不依赖颜色区分含义。图例只描述顺序、几何编码和数据，不要写具体颜色名，系统会允许读者更换配色。'
+    skill+='\n封面以 IEEE VIS 级别的原创数据主图为目标，产品结构决定构图，保留多尺度细节和关键数据。正文平衡可读性与设计感，克制、精确，避免纹理遮住数据，不依赖颜色区分含义。图例只描述顺序、几何编码和数据，不要写具体颜色名，系统会允许读者更换配色。'
     return ask(g,model,skill+'\n本次数据\n'+json.dumps(brief,ensure_ascii=False),10500,.52,log)
 
 
