@@ -321,3 +321,40 @@ test('Study distribution counts original prompts, links their merged candidate a
   assert.match(drawer.textContent,/候选 A/);
   assert.match(drawer.textContent,/样例店送洗怎么约/);
 });
+
+test('Standard study previews the question mix and sends an explicit bounded grant',async t=>{
+  const w=page(t), sent=[];
+  w.HTMLElement.prototype.scrollIntoView=noop;
+  w.HTMLDialogElement.prototype.show=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  const stage={id:'S',brand:'甲',rev:1,goal:'测试',cells:[],events:[],answers:{},canStandard:true,
+    editions:[],attachments:[],pool:[],manifests:[],signals:[],proposedQuestions:[{topic:'设备',intent:'求推荐',text:'家用设备有哪些选择？',repeat:true}]};
+  w.GeoAccess={request:async (url,init)=>{
+    if(init.body)sent.push(JSON.parse(init.body));
+    return {ok:true,json:async()=>({ok:true,stage:init.body?'S':stage})};
+  }};
+  w.GeoOverview={filterAnswers:noop,offline:noop};
+  w.GeoHome={draw:noop,active:noop};
+  w.Guide={title:()=>''};
+  w.SpecialStudy=w.EditionStudy=w.MethodStudy=w.ContentStudio=()=>({reset:noop,canLeave:()=>true});
+  w.eval(read('mission.js'));
+  w.eval(read('suite.js'));
+  w.eval(read('study.js'));
+  await w.Study.openProject('P');
+  await w.Study.open('sample');
+  const doc=w.document;
+  const click=async a=>{doc.querySelector('[data-act='+a+']').click();await flush()};
+  assert.match(doc.querySelector('#st-mix').textContent,/未点名求推荐 1/);
+  const input=doc.querySelector('#st-proposedRows');
+  input.value+='\n渠道 | 核实 | 甲能买吗';
+  input.dispatchEvent(new w.Event('input',{bubbles:true}));
+  assert.match(doc.querySelector('#st-mix').textContent,/点名 1/);
+  stage.manifests.push({standard:true,id:'M',rows:[],scope:''});
+  await click('standardPlan');
+  assert.equal(sent[0].queries[0].repeat,true);
+  assert.equal(sent[0].queries.length,2);
+  await click('standardLaunch');
+  assert.equal(sent[1].confirmed,true);
+  assert.equal(sent[1].manifest,'M');
+  assert.equal(sent[1].calls,163);
+});

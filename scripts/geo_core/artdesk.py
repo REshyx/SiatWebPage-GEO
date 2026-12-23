@@ -71,7 +71,7 @@ def design(g,s,j,data,log):
              model=j['model'],headline=graphics.question(obj.get('headline','')),
              palette=[v.lstrip('#') for v in obj['palette']],figures=obj['figures'])
     compiled,errors=graphics.prepare(sets,art)
-    checked(compiled,'没有通过校验的矢量图，请单独补齐设计')
+    checked('cover' in compiled,'封面未通过校验，请重试设计。'+str(errors.get('cover',''))[:48])
     art['fallback']=log['fallback']=errors
     art['used']=list(compiled)
     return art
@@ -104,8 +104,8 @@ def overview(b,art,plan,qs,data):
     if plan:
         b.para('先查随答链接与原答中的具体说法能否对应。把页面发布日期、适用对象和限制写在同一条核对记录里。有检索轨迹但没有随答链接的回答单列，避免把缺少出处误读成内容错误。')
     else:
-        b.para('同一主题下，提问是否点名会影响读数。下表把主动寻找候选的原问单列，逐题检查模型是否给出了可用的选项和理由。')
-    pool=[q for q in qs if standard.choice(q)]
+        b.para('同一主题下，提问是否点名会影响读数。下表展示点名问法，后页再看未点名的选择题。两组任务不同，应当分开解读。')
+    pool=[q for q in qs if q['named']]
     if not pool:
         pool=qs
     rows=[]

@@ -195,15 +195,39 @@
       picker.dispatchEvent(new CustomEvent('change',{detail:{target}}));
     }
   });
+  function bookCode(a){
+    const m=manifest();
+    if(!m?.standard||!['collect','repeat'].includes(a.kind))return '';
+    const k=m.models.indexOf(a.model);
+    return k<0?'':a.qid+'ABC'[k]+(a.kind==='repeat'?'R':'');
+  }
+  function questionMix(rows){
+    const names=[s.brand,...(s.aliases||[])].filter(Boolean);
+    const named=r=>r.named??names.some(n=>r.text.toLowerCase().includes(n.toLowerCase()));
+    const picked=rows.filter(r=>!named(r)&&['求推荐','选店'].includes(r.intent??r.task));
+    const topics=new Set(picked.map(r=>r.topic)).size;
+    const count=rows.filter(named).length;
+    const weak=picked.length<8||topics<3||count<8;
+    return rows.length+' 题 · 点名 '+count+' · 未点名求推荐 '+picked.length+'（'+topics+' 个主题） · 其他未点名 '+(rows.length-count-picked.length)+'。'+
+      (weak?' 如需比较品牌发现与核实，建议至少保留 8 道点名题、8 道未点名求推荐题，后者涉及至少 3 个主题。':'');
+  }
+  dialog.addEventListener('input',e=>{
+    if(!['st-proposedRows','st-standardRows'].includes(e.target.id))return;
+    const rows=e.target.value.split(/\r?\n/).map(x=>x.split(/[|\t]/).map(v=>v.trim())).filter(r=>r.length===3&&r[2]).map(([topic,intent,text])=>({topic,intent,text}));
+    $('st-mix').textContent=questionMix(rows);
+  });
   function standardCard(){
     const m=manifest();
+    const issue=s.cells.find(j=>j.kind.startsWith('std')&&j.state==='failed'&&!j.replaced);
+    const err=issue?note(tasks[issue.kind]+'未完成。'+failText(issue.error)):'';
     if(!m?.standard){
       if(!s.canStandard)return card('完整标准研究',note('沿用研究对象与目标，另建委托生成用户搜索洞察和 GEO 总体策略。原委托及历史报告保留，资料需重新选择。')+btn('standardNew','另建标准研究'));
       const proposed=(s.proposedQuestions||[]).map(r=>r.topic+' | '+r.intent+' | '+(r.repeat?'*':'')+r.text).join('\n');
       return card('完整标准研究 · 用户搜索洞察与 GEO 总体策略',
-        note('按业务拟定 8 个主题、40 道模拟原问。可编辑或自行导入，每行填写主题 | 任务 | 原问。任务可选求推荐、比较、核实、操作、售后、询价、了解。每个主题用星号标出一道复测题。')+
+        err+note('按业务拟定 8 个主题、40 道模拟原问。可编辑或自行导入，每行填写主题 | 任务 | 原问。任务可选求推荐、比较、核实、操作、售后、询价、了解。每个主题用星号标出一道复测题。')+
         (live()?note('正在准备题单…'):(!proposed?btn('standardQuestions','按业务拟题 · 1 次',true):'')+
         area(proposed?'proposedRows':'standardRows','示例　选购比较 | 求推荐 | *预算有限，有哪些选择？',proposed,proposed?12:4)+
+        '<p id="st-mix" aria-live="polite">'+esc(questionMix(s.proposedQuestions||[]))+'</p>'+
         note('检查后锁定题单。下一步可一次确认 120 份首答、24 份复测和 19 次写作、审读与设计请求。')+
         btn('standardPlan','检查并锁定题单',!!proposed)));
     }
@@ -211,8 +235,12 @@
     const n=s.pendingStandard??19;
     const retry=s.cells.filter(j=>j.kind==='collect'&&j.state==='failed'&&!j.replaced&&j.model.startsWith('ark/')&&j.error?.includes('HTTP 5'));
     return card('标准研究 · '+first+' / 120 首答 · '+again+' / 24 复测',
+      err+note(questionMix(m.rows.map(r=>({...r,topic:r.intent,intent:r.task}))))+
       note('同一原问分别发送给 DeepSeek、千问和豆包。星号为首答前预选的重点题。'+m.scope)+
       (s.readings||[]).filter(x=>x.standard&&!x.baseFor).map(x=>'<h4>'+esc(x.name)+'</h4>'+note(x.note)+links(x)).join('')+
+      (first?'<details><summary>按报告编号查原答 · '+(first+again)+' 份</summary>'+
+        note('A 为 DeepSeek，B 为千问，C 为豆包。带 R 的编号为复测。')+
+        m.rows.map(q=>'<p>'+esc(q.text)+'</p>'+rows.filter(a=>a.qid===q.id&&bookCode(a)).sort((a,b)=>bookCode(a).localeCompare(bookCode(b))).map(a=>btn('stdEvidence',bookCode(a),false,a.id)).join('')).join('')+'</details>':'')+
       (live()?note('正在执行，可在记录中查看进度。'):!m.started?btn('standardLaunch','启动完整研究 · 163 次',true)+btn('stdStart','按清单采集 · 120 次',true):
        first<120||again>0&&again<24?note('请在记录里重试尚未取得回答的任务。')+(retry.length?btn('stdRetry','豆包原生搜索补采 · '+retry.length+' 次'):''):
        !again?btn('standardRepeat','重点题同模型复测 · 24 次',true):
@@ -242,7 +270,7 @@
     if(manifest()?.standard)return standardCard();
     const manager=standardCard()+(questions?.sample()||'');
     if(s.questionSkill&&!s.questionSkill.review)return manager+card('等待提问研究复核',btn('tab','查看研究进度',true,'pool'));
-    if(!s.pool.length)return manager+btn('tab','先生成问题',true,'pool');
+    if(!s.pool.length)return manager+btn('tab','其他方式拟题',false,'pool');
     const m=manifest();
     let h=manager;
     if(!m?.started){
@@ -271,7 +299,7 @@
 
   function evidence(){
     const r=detail;
-    let h=btn('back','← 全部回答')+'<h2>'+esc(r.question)+'</h2>'+tag(short(r.model))+' '+(r.provider==='ark_web_search_options'?tag('豆包原搜索')+' ':'')+tag(r.label)+btn('vpTopic','用作视频选题',false,JSON.stringify({goal:r.question,origin:'原答 '+r.id,id:r.id}))+note(r.at+'　'+mode(r.mode)+' / '+search(r.searchMode)+'　'+r.id);
+    let h=btn('back','← 全部回答')+'<h2>'+esc([bookCode(r),r.question].filter(Boolean).join('　'))+'</h2>'+tag(short(r.model))+' '+(r.provider==='ark_web_search_options'?tag('豆包原搜索')+' ':'')+tag(r.label)+btn('vpTopic','用作视频选题',false,JSON.stringify({goal:r.question,origin:'原答 '+r.id,id:r.id}))+note(r.at+'　'+mode(r.mode)+' / '+search(r.searchMode)+'　'+r.id);
     if(r.parent)h+=btn('detail','查看上轮原答',false,r.parent);
     if(r.next&&s.mode==='live')h+=card('模拟用户 · '+r.action,esc(r.next)+'<div class="st-row">'+btn('follow','沿实际回答追问 · 1 次',false,r.id)+'</div>');
     if(r.action&&!r.next)h+=note('模拟用户决定 · '+r.action);
@@ -311,7 +339,7 @@
     for(const q of lookup.values()){
       const part=all.filter(a=>a.qid===q.id);
       if(!part.length)continue;
-      h+='<div class="obs-block" data-question="'+esc(q.text)+'">'+card(esc(q.id+'　'+q.text),part.map(a=>'<div class="st-line" data-observation="'+esc(a.id)+'"><div class="st-row"><span>'+tag(codes.get(a.id))+' '+esc(channel(a))+' · '+esc(tasks[a.kind])+' · '+esc(a.label)+'</span>'+btn('detail','查看原答 · '+a.refN+' 条来源',false,a.id)+'</div>'+note(shortStampQ(a.at)+' · '+search(a.searchMode)+' · '+(a.queries?.length?'检索词 '+a.queries.join(' / '):'检索词未知')+' · 正式引用 '+(a.sources5||[]).filter(x=>x.depth==='cited'&&x.via!=='text').length+' 条')+
+      h+='<div class="obs-block" data-question="'+esc(q.text)+'">'+card(esc(q.id+'　'+q.text),part.map(a=>'<div class="st-line" data-observation="'+esc(a.id)+'"><div class="st-row"><span>'+tag([bookCode(a),codes.get(a.id)].filter(Boolean).join(' · '))+' '+esc(channel(a))+' · '+esc(tasks[a.kind])+' · '+esc(a.label)+'</span>'+btn('detail','查看原答 · '+a.refN+' 条来源',false,a.id)+'</div>'+note(shortStampQ(a.at)+' · '+search(a.searchMode)+' · '+(a.queries?.length?'检索词 '+a.queries.join(' / '):'检索词未知')+' · 正式引用 '+(a.sources5||[]).filter(x=>x.depth==='cited'&&x.via!=='text').length+' 条')+
         (a.quote?'<div class="st-quote">'+GeoText.md(a.quote)+'</div>':'')+note(a.reason||'尚未核定')+'</div>').join(''))+'</div>';
     }
     return h;
@@ -473,6 +501,7 @@
       }
       reveal();switchTab(k||next());await refresh();return;
     }
+    if(a==='stdEvidence'){switchTab('answer');return act('detail',k);}
     if(a==='detail'){
       if(tab==='content')switchTab('answer');
       remember();

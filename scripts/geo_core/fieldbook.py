@@ -182,6 +182,56 @@ def discovery(s,data,qs):
                 changedHosts=sum(set(r['hosts'])!=set(data[r['code'][:-1]]['hosts']) for r in paired))
 
 
+def opportunities(b,qs,data,plan):
+    """Show the answer pattern for every unprompted selection query, even the zeros."""
+    pool=[q for q in qs if std.choice(q)]
+    if not pool:
+        return
+    key='refs' if plan else 'hit'
+    def cells(q):
+        return [data[q['id']+k] for k in 'ABC']
+    def score(q):
+        return sum(bool(a[key]) for a in cells(q))
+    pool.sort(key=lambda q:(-score(q),q['id']))
+    n=len(pool)
+    all3=sum(score(q)==3 for q in pool)
+    none=sum(score(q)==0 for q in pool)
+    for offset in range(0,n,14):
+        selected=pool[offset:offset+14]
+        b.section_start('开放选择    /    '+str(offset+1)+'–'+str(offset+len(selected)),
+            '哪些选择有出处可查？' if plan else '哪些问法会带出品牌？')
+        b.lead(('在 %d 道未点名的求推荐题中，%d 道题的三份首答都附有来源记录，%d 道题的三份都没有。'
+            if plan else '在 %d 道未点名的求推荐题中，%d 道题的三份首答都写出品牌全名，%d 道题的三份都没有。')%(n,all3,none))
+        y=b.figure('同一道原问，哪些模型返回了链接？' if plan else '同一道原问，哪些模型写出了全名？',
+            ('实心圆表示有随答链接，空心圆表示没有。数字是链接记录数，检索结果不一定支持正文。' if plan else
+             '实心圆表示出现全名，空心圆表示没有。按命中数排序，同分按题号排列。仅比较首答，提到名字不等于建议购买。')+' 较长的原问按版面节选。',
+            26+len(selected)*27)
+        b.label(L,y,'题号',9.3,DIM,True)
+        b.label(L+36,y,'模拟原问',9.3,DIM,True)
+        for i,k in enumerate(('DeepSeek','千问','豆包')):
+            b.label(R-134+i*55,y,k,9.3,graphics.HUES[i],True,'center')
+        for j,q in enumerate(selected):
+            cy=y+32+j*27
+            if not j%2:
+                b.rect(L-3,cy-12,W+6,24,'F4F5F2')
+            b.label(L,cy-6,q['id'],9.6,DIM,True)
+            b.label(L+36,cy-6,f.shorten(q['text'],W-205,9.7),9.7,INK)
+            for i,a in enumerate(cells(q)):
+                x=R-134+i*55
+                yes=bool(a[key])
+                graphics.dot(b,x,cy,6,graphics.HUES[i] if yes else 'BFC6C4')
+                if not yes:
+                    graphics.dot(b,x,cy,4.7,'FFFFFF')
+                if plan:
+                    b.label(x+10,cy-6,str(a[key]),9,DIM)
+        if score(pool[0])!=score(pool[-1]):
+            a,c=pool[0],next(q for q in pool if score(q)==score(pool[-1]))
+            b.sub('核对两条原问')
+            b.para('%s  %s    %s  %s'%(a['id'],a['text'],c['id'],c['text']),11,19)
+            b.note('两题条件可能同时变化。下一轮只换一个条件，再检查来源是否支持具体说法。' if plan else
+                   '原问可能同时改变了多项条件。要判断哪项影响选择，下一轮可保留其他词，只替换其中一个条件。')
+
+
 def comparison(b,info,nums):
     b.section_start('场景对照','没点名时，回答里出现了谁？')
     b.lead('把同一批 %d 道求推荐题固定下来，每个模型各答一次。这样可以区分答复根本不列选项和答复列出其他名字这两种情况。'%info['questions'])
@@ -225,7 +275,7 @@ def retest(b,qs,data,nums,info):
 
 def audit_page(b,m,data,nums):
     b.section_start('证据范围','哪些信息可以复算？')
-    b.lead('本轮只使用这份清单对应的模型接口回答和随答返回的检索记录。没有导入旧报告、企业资料、历史回答或外部市场统计。')
+    b.lead('本轮只使用这份清单对应的模型接口回答和随答返回的检索记录。未将拟题背景、历史回答或外部市场统计计入样本。')
     b.para('原问由研究者模拟并按决策情境选定，覆盖八个主题。每个模型收到相同原问，不附目标品牌背景或期望答案。题目按主任务归类，只有未点名且主动寻找可选对象的题计入求推荐组。回答中按原文查找品牌全名，简称和近似名称没有自动合并。',11.3,20)
     graphics.audit(b,data)
     b.para('首答共返回 %d 条链接记录，涉及 %d 个不同域名。域名按整批去重，不能直接把各行相加。记录只反映接口返回内容，未逐页外查。原生检索已启用，没有返回可核轨迹的回答单列为未确认。不能由此推算网页端曝光、成交率或模型偏好。'%(nums['refs'],nums['domains']),11,19)
@@ -280,7 +330,7 @@ def execution(b,order,articles,top):
 
 def gates(b,top,nums):
     b.section_start('验收','把业务兑现和模型变化分开验收')
-    b.lead('先确认用户能否验证事，再验证模型回答有没有变化。内容上线或全名出现次数增加，都不能单独证明经营效果。')
+    b.lead('先让用户核对具体说法，再看模型回答有没有变化。内容上线或全名出现次数增加，都不能单独证明经营效果。')
     b.para(top['second'])
     b.table(['复盘问题','本轮起点','下轮如何核对'],[
         ['未点名能否找到','全名出现 '+ratio(nums['open']),'固定求推荐原问，复核是否真正列为候选，排除否定和顺带提及。'],
@@ -323,6 +373,7 @@ def books(s,data,articles,top):
             if plan:
                 execution(b,order,articles,top)
             if info['questions']:
+                opportunities(b,qs,data,plan)
                 if plan:
                     source_plan(b,info,nums,qs)
                 else:

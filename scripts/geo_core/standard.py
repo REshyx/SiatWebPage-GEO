@@ -163,7 +163,7 @@ def chapter(g,s,j,log):
 {"title":"洞察篇标题，22字内，点出具体差别","lead":"一句话核心发现，约55字","body":"约140字，针对一条原问细读两个回答，给出决定性细节和证据号","detail":"约150字，另一条原问或同一问题的反例、不同解释，给证据号","sub":"引出判断边界的短标题","end":"约130字，不同情境下判断为何发生变化，给证据号","limit":"约95字，这批回答实际留下的未知项，具体到这类需求","code":"挑选一个首答原文编号","excerpt":"对应原答中连续原话25至70字，保留限制词","goal":"策略篇标题，20字以内，说明应做的决定","why":"约95字，联系一个本章的具体证据说明为什么做，带编号","move":"约140字，明确责任人、使用场景和交付物，给出经营动作，不能虚构既有条件","example":"约120字，写出建议内部实际执行的一次完整演练或一条可用的内容样例，只写建议，不能承诺未证实业务","check":"约130字，怎么验收，哪种相反结果会令方案改向","owner":"责任岗位","deliverable":"十二字以内验收物","stop":"二十字以内不通过的判断条件","visualTerms":["从原答中挑选三至五个与决策直接相关、能在本章正文找到的短词，每个词二到五字，优先保留在洞察和建议中都出现的词，挑出出现情况有差异、适合对照的词，不写数字"]}。再给出 alternatives，数组内仅保留本主题未点名求推荐首答里真实出现的至多四个同类备选名称原文，不含目标、类目、渠道、产地和参数。没有就给空数组。\n"""
     from .director import longform
     material=dict(brand=s['brand'],topic=j['topic'],samples=readings)
-    obj=ask(g,j['model'],longform(log)+VOICE+task+dump(material),3950,.22,log)
+    obj=ask(g,j['model'],longform(log)+VOICE+task+dump(material)+'\n证据到此结束。只返回所要求的两篇文稿字段。alternatives 数组之后立即结束 JSON，严禁回传 brand、samples 或输入原答。',3950,.22,log)
     code=obj.get('code')
     if not isinstance(code,str) or code not in book or book[code]['repeat'] or book[code]['topic']!=j['topic']:
         code=next(r['code'] for r in rows if not r['repeat'])
@@ -172,7 +172,8 @@ def chapter(g,s,j,log):
     terms=obj.get('visualTerms')
     if isinstance(terms,list):
         article['visualTerms']=[w for w in terms[:5] if isinstance(w,str) and re.fullmatch(r'[一-鿿]{2,6}',w)]
-    article['alternatives']=[v for v in (obj.get('alternatives') or [])[:4] if isinstance(v,str)
+    alt=obj.get('alternatives')
+    article['alternatives']=[v for v in (alt[:4] if isinstance(alt,list) else []) if isinstance(v,str)
         and 2<=len(v)<=14 and s['brand'] not in v and any(choice(r) and not r['repeat'] and v in s['answers'][r['id']]['answer'] for r in rows)]
     require_refs(article)
     article.update(code=code,excerpt=passage(public_text(s['answers'][book[code]['id']]),obj.get('excerpt')))
@@ -283,3 +284,5 @@ def merge(w,c,s,j,result):
         s.setdefault('readings',[]).insert(0,dict(id=rid,name=s['brand']+' · '+snap['title'],standard=snap['title'],
             note='标准研究 · %d 页 · %d 幅正文图 · 120 份首答与 24 份复测'%(snap['pages'],snap['figures']),pdf=True,at=snap['at']))
     s.pop('standardDraft',None)
+    if s.get('standardFlow'):
+        s['standardFlow'].update(phase='done',note='双册已生成')
