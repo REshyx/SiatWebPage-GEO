@@ -131,7 +131,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
       note('选中后保留快照摘要与判读样例。研究仍独立回查原答，快照不会修改角色统计或发起任务。')+
       '<div id="iq-snapshot-preview" aria-live="polite"></div>'+btn('tab','回看快照',false,'monitor')+btn('tab','进入专项研究',false,'special'));
     if(!['queued','running'].includes(s.status))for(const x of info.resume||[])h+=card('继续未完成的研究',note(x.at+' · '+(x.focus||x.keys.map(k=>info.modules[k][0]).join('、')))+btn('geoResume','仅继续未完成部分 · '+x.cost+' 次',false,x.run));
-    if(info.references?.length)h+=card('研究依据',menu('iqReference','选取竞争研究、召回研究、提问洞察、品牌调查或人工意见',opt('','独立取证')+info.references.map(x=>opt(x.id,x.title+' · '+x.id.slice(-5))).join(''))+'<div id="iq-group"></div>'+note('保留原始全量统计。选中后会把相应版本作为研究、总编的参考材料，单列题仅影响探索对照。'));
+    if(info.references?.length)h+=card('研究依据',menu('iqReference','选取信源研究、竞争研究、召回研究、提问洞察、品牌调查或人工意见',opt('','独立取证')+info.references.map(x=>opt(x.id,x.title+' · '+x.id.slice(-5))).join(''))+'<div id="iq-group"></div>'+note('保留原始全量统计。选中后会把相应版本作为研究、总编的参考材料，单列题仅影响探索对照。'));
     h+=card('研究方向',note(first+' 份首答 · '+info.pending+' 份首答或复测可补标。按本次决策选方向，程序会先核算事实与样本范围。')+
       '<div class="iq-grid">'+Object.entries(info.modules).map(([k,[name,type,desc]])=>tick('iqK'+k,name+' · '+type,desc)).join('')+'</div>'+
       field('iqFocus','希望解决的问题（选填，供研判和写作使用）')+

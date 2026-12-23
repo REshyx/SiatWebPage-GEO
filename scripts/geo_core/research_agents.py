@@ -92,6 +92,9 @@ def extract(db,r,keys,plan,book=None):
         for row in db.sample('behavior',12,passages):
             add(db.example(row['code'],145))
     ref=r.get('reference') or {}
+    if ref.get('id','').startswith('source-'):
+        results.append(dict(sourceExamples=[add(db.example(code,240)) for code in ref['examples'] if code in db.rows],
+                            caution=ref['guidance']))
     if ref.get('id','').startswith('compete-'):
         results.append(dict(competition=[add(db.example(code,240)) for code in ref['examples'] if code in db.rows],
                             caution=ref['guidance']))
@@ -208,9 +211,11 @@ def pack(s,r,keys,plan,book=None):
                 evidence={k:[x['qid'],x['question'][:110],x['platform'],x['kind'],x['label'],x['literal'],
                              x['truncated'],x['comparable'],x['quote']] for k,x in passages.items()},
                 gapsInReading=cov['missing'])
-    if (r.get('reference') or {}).get('id','').startswith('recall-'):
+    ref=r.get('reference') or {}
+    recall_id=ref['id'] if ref.get('id','').startswith('recall-') else ref.get('upstream',{}).get('recall')
+    if recall_id:
         from . import recall
-        rows=recall.records(s,recall.get(s,r['reference']['id']))
+        rows=recall.records(s,recall.get(s,recall_id))
         data['recallEvidence']={x['code']:[x['scope'],x['role'],x['quote'][:140],x['risk']] for x in rows if x['code'] in passages}
     if book:
         data['previous']=[{k:v for k,v in n.items() if k!='passages'} for n in r['notes']]

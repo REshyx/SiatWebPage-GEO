@@ -1,0 +1,36 @@
+#sr10 .co-head{background:radial-gradient(ellipse at 90% -150%,#5298a4,transparent 75%),#15364b}
+#sr10 .co-tabs,#sr10 .co-side{scroll-margin-top:60px}
+#sr10 .sr-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));margin:16px 0}
+#sr10 .sr-grid>button,#sr10 .sr-platform{background:#fff;border:1px solid var(--edge);border-radius:12px;padding:14px;text-align:left}
+#sr10 .sr-grid>button:hover{background:#ecf6f6}
+#sr10 .sr-grid>button div,#sr10 .sr-platform>div{display:flex;justify-content:space-between;gap:8px;margin-bottom:7px;align-items:center}
+#sr10 .sr-grid>button div{font-weight:400;margin-top:6px}
+#sr10 .sr-platform>div b{font-size:17px}
+#sr10 .sr-platform button{display:grid;align-items:center;grid-template-columns:62px 1fr 29px;text-align:left;border:0;padding:6px 0;width:100%;font-weight:400}
+#sr10 .sr-platform button:hover{background:#f2f8f7}
+#sr10 .sr-platform i{height:9px;background:#eaf0f1;border-radius:3px;overflow:hidden}
+#sr10 .sr-platform i b{display:block;height:100%;background:#087b75}
+#sr10 .sr-platform button:nth-child(3) b{background:#7087bf}
+#sr10 .sr-platform button:nth-child(4) b{background:#bc8235}
+#sr10 .sr-platform strong{text-align:right}
+#sr10 .sr-platform p{border-top:1px solid var(--edge);padding-top:8px}
+#sr10 .sr-sel label{max-width:190px}
+#sr10 .sr-line{display:flex;width:100%;gap:4px;align-items:center;border:none;border-bottom:1px solid var(--edge);border-radius:0;text-align:center;padding:5px}
+#sr10 .sr-line>:first-child{flex:1;text-align:left}
+#sr10 .sr-line>:not(:first-child){flex:0 0 17%;border-radius:5px;padding:7px 0;font-size:12px}
+#sr10 .sr-line.active{background:#e5f3f0;box-shadow:inset 3px 0 var(--a)}
+#sr10 .sr-line.active>:first-child{color:var(--a)}
+#sr10 pre{position:relative;max-height:440px;overflow:auto;white-space:pre-wrap}
+#sr10 mark{background:#ffe0a0;color:inherit}
+#sr10 label{margin:6px 0}
+#sr10 .co-card .co-split{margin:5px 0}
+#sr10 .co-card blockquote{margin-top:6px}
+#sr10 .co-tools{align-items:center}
+@container(max-width:740px){
+ #sr10 .sr-grid{grid-template-columns:1fr;gap:6px}
+ #sr10 .sr-platform{padding:10px}
+ #sr10 .sr-platform button{padding:3px 0}
+ #sr10 .sr-line{font-size:12px}
+ #sr10 .sr-line>:not(:first-child){flex-basis:19%}
+ #sr10 .co-tools label{flex:1 1 120px}
+}

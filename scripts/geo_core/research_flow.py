@@ -57,8 +57,10 @@ def change(w,s,b,c=None,snapshot=None):
         run=r['id']
         books=b.get('books')
     else:
-        from . import brand_research, demand, recall, competition
-        if str(b.get('reference','')).startswith('compete-'):
+        from . import brand_research, demand, recall, competition, source_study
+        if str(b.get('reference','')).startswith('source-'):
+            ref=source_study.reference(s,b['reference'],b.get('referenceGroup'))
+        elif str(b.get('reference','')).startswith('compete-'):
             ref=competition.reference(s,b['reference'],b.get('referenceGroup'))
         elif str(b.get('reference','')).startswith('recall-'):
             ref=recall.reference(s,b['reference'],b.get('referenceGroup'))
@@ -277,7 +279,17 @@ def present(s,batches=0):
     s['geoExtras']=[{k:x[k] for k in ('id','source','question','model','gap','at','origin')} for x in s.get('geoExtras',[])]
 
 def project_reference(s,r,ref):
-    from . import recall, competition
+    from . import recall, competition, source_study
+    if (ref or {}).get('id','').startswith('source-'):
+        # Resolve only explicitly pinned inputs for the directions requested.
+        upstream=ref['upstream']
+        directions={x['key'] for x in r['findings']}
+        if upstream['competition'] and 'roles' in directions:
+            competition.apply_reference(r,competition.reference(s,upstream['competition']))
+        if upstream['recall'] and 'recall' in directions:
+            recall.apply_reference(s,r,recall.reference(s,upstream['recall']))
+        r['reference']=ref
+        return source_study.apply_reference(r,ref)
     if (ref or {}).get('id','').startswith('compete-'):
         r['reference']=ref
         return competition.apply_reference(r,ref)

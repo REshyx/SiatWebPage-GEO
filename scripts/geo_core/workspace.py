@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import research_flow as rf, vl_search as vl, monitor, brand_research as br, demand, recall, competition
+from . import research_flow as rf, vl_search as vl, monitor, brand_research as br, demand, recall, competition, source_study
 from . import director, cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
 import json
 import os
@@ -252,6 +252,8 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a in source_study.ACTIONS:
+        return source_study.change(sys.modules[__name__],s,b)
     if a in competition.ACTIONS:
         return competition.change(sys.modules[__name__],s,b)
     if a in recall.ACTIONS:
@@ -429,7 +431,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
-            checked(j['kind'] not in br.JOBS+demand.JOBS+recall.JOBS+competition.JOBS,'请从对应研究页新建调查')
+            checked(j['kind'] not in br.JOBS+demand.JOBS+recall.JOBS+competition.JOBS+source_study.JOBS,'请从对应研究页新建调查')
             checked(j['kind']!=monitor.JOB,'请新建快照，自动复用成功的判读')
             checked(j['kind'] not in rf.JOBS,'请在研究组合中按缺项继续')
             checked(j['kind'] not in standard.JOBS,'请用标准研究补齐缺少的主题')
@@ -501,7 +503,7 @@ def command(p,b):
                 s=get(c,b['stage'],project)
                 if b.get('rev')!=s['rev']:
                     raise Conflict('计划已变更，请刷新后操作')
-                if b['action'] in ('snapshotCreate','brandStudy','researchDecision','demandHandoff')+demand.ACTIONS+recall.ACTIONS+competition.ACTIONS:
+                if b['action'] in ('snapshotCreate','brandStudy','researchDecision','demandHandoff')+demand.ACTIONS+recall.ACTIONS+competition.ACTIONS+source_study.ACTIONS:
                     checked(s.get('mission',{}).get('state') not in mission.LIVE,'工作台正在运行')
                     if b['action']=='demandHandoff':
                         s=demand.handoff(sys.modules[__name__],c,p,s,b)
@@ -601,7 +603,7 @@ def drain(sid):
                     continue
                 if j['kind'] in ('brandSearch','brandPage'):
                     batch=[x for x in queue if x['kind']==j['kind'] and x.get('study')==j['study']][:3]
-                if j['kind'] in competition.JOBS:
+                if j['kind'] in competition.JOBS+source_study.JOBS:
                     batch=[x for x in queue if x['kind']==j['kind'] and x['grant']==j['grant']][:3]
                 if j['kind']=='recallRead':
                     batch=[x for x in queue if x['kind']=='recallRead' and x['grant']==j['grant']][:3]
@@ -684,6 +686,8 @@ def settle(sid,s,j):
 
 def execute(s,j,log):
     k=j['kind']
+    if k in source_study.JOBS:
+        return source_study.execute(G,s,j,log)
     if k in competition.JOBS:
         return competition.execute(G,s,j,log)
     if k in recall.JOBS:
@@ -743,6 +747,8 @@ def execute(s,j,log):
 
 def merge(c,s,j,r):
     kind=j['kind']
+    if kind in source_study.JOBS:
+        return source_study.merge(s,j,r)
     if kind in competition.JOBS:
         return competition.merge(s,j,r)
     if kind in recall.JOBS:
@@ -841,8 +847,8 @@ def view(p,sid,after=0):
             s=get(c,s['fromDemand']['stage'],project)
         s.pop('featureDraft',None)
         index=vl.status(c,G,s)
-        references=competition.menu(s)+recall.menu(s)+demand.menu(s)+br.menu(s)
-        for field in ('competitions','recallStudies','demandRuns','demandLog','demandBindings'):
+        references=source_study.menu(s)+competition.menu(s)+recall.menu(s)+demand.menu(s)+br.menu(s)
+        for field in ('sourceStudies','sourceFrames','competitions','recallStudies','demandRuns','demandLog','demandBindings'):
             s.pop(field,None)
         s.pop('brandStudies',None)
         s.pop('researchDecisions',None)
@@ -953,6 +959,8 @@ def http(h,parts,qs,body=None):
             return h._json(200,view(p,sid,after))
         with db() as c:
             s=get(c,sid,marker(p) or 'missing')
+            if op=='source-study':
+                return h._json(200,dict(ok=True,desk=source_study.view(s,qs.get('version',[''])[0])))
             if op=='competition':
                 return h._json(200,dict(ok=True,desk=competition.view(s,qs.get('version',[''])[0])))
             if op=='competition-plan':
