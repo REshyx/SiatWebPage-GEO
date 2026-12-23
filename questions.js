@@ -1,5 +1,5 @@
 /* Read-only exploration. Only a confirmed draft goes through the study command handler. */
-window.QuestionDesk = function({esc:e,short,btn,opt,request,path,stage,send,openAnswer,error}){
+window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path,stage,send,openAnswer,error}){
   const $=id=>document.getElementById(id);
   const button=(k,t,value='',cls='',selected)=>'<button type="button" data-read data-q52="'+k+'" data-key="'+e(value)+'" class="'+cls+'"'+(selected===undefined?'':' aria-pressed="'+selected+'"')+'>'+t+'</button>';
   const chip=(k,t,v,on)=>button(k,e(t),v,'q-chip',on);
@@ -312,6 +312,7 @@ window.QuestionDesk = function({esc:e,short,btn,opt,request,path,stage,send,open
       '<div class="q-cols"><label>所属任务<input name="taskGroup" maxlength="80" required list="q-tasks" value="'+e(first.task)+'"><datalist id="q-tasks">'+uniq(sources.map(x=>x.task)).map(x=>opt(x,x)).join('')+'</datalist></label><label>批次日期<input required name="taskDate" type="date" value="'+date+'"></label></div>'+
       '<label>沿用题单<select name="sourceStage">'+(plan?opt(s.id,'当前预演 · '+picked.name):sources.map(x=>opt(x.id,x.name+' · '+x.questions.length+' 题',x===first)).join(''))+'</select></label>'+
       '<div class="q-flex">'+s.models.map(k=>'<label class="q-check"><input type="checkbox" name="models" value="'+e(k)+'">'+e(short(k))+'</label>').join('')+'</div>'+
+      '<label>千问思考强度<select name="qwenSearch">'+thinkingOptions()+'</select></label>'+
       '<label>豆包联网方式<select name="arkSearch">'+opt('ai_search','豆包助手联网')+opt('web_search','豆包原搜索')+'</select></label>'+
       '<div id="q-forecast"></div>'+note('批次日期用于归档。保存时仅创建题单快照，资料摘录沿用来源批次。必须另行确认才会实际发起采集。')+
       '<button type="submit" class="q-primary">保存预演，不发请求</button> '+button('blank','另建空批次重新抽样')+'</form>');
@@ -326,7 +327,12 @@ window.QuestionDesk = function({esc:e,short,btn,opt,request,path,stage,send,open
       const chunks=Math.ceil(qs.length/Math.min(60,Math.floor(limit/ms.length)));
       const valid=total>0&&total<=180&&limit>=ms.length;
       f.elements.arkSearch.parentNode.hidden=!ms.some(k=>k.startsWith('ark/'));
-      $('q-forecast').innerHTML=bar(qs.length+' 题 × '+ms.length+' 家 = '+total+' 次首答请求')+note(!total?'请选择题单和采集平台':!valid?'超过单次授权或分片上限，请缩小范围。':'按完整同题分 '+chunks+' 片执行。'+(ms.length<3?'部分专项研究要求三家齐全。':''))+
+      const qw=f.elements.qwenSearch;
+      qw.parentNode.hidden=!ms.some(k=>k.startsWith('qwen/'));
+      const prev=src().qwenSearch;
+      const changed=!qw.parentNode.hidden&&src().models.some(x=>x.model.startsWith('qwen/'))&&prev&&prev!==qw.value;
+      const hint=changed?note('来源批次的千问档位为“'+Array.from(qw.options).find(o=>o.value===prev)?.text+'”。如需同条件对照，请切回来源档位。'):'';
+      $('q-forecast').innerHTML=hint+bar(qs.length+' 题 × '+ms.length+' 家 = '+total+' 次首答请求')+note(!total?'请选择题单和采集平台':!valid?'超过单次授权或分片上限，请缩小范围。':'按完整同题分 '+chunks+' 片执行。'+(ms.length<3?'部分专项研究要求三家齐全。':''))+
         '<details><summary>核对 '+qs.length+' 道原问</summary>'+qs.map(x=>note(x.id+'　'+x.text)).join('')+'</details>';
       f.querySelector('[type=submit]').disabled=!valid;
     };

@@ -20,7 +20,7 @@ def index(w, conn, stage):
                 failed=sum(x['state'] in ('failed','blocked','unknown') and x.get('model') == model for x in cells)))
         batches.append(dict(id=s['id'], name=suite.label(s), task=s.get('taskGroup') or s['brand']+'研究',
             date=s.get('taskDate') or str(suite.research5.day(s['at'])), brand=s['brand'], group=s['engagement'],
-            models=summary, manifest=m.get('id'), channel=m.get('arkSearch','web_search'),
+            models=summary, manifest=m.get('id'), channel=m.get('arkSearch','web_search'), qwenSearch=m.get('qwenSearch','light'),
             started=m.get('started'), status=s['status'], count=len(s['pool']), raw=len(s['raw']), inherited=bool(s.get('originStage')) and not any(j['kind']=='generate' for j in s['cells']),
             unnamed=sum(not study.named(s,r['text']) for r in s['raw']), research=bool(s.get('questionSkill')),
             questions=[dict(id=r['id'],text=r['text'],base=r['base'],diagnostic=r['diagnostic']) for r in m.get('rows',[])]))
@@ -55,7 +55,7 @@ def copy_batch(w, conn, path, current, body):
     if t.get('questionSkill'):
         extra.update(coverage=question_skill.coverage(t,active,rows), skillHash=t['questionSkill']['hash'],
                      restore=m.get('restore',[]), spread=False, fill=False)
-    args = dict(arkSearch=study.ark_search(body), qwenSearch=study.qwen_search(body) if 'qwenSearch' in body else m.get('qwenSearch','light'), models=body['models'], criteria=strategy)
+    args = dict(arkSearch=study.ark_search(body), qwenSearch=study.qwen_search(body), models=body['models'], criteria=strategy)
     draft = w.freeze_plan(t,args,rows,active,m.get('excluded',[]),m['seed'],extra)
     t['manifests'].append(draft)
     return t

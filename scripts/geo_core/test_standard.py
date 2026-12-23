@@ -17,6 +17,11 @@ class StandardStudy(unittest.TestCase):
         self.m=self.s['manifests'][0]
         self.m['started']='now'
 
+    def test_workspace_default_effort(self):
+        self.freeze()
+        self.assertEqual(self.m['qwenSearch'],'medium')
+        self.assertIn('medium',self.m['scope'])
+
     def add(self,j):
         t='样本' if '样本' in j['text'] else '甲店'
         self.s['answers'][j['id']]=dict(j,question=j['text'],answer=t,sha=digest(t),truncated=False,at='now',refs=[],searchMode='unconfirmed')

@@ -6,6 +6,7 @@
   const note=t=>'<p><small>'+esc(t)+'</small></p>';
   const card=(t,h)=>'<div class="st-card">'+(t?'<h3>'+esc(t)+'</h3>':'')+h+'</div>';
   const btn=(a,t,primary=false,k='')=>'<button type="button" data-act="'+a+'" data-key="'+esc(k)+'" class="'+(primary?'primary':'')+'">'+esc(t)+'</button>';
+  const thinkingOptions=(value='medium')=>[['medium','中等思考 · medium（工作区默认）'],['auto','平台默认 · 自主搜索'],['low','低思考 · low'],['light','关闭思考']].map(([v,t])=>opt(v,t,v===value)).join('');
   const opt=(v,t,on=false)=>'<option value="'+esc(v)+'" '+(on?'selected':'')+'>'+esc(t)+'</option>';
   const short=m=>({deepseek:'DeepSeek',qwen:'千问',ark:'豆包'})[m?.split('/')[0]]||m||'';
   const field=(id,label,v='',type='text')=>'<label>'+esc(label)+'<input type="'+type+'" id="st-'+id+'" value="'+esc(v)+'"></label>';
@@ -232,7 +233,7 @@
     return card('提问研究 · '+q.version,h);
   }
 
-  const questions=window.QuestionDesk?.({esc,short,btn,opt,request,path,stage:()=>s,
+  const questions=window.QuestionDesk?.({esc,short,btn,opt,thinkingOptions,request,path,stage:()=>s,
     error:message=>{if($('st-alert'))$('st-alert').textContent=message;},
     async send(args){
       if(pending||$('btn-send').disabled||!studio.canLeave())throw Error('请先保存编辑或等待当前操作完成。');
@@ -282,8 +283,8 @@
         area(proposed?'proposedRows':'standardRows','示例　选购比较 | 求推荐 | *预算有限，有哪些选择？',proposed,proposed?12:4)+
         '<p id="st-mix" aria-live="polite">'+esc(questionMix(s.proposedQuestions||[]))+'</p>'+
         note('检查后锁定题单。下一步可一次确认 120 份首答、24 份复测、最多 24 次补标、联合研判 2 次、双册各 1 次总编取证、1 次写作和 1 次设计。')+
-        '<div class="st-row"><label>千问<select id="st-stdThinking">'+opt('auto','平台默认 · 自主搜索')+opt('medium','中等思考 · medium')+opt('low','低思考 · low')+opt('light','轻量对照 · 关闭思考')+'</select></label><label>豆包<select id="st-stdArk">'+opt('ai_search','豆包助手联网')+opt('web_search','原搜索 · 对照')+'</select></label></div>'+
-        note('平台默认思考可能增加延迟与检索费用。豆包助手和原搜索独立采集，不自动追加请求。')+
+        '<div class="st-row"><label>千问<select id="st-stdThinking">'+thinkingOptions()+'</select></label><label>豆包<select id="st-stdArk">'+opt('ai_search','豆包助手联网')+opt('web_search','原搜索 · 对照')+'</select></label></div>'+
+        note('千问默认使用 medium，平台自主决定是否检索。复测沿用题单锁定的档位。豆包助手和原搜索独立采集，不自动追加请求。')+
         btn('standardPlan','检查并锁定题单',!!proposed)));
     }
     const rows=answers(),first=rows.filter(x=>x.kind==='collect').length,again=rows.filter(x=>x.kind==='repeat').length;
@@ -335,7 +336,7 @@
       '<details><summary>另加顾问问题</summary>'+field('extra','问题')+field('intent','主意图')+btn('extra','加入候选')+'</details>')+'</details>';
       h+=card('冻结抽样范围 · '+s.pool.length+' 条候选',(s.questionSkill?note('提问研究建议排除 '+s.questionSkill.excluded.length+' 题。可在逐题调整中勾选恢复。补题只参加诊断，先按复核建议选题，不足时沿用原评分排序。')+btn('tab','查看研究依据',false,'pool'):'')+note('按来源和点名条件分层，层内按意图规模的平方根分配基准题。诊断题独立选，重合题只采一次。')+
         '<div class="st-row">'+field('base','基准题数',m?.rows.filter(x=>x.base).length??6,'number')+field('diag','诊断题数',m?.rows.filter(x=>x.diagnostic).length??2,'number')+field('seed','随机种子',m?.seed||20261216,'number')+'</div>'+
-        '<label>千问联网方式<select id="st-qwenSearch">'+opt('auto','平台默认思考 · 自主搜索',!m||m.qwenSearch==='auto')+opt('medium','中等思考 · medium',m&&m.qwenSearch==='medium')+opt('low','低思考 · low',m&&m.qwenSearch==='low')+opt('light','轻量对照 · 关闭思考',m&&(!m.qwenSearch||m.qwenSearch==='light'))+'</select></label>'+
+        '<label>千问思考强度<select id="st-qwenSearch">'+thinkingOptions(m?(m.qwenSearch||'light'):'medium')+'</select></label>'+
         '<label>豆包联网方式<select id="st-arkSearch">'+opt('ai_search','豆包助手联网（约 ¥0.20/次）',!m||m.arkSearch==='ai_search')+opt('web_search','原搜索（对照）',m&&m.arkSearch!=='ai_search')+'</select></label>'+
         (s.questionSkill?'<label><input type="checkbox" id="st-fill" '+(!m||m.fill?'checked':'')+'> 优先补基准题未覆盖的目标，题目不重复</label><label><input type="checkbox" id="st-spread" '+(m?.spread?'checked':'')+'> 关闭补缺后，诊断题分散覆盖</label>'+note('按模型优先顺序，先选能增加诊断目标的题，再按原顺序补足。基准题保持独立。'):'')+
         field('criteria','入选依据',m?.criteria||'')+'<details><summary>逐题调整范围 · 勾选纳入</summary>'+s.pool.map(x=>'<label><input type="checkbox" id="st-sel-'+esc(x.id)+'" '+((m?.excluded??s.questionSkill?.excluded??[]).includes(x.id)?'':'checked')+'> '+esc(x.id+'　'+x.text)+(s.questionSkill?.excluded.includes(x.id)?' '+tag('建议排除 · 勾选恢复'):'')+'</label>').join('')+'</details>'+
@@ -617,7 +618,7 @@
     }
     if(a==='start'&&s.questionSkill&&($('st-fill').checked!==!!manifest().fill||$('st-spread').checked!==!!manifest().spread))throw Error('诊断题策略已调整，请重新预演。');
     if(a==='start'&&s.models?.some((m,i)=>$('st-platform'+i).checked!==manifest().models.includes(m)))throw Error('选择的平台已变化，请重新预演。');
-    if(a==='start'&&val('qwenSearch')!==(manifest().qwenSearch||'light'))throw Error('千问联网方式已调整，请重新预演题单。');
+    if(a==='start'&&val('qwenSearch')!==(manifest().qwenSearch||'light'))throw Error('千问思考强度已调整，请重新预演题单。');
     if(a==='start'&&val('arkSearch')!==(manifest().arkSearch||'web_search'))throw Error('豆包联网方式已调整，请重新预演题单。');
     if(a==='start')return send(a,{manifest:manifest().id,calls:num('calls')},'sample');
     if(a==='prioritize')return send(a,{qid:k});

@@ -100,7 +100,7 @@ class TestStage(TestCase):
 
     def test_copy_design_is_not_a_dispatch(self):
         self.plan()
-        self.cmd('preview',seed=24,base=3,diagnostic=2,models=self.load()['models'])
+        self.cmd('preview',seed=24,base=3,diagnostic=2,models=self.load()['models'],qwenSearch='auto')
         original=self.load()
         m=original['manifests'][-1]
         args=dict(op='batch',sourceStage=self.sid,manifest=m['id'],taskGroup='基线',
@@ -112,6 +112,10 @@ class TestStage(TestCase):
         self.assertEqual(len(listing),2)
         self.assertEqual(listing[0]['task'],'基线')
         draft=new['manifests'][0]
+        self.assertEqual(m['qwenSearch'],'auto')
+        self.assertEqual(draft['qwenSearch'],'medium')
+        self.assertIn('medium',draft['scope'])
+        self.assertEqual({x['qwenSearch'] for x in listing},{'medium','auto'})
         self.assertEqual(draft['rows'],m['rows'])
         self.assertEqual(draft['calls'],len(m['rows'])*2)
         self.assertEqual(new['grants']+new['cells'],[])
@@ -122,10 +126,12 @@ class TestStage(TestCase):
             with self.assertRaises(ValueError):
                 self.cmd('suite',**args,strategy='手动',diagnosticIds=bad)
         k=next(x['id'] for x in original['pool'] if x['id'] not in fixed)
-        other=self.cmd('suite',**args,strategy='手动',diagnosticIds=[k])
+        other=self.cmd('suite',**args,strategy='手动',diagnosticIds=[k],qwenSearch='low')
         with w.db() as c:
             copy=w.get(c,other['stage'])
         selected=copy['manifests'][0]
+        self.assertEqual(selected['qwenSearch'],'low')
+        self.assertIn('low',selected['scope'])
         self.assertEqual([x['id'] for x in selected['rows']],fixed+[k])
         self.assertEqual(selected['calls'],8)
         self.assertEqual(original,self.load())
@@ -279,6 +285,8 @@ class TestStage(TestCase):
     def test_search_choice_sealed_and_legacy(self):
         m=self.plan()
         self.assertEqual(m['arkSearch'],'web_search')
+        self.assertEqual(m['qwenSearch'],'medium')
+        self.assertIn('medium',m['scope'])
         s=self.load()
         with self.assertRaises(ValueError):
             w.preview(s,dict(arkSearch='bogus'))

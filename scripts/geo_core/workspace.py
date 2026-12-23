@@ -222,7 +222,7 @@ def freeze_plan(s,b,rows,pool,exclude,seed,extra):
         scope+=' · '+('豆包助手联网' if ark=='ai_search' else '豆包原搜索')
     qwen=f.qwen_search(b)
     if any(model.startswith('qwen/') for model in targets):
-        scope+=' · 千问'+('平台默认' if qwen=='auto' else '轻量复测')
+        scope+=' · 千问'+{'auto':'平台默认','medium':'中等思考 medium','low':'低思考 low','light':'关闭思考'}[qwen]
     plan=dict(**extra,id=uid('plan'),at=now(),arkSearch=ark,qwenSearch=qwen,rows=rows,seed=seed,models=targets,batches=[list(v.query_ids) for v in batches],
                 calls=sum(v.calls for v in batches),mode='native',scope=scope,
                 revision=s['rev']+1,excluded=exclude,criteria=str(b.get('criteria',''))[:400],version=s['version'],poolHash=digest(pool),stage=s['id'])
