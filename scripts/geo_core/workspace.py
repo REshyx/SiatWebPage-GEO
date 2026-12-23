@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import cover, feature, mission, content, research5, suite, sampling
+from . import cover, graphics, feature, mission, content, research5, suite, sampling
 import json
 import os
 from pathlib import Path
@@ -254,11 +254,15 @@ def change(c,p,s,b):
     if a.startswith('method'):
         import sys
         return methods.change(sys.modules[__name__],c,s,b)
-    if a==cover.JOB:
+    if a in (cover.JOB,graphics.JOB):
         import sys
-        checked(s['mode']=='live' and os.getenv('GEO_V3_REPORT','on')=='on','当前委托未开放封面设计')
+        checked(s['mode']=='live' and os.getenv('GEO_V3_REPORT','on')=='on','当前委托未开放报告设计')
         cover.source(c,s,b.get('report'),b.get('edition'))
-        return authorize(s,b,[cover.enqueue(sys.modules[__name__],s,b,report=b['report'])])
+        job=cover.enqueue(sys.modules[__name__],s,b,report=b['report'])
+        job['kind']=a
+        if a==graphics.JOB and b.get('coverOnly') is True:
+            job['coverOnly']=True
+        return authorize(s,b,[job])
     if a=='edFeature':
         import sys
         return feature.start(sys.modules[__name__],p,s,b)
@@ -385,7 +389,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
-            checked(j['kind']!=cover.JOB,'原文保留，请从报告编制重新设计封面')
+            checked(j['kind'] not in (cover.JOB,graphics.JOB),'原文保留，请从报告编制重新设计')
             checked(j['kind'] not in feature.STEPS,'请从报告编制重新生成自动长文')
             checked(j['kind'] not in methods.JOBS,'请从方法页重新授权对照')
             if j['kind'] in ed.JOBS:
@@ -603,6 +607,8 @@ def execute(s,j,log):
                     excerpt=body[max(0,i-80):i+160] if i>=0 else '',**page)
     if k in methods.JOBS:
         return methods.execute(G,s,j,log)
+    if k==graphics.JOB:
+        return graphics.execute(sys.modules[__name__],s,j,log)
     if k==cover.JOB:
         return cover.execute(sys.modules[__name__],s,j,log)
     if k in feature.STEPS:
@@ -638,7 +644,7 @@ def merge(c,s,j,r):
         return
     if kind in methods.JOBS:
         return methods.merge(s,j,r)
-    if kind==cover.JOB:
+    if kind in (cover.JOB,graphics.JOB):
         feature.publish(sys.modules[__name__],c,s,r)
         if j.get('afterWrite'):
             for reading in s['readings']:

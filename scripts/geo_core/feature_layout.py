@@ -173,7 +173,8 @@ def render(d,e,rows,changes,design=None):
     return snap,html,pdf
 
 
-def typeset(d,e,rows,at,design):
+def typeset(d,e,rows,at,design,artwork=None):
+    from . import graphics
     title='用户搜索洞察报告'
     b=None
     def compose():
@@ -183,7 +184,10 @@ def typeset(d,e,rows,at,design):
         n=sum(len(x) for x in groups(d).values())
         if design:
             from . import cover
-            cover.draw(b,design,d['brand'],day,title)
+            if artwork and 'cover' in artwork:
+                graphics.front(b,artwork['cover'],design['groups'],d['brand'],day,title)
+            else:
+                cover.draw(b,design,d['brand'],day,title)
         else:
             b.cover('本次研究涉及 %d 道首答原题、%d 份首答与 %d 份后续回答。'%(len(groups(d)),n,len(d['answers'])-n)+
                 ('另参考 %d 份历史报告，统计分别列示。'%len(d['docs']) if d['docs'] else '')+'原问与引文见附录。')
@@ -201,7 +205,10 @@ def typeset(d,e,rows,at,design):
                 b.section_start(label,r['title'])
                 b.lead(r['lead'])
                 b.para(r['body'],size,lead)
-                visual(b,key,d,r)
+                if artwork and key in artwork:
+                    graphics.figure(b,key,d,artwork[key])
+                else:
+                    visual(b,key,d,r)
                 b.sub(r['sub'])
                 b.para(r['end'],size,lead)
                 if len(b.pages)==start+1 or size==10.6:

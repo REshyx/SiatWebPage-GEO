@@ -142,10 +142,17 @@ def execute(w,s,j,log):
     groups=measure(s,e,data)
     plan=proposal(w.G,j['model'],log,snap,groups)
     plan.update(skill=log['skill'],skillHash=log['skillHash'],model=j['model'],at=now(),source=j['sourceReport'])
-    html,pdf,b=feature_layout.typeset(data,e,snap['article'],snap.get('bodyAt',snap['at']),plan)
+    body=None
+    if 'artwork' in snap:
+        from . import graphics
+        body,_=graphics.prepare(graphics.facts(s,e,snap),snap['artwork'],body_only=True)
+        snap['artwork']['figures'].pop('cover',None)
+        snap['artwork']['fallback'].pop('cover',None)
+    html,pdf,b=feature_layout.typeset(data,e,snap['article'],snap.get('bodyAt',snap['at']),plan,body)
     start='<svg id="p2"'
     checked(start in original and original.partition(start)[2]==html.partition(start)[2]
             and len(b.pages)==snap['pages'],'正文排版已变更，已保留原版')
+    snap.pop('coverArtwork',None)
     snap.update(cover=plan,bodyAt=snap.get('bodyAt',snap['at']),at=plan['at'])
     return snap,html,pdf
 
@@ -319,5 +326,5 @@ def bind(b,targets):
     for q,area in boxes.items():
         if q in targets:
             ops.append(('link',*area,targets[q]+extra))
-    if boxes.keys()<=targets.keys():
+    if boxes.keys()<=targets.keys() and not getattr(b,'custom_front',False):
         ops.append(('text',f.L,208,'点击场景查看对应分析',8.7,f.GRAY,False))

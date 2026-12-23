@@ -3,7 +3,7 @@ import re
 import os
 from collections import Counter
 from datetime import datetime, timezone, timedelta
-from . import cover, edition, folio
+from . import cover, graphics, edition, folio
 from .study import ask, checked, digest, dump, now, short, SEARCH
 
 STEPS=('edRead','edDemand','edCases','edFinish')
@@ -72,6 +72,8 @@ def start(w,p,s,b):
         jobs.append(job)
     if b.get('design') is True:
         jobs.append(cover.enqueue(w,s,b,after=jobs[-1]['id']))
+        if b.get('graphics') is True:
+            jobs[-1]['kind']=graphics.JOB
     w.authorize(s,b,jobs)
     s['featureDraft']=dict(data=data,edition=e['id'],grant=jobs[0]['grant'])
 
@@ -371,7 +373,7 @@ def merge(w,c,s,j,result):
         return
     rid=publish(w,c,s,result)
     for child in s['cells']:
-        if child['kind']==cover.JOB and child.get('afterWrite')==j['id']:
+        if child['kind'] in (cover.JOB,graphics.JOB) and child.get('afterWrite')==j['id']:
             child['sourceReport']=rid
     s.pop('featureDraft',None)
 
@@ -385,4 +387,13 @@ def publish(w,c,s,result):
     if snap.get('cover',{}).get('skill'):
         s['readings'][0]['note']='数据封面 · '+s['readings'][0]['note']
         s['readings'][0]['coverModel']=snap['cover']['model']
+    if snap.get('artwork'):
+        art=snap['artwork']
+        n=len(art['fallback'])
+        prefix='全篇设计'+('（%d 处沿用基础图）'%n if n else '')
+        s['readings'][0]['note']=prefix+' · '+s['readings'][0]['note']
+        s['readings'][0]['graphicsModel']=art['model']
+    if snap.get('coverArtwork'):
+        s['readings'][0]['note']='独立封面 · '+s['readings'][0]['note']
+        s['readings'][0]['coverModel']=snap['coverArtwork']['model']
     return rid

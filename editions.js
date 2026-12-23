@@ -135,9 +135,9 @@ window.EditionStudy=function(ctx){
     const ready=(stage().readings||[]).filter(x=>x.edition===e.id&&!x.baseFor);
     return card('自动长文 · 用户搜索洞察',note('从当前版本的原答和委托材料重新分析。下列历史 PDF 为可选项，最多四份。选中后，相关文字将发给本委托模型进行对照。无需另行采集。')+
       files.map((x,i)=>check('history-'+i,x)).join('')+
-      row(btn('edFeatureCover','生成长文与数据封面 · 5 次',true)+btn('edFeature','生成基础版 · 4 次'))+
-      note('数据封面由 DeepSeek 在审读后独立设计。已有长文可以单独换封，正文和原版保留。')+note('自动保存在交付中心的报告库，保留当前版本。')+
-      ready.map(r=>row(note(r.note)+links(r)+(r.coverEligible===false?'':btn('edCover','单独设计封面 · 1 次',false,r.id)))).join(''));
+      row(btn('edFeatureArt','生成长文与全篇设计 · 5 次',true)+btn('edFeature','生成基础版 · 4 次'))+
+      note('审读后由 DeepSeek 设计封面和章节插图。已有长文可重新设计，保留正文和原版。')+note('自动保存在交付中心的报告库，保留当前版本。')+
+      ready.map(r=>row(note(r.note)+links(r)+(r.coverEligible===false?'':btn('edGraphics','全篇重新设计 · 1 次',false,r.id)+btn('edCover','单独设计封面 · 1 次',false,r.id)))).join(''));
   }
   function body(){
     if(stage().mode!=='live'||!Object.keys(stage().answers).length)return card('报告与交付',note('先取得在线委托的首答。'));
@@ -158,9 +158,11 @@ window.EditionStudy=function(ctx){
       diff=null;
       if(target){chosen='';goto(target);}
     }
-    if(a==='edCover')return cmd('edCover',{report:k,calls:1});
-    if(a==='edFeature'||a==='edFeatureCover'){
+    if(a==='edCover')return cmd('edGraphics',{report:k,calls:1,coverOnly:true});
+    if(a==='edGraphics')return cmd(a,{report:k,calls:1});
+    if(a==='edFeature'||a==='edFeatureCover'||a==='edFeatureArt'){
       const files=(ctx.files?.()||[]).filter(x=>/\.pdf$/i.test(x)).filter((x,i)=>el('history-'+i)?.checked);
+      if(a==='edFeatureArt')return cmd('edFeature',{files,calls:5,design:true,graphics:true});
       return cmd('edFeature',a==='edFeatureCover'?{files,calls:5,design:true}:{files,calls:4});
     }
     if(a==='edPanel')return goto(k);
