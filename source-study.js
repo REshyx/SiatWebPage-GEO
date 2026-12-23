@@ -119,7 +119,7 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
       <h4>从候选网页核对回答</h4>
       <p>仅检索候选中，${a.read} 页已读。程序比对同答原文与页面，跳过题面和名称的简单复述，找出至少 10 个连续字符的共同片段。相同措辞、转载或共有事实都可能造成重合。</p>
       ${possible.map(t=>`<div class="co-band">${tag('可能采纳 · 已复核')} ${e(t.subject)}　${e(t.adoptionWhy)} ${btn('audit','查看双侧原文',String(v.checks.indexOf(t)))}</div>`).join('')}
-      ${matches.map(m=>`<article><small>${e(site(x,m.page))} · ${m.size} 字重合 · 待核</small><blockquote>${e(m.claim)}</blockquote>${btn('match','对照原句与网页',x.code+'|'+m.page)}</article>`).join('')}
+      ${matches.map(m=>`<article><small>${e(site(x,m.page))} · ${m.size} 字重合 · ${m.identity?'仅公司全称，先核主体':'待核'}</small><blockquote>${e(m.claim)}</blockquote>${btn('match','对照原句与网页',x.code+'|'+m.page)}</article>`).join('')}
       ${!matches.length&&!possible.length?'<p>尚无待核的重合片段。可对照同义改写，或在原答与页面中提交模型复核。</p>':''}
       ${a.picks.length?`<h4>优先阅读的候选</h4><p>从未读页面中按对象线索和返回次序选取，最多四个域名。标题与检索摘要只用于排序。</p>
         ${a.picks.map(t=>`<div class="sr-pick">${checkable?`<input type="checkbox" name="pick" aria-label="选取 ${e(site(x,t.page))}" value="${t.page}">`:''}

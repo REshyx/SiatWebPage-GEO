@@ -167,6 +167,7 @@ def audit(s,f,d,t,actor):
         checked(link_for(x,t['page'])=='检索候选','只有没有平台引用的检索候选可以推断采纳')
         checked(len(reason)>=6,'请填写采纳判断的依据')
         if adoption=='可能采纳':
+            checked(not sp.company_name(claim) and not sp.company_name(quote),'公司全称可核实主体，单独不足以推断采纳')
             if actor=='模型草案':
                 checked(sp.specific(t.get('anchor'),claim,quote,x['question'],subject),'模型需给出双方原句共有的独特细节')
             checked(level in sp.ELIGIBLE,'可能采纳需先核实页面能支持相应说法')
@@ -343,6 +344,11 @@ def apply_reference(r,ref):
             table=[['平台 / 模式','首答','平台引用','检索候选','正文网址','常见引用域名','常见候选域名']]+[
                 [x['model']+' / '+x['mode'],x['n'],x['cited'],x['retrieved'],x['text'],lead(x['citeTop']),lead(x['searchTop'])] for x in rows],
             refs=list(dict.fromkeys(ref['examples']+item['refs'])),limit=ref['guidance'])
+        signals=ref.get('searchSignals') or []
+        if signals:
+            scope='所选情境' if ref.get('focusGroup') else '全样本'
+            item['summary']+=scope+' %d 份首答中，%d 份返回检索词，%d 份经复核有可能采纳的候选页。'%tuple(
+                sum(t[k] for t in signals) for k in ('answers','withQueries','possible'))
         if any(t['link']=='平台引用' for t in ref['checks']):
             r['gaps']=[g for g in r['gaps'] if not (g['key']=='evidence' and g['text'].startswith('尚无原页检查'))]
     return r

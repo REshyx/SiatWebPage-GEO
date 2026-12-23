@@ -68,6 +68,12 @@ class Sources(unittest.TestCase):
         a['answer']+='依据变化'
         self.assertFalse(ss.view(s)['paths'])
 
+    def test_company_match_is_identity_only(self):
+        name='示例泉水食品饮料有限公司'
+        self.assertTrue(ss.sp.company_name('**'+name+'**'))
+        self.assertFalse(ss.sp.company_name(name+'成立于2010年'))
+        self.assertFalse(ss.sp.specific(name,name,name,'哪家生产','示例泉水'))
+
     def test_suggested_detail(self):
         specific=ss.sp.specific
         for a in ('示例泉水','示例泉水矿泉水','示例泉水有限公司','矿泉水','饮用水品牌'):
@@ -135,6 +141,7 @@ class Sources(unittest.TestCase):
         summaries={x['key']:x['summary'] for x in r['findings']}
         self.assertIn('竞争版本',summaries['roles'])
         self.assertIn('召回版本',summaries['recall'])
+        self.assertIn('返回检索词',summaries['evidence'])
         self.assertEqual(r['reference']['id'],self.d['id'])
         self.assertEqual(self.orig,inquiry.fingerprint(self.s))
 

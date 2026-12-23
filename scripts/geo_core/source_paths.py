@@ -126,7 +126,7 @@ def describe(a,x,pages,cache,target):
                 overlap_index=anchors(a['answer'],x['question'],names)
             hit=overlap(*overlap_index,row['text'])
             if hit:
-                matches.append(dict(page=k,**hit))
+                matches.append(dict(page=k,identity=company_name(hit['claim']),**hit))
         elif k not in cache:
             rank=min((n for _,n in positions.get(k,[])),default=9999)
             select.append((-signals.get(k,0),rank,k))
@@ -152,9 +152,14 @@ def paths(s,rows,pages,cache):
     return {x['code']:describe(s['answers'][x['aid']],x,pages,cache,s['brand'])
             for x in rows if not x['truncated'] and x['aid'] in s['answers']}
 
+def company_name(text):
+    label=normalize(text).strip('“”‘’"《》。，、.,')
+    return bool(re.fullmatch(r'[a-z0-9一-鿿()（）·]{2,48}(?:有限责任公司|有限公司|股份公司)',label))
+
+
 def specific(anchor,claim,quote,question,subject):
     """Conservative threshold for suggestions. Humans can check paraphrases directly."""
-    if not isinstance(anchor,str) or not 4<=len(anchor)<=48 or anchor not in claim or anchor not in quote:
+    if not isinstance(anchor,str) or company_name(anchor) or not 4<=len(anchor)<=48 or anchor not in claim or anchor not in quote:
         return False
     a=normalize(anchor)
     residue=a.replace(normalize(subject),'')
