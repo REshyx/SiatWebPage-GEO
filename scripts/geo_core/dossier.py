@@ -248,7 +248,11 @@ def compose(s,l,products):
               stats=stats,summary=views,plan=p,products=products,checks=l['checks'],pages=outputs,fingerprint=fingerprint(l))
     from . import folio
     if folio.available():
-        html,pdf=folio.publish(lambda:folio.standard_book(outputs,name,date,title))
+        from . import cover as data_cover
+        design=data_cover.standard(name,((code,raw[code]) for code in p['base']))
+        if design:
+            snap['cover']=design
+        html,pdf=folio.publish(lambda:folio.standard_book(outputs,name,date,title,design))
         snap['layout']='reading-v1'
         return snap,html,pdf
     try:

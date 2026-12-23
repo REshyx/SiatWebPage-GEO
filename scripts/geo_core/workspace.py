@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import feature, mission, content, research5, suite, sampling
+from . import cover, feature, mission, content, research5, suite, sampling
 import json
 import os
 from pathlib import Path
@@ -254,6 +254,11 @@ def change(c,p,s,b):
     if a.startswith('method'):
         import sys
         return methods.change(sys.modules[__name__],c,s,b)
+    if a==cover.JOB:
+        import sys
+        checked(s['mode']=='live' and os.getenv('GEO_V3_REPORT','on')=='on','当前委托未开放封面设计')
+        cover.source(c,s,b.get('report'),b.get('edition'))
+        return authorize(s,b,[cover.enqueue(sys.modules[__name__],s,b,report=b['report'])])
     if a=='edFeature':
         import sys
         return feature.start(sys.modules[__name__],p,s,b)
@@ -380,6 +385,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
+            checked(j['kind']!=cover.JOB,'原文保留，请从报告编制重新设计封面')
             checked(j['kind'] not in feature.STEPS,'请从报告编制重新生成自动长文')
             checked(j['kind'] not in methods.JOBS,'请从方法页重新授权对照')
             if j['kind'] in ed.JOBS:
@@ -597,6 +603,8 @@ def execute(s,j,log):
                     excerpt=body[max(0,i-80):i+160] if i>=0 else '',**page)
     if k in methods.JOBS:
         return methods.execute(G,s,j,log)
+    if k==cover.JOB:
+        return cover.execute(sys.modules[__name__],s,j,log)
     if k in feature.STEPS:
         return feature.execute(G,s,j,log)
     if k in ed.JOBS:
@@ -630,6 +638,13 @@ def merge(c,s,j,r):
         return
     if kind in methods.JOBS:
         return methods.merge(s,j,r)
+    if kind==cover.JOB:
+        feature.publish(sys.modules[__name__],c,s,r)
+        if j.get('afterWrite'):
+            for reading in s['readings']:
+                if reading['id']==j['sourceReport']:
+                    reading['baseFor']=s['readings'][0]['id']
+        return
     if kind in feature.STEPS:
         return feature.merge(sys.modules[__name__],c,s,j,r)
     if kind in ed.JOBS:
@@ -697,6 +712,10 @@ def view(p,sid,after=0):
             return response
         s=get(c,sid or response['stages'][0]['id'],project)
         s.pop('featureDraft',None)
+        for reading in s.get('readings',[]):
+            if reading.get('edition'):
+                row=c.execute("SELECT json_extract(snapshot,'$.layout') FROM reports WHERE id=? AND stage=?",(reading['id'],sid)).fetchone()
+                reading['coverEligible']=bool(row and row[0]=='feature-v3')
         s['attachments']=[dict(name=x['name'],chars=len(x['text']),hash=x['sha']) for x in s.pop('sourceCopies',[])]
         if not s['attachments'] and s.get('source'):
             s['attachments']=[dict(name=s['source'],chars=len(s['material']),hash=s['sourceHash'])]

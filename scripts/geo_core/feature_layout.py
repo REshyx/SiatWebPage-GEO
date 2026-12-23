@@ -162,9 +162,18 @@ def appendix(b,d):
         b.para('项目资料用于理解业务与顾客常见疑问。企业自述不构成独立证明，服务范围和履约条件需要以对应日期的实际记录为准。',11,19)
 
 
-def render(d,e,rows,changes):
+def render(d,e,rows,changes,design=None):
     finalize(d,rows)
     at=now()
+    html,pdf,b=typeset(d,e,rows,at,design)
+    snap=dict(at=at,layout='feature-v3',edition=e['id'],evidence=e['pack']['evidence'],stats=e['pack']['charts'],
+              pages=len(b.pages),figures=b.fig,reviewed=list(changes),article=rows,materials=d)
+    if design:
+        snap['cover']=design
+    return snap,html,pdf
+
+
+def typeset(d,e,rows,at,design):
     title='用户搜索洞察报告'
     b=None
     def compose():
@@ -172,14 +181,21 @@ def render(d,e,rows,changes):
         day=datetime.fromisoformat(at).astimezone(TZ).strftime('%Y.%m.%d')
         b=f.Book(d['brand'],title,rows['summary']['title'],day,'自动长文    /    研究审阅稿','用户搜索与选择研究')
         n=sum(len(x) for x in groups(d).values())
-        b.cover('本次研究涉及 %d 道首答原题、%d 份首答与 %d 份后续回答。'%(len(groups(d)),n,len(d['answers'])-n)+
+        if design:
+            from . import cover
+            cover.draw(b,design,d['brand'],day,title)
+        else:
+            b.cover('本次研究涉及 %d 道首答原题、%d 份首答与 %d 份后续回答。'%(len(groups(d)),n,len(d['answers'])-n)+
                 ('另参考 %d 份历史报告，统计分别列示。'%len(d['docs']) if d['docs'] else '')+'原问与引文见附录。')
         left,right=plan(d)
         ordered=['summary']+[k for k in left if k!='service']+[k for k in right if k!='test']+['service','test']
+        targets={}
         for i,key in enumerate(ordered):
             r=rows[key]
             label='%02d   %s'%(i,{**left,**right}[key][0]) if i else '决策摘要'
             start=len(b.pages)
+            if key.startswith('case'):
+                targets[d['cases'][int(key[4:])]['qid']]=start+1
             fig=b.fig
             for size,lead in [(11.7,21.5),(11.1,19.8),(10.6,18.2)]:
                 b.section_start(label,r['title'])
@@ -194,8 +210,8 @@ def render(d,e,rows,changes):
                 b.contents.pop()
                 b.fig=fig
         appendix(b,d)
+        if design:
+            cover.bind(b,targets)
         return b
     html,pdf=f.publish(compose)
-    snap=dict(at=at,layout='feature-v3',edition=e['id'],evidence=e['pack']['evidence'],stats=e['pack']['charts'],
-              pages=len(b.pages),figures=b.fig,reviewed=list(changes),article=rows,materials=d)
-    return snap,html,pdf
+    return html,pdf,b

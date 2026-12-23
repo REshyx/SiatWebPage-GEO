@@ -660,7 +660,11 @@ def render(s,e,draft=False):
                 domains={row.get('domain') for row in records if row.get('domain')}
                 links.append([code+'  '+short(obs['model']),len(records),len(domains)])
         snap['sourceCounts']=links
-        html,pdf=folio.publish(lambda:folio.edition_book(e,date,title,links))
+        from . import cover as data_cover
+        design=data_cover.standard(p['brand'],((code,s['answers'].get(obs['id'],{})) for code,obs in base.items()))
+        if design:
+            snap['cover']=design
+        html,pdf=folio.publish(lambda:folio.edition_book(e,date,title,links,design))
         snap['layout']='reading-v1'
         return snap,html,pdf
     return snap,papers.web(pages,p['brand'],title),papers.pdf(pages,p['brand'],date,title)

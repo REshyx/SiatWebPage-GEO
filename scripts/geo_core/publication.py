@@ -254,7 +254,11 @@ def compose(s,ai,cached=None):
     snap['pages']=pages
     from . import folio
     if folio.available():
-        html,pdf=folio.publish(lambda:folio.standard_book(pages,s['brand'],date,'用户提问洞察'))
+        from . import cover as data_cover
+        design=data_cover.standard(s['brand'],((code,s['answers'][x['id']]) for code,x in ev.items()))
+        if design:
+            snap['cover']=design
+        html,pdf=folio.publish(lambda:folio.standard_book(pages,s['brand'],date,'用户提问洞察',design))
         snap['layout']='reading-v1'
         return snap,html,pdf
     try:

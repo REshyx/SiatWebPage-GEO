@@ -102,7 +102,11 @@ class Book:
         self.pages.append((key,self.operations))
         self.y=73
 
-    def cover(self,deck):
+    def cover(self,deck,design=None):
+        if design:
+            from . import cover
+            cover.draw(self,design,self.brand,self.date,self.title)
+            return
         self.page('')
         self.rect(L,58,SPAN,1.4,INK)
         self.label(L,73,self.series,10,FOREST,True)
@@ -111,19 +115,10 @@ class Book:
         self.label(L,197,shorten(self.title,SPAN,35,True),35,INK,True)
         for i,v in enumerate(lines(self.subtitle,SPAN,15)[:2]):
             self.label(L,256+24*i,v,15,GRAY)
-        # Layered hills and sun, drawn as vectors at print resolution.
-        self.rect(L,335,SPAN,285,'F0EDE2')
-        self.arc(402,415,51,51,0,math.tau,'CF935D')
-        for cy,amp,phase,slope,hue in [(457,33,.9,.05,'D6BF94'),(488,29,3.4,-.09,'B57B65'),
-                                      (525,34,1.6,.03,'96A58E'),(558,31,-1,-.06,'527966'),
-                                      (590,19,2.1,-.015,'304F47')]:
-            hill=[(L+SPAN*i/140,cy+amp*math.sin(phase+i/32)+slope*(i-70)*3.4) for i in range(141)]
-            self.polygon(hill+[(R,620),(L,620)],hue)
-        self.label(L+21,355,'GEO   /   RESEARCH',10,INK,True)
-        for i,hue in enumerate(COLORS[:5]):
-            self.rect(L+21+17*i,379,14,3,hue)
-        for i,v in enumerate(lines(deck,SPAN,11)[:4]):
-            self.label(L,671+i*19,v,11,GRAY)
+        # A text-only edition may not have any measured responses to visualize.
+        self.rect(L,378,52,2,CLAY)
+        self.y=408
+        self.para(deck,14,25,INK)
         self.rect(L,757,SPAN,.8,LINE)
         self.label(L,772,shorten(self.edition,SPAN,10,True),10,INK,True)
         self.page('阅读目录')
@@ -414,7 +409,7 @@ def publish(compose,font=None):
 
 
 
-def edition_book(e,date,title,links=()):
+def edition_book(e,date,title,links=(),design=None):
     from .study import short,SEARCH
     from .insights import compact
     from .synthesis import TOPICS
@@ -431,7 +426,7 @@ def edition_book(e,date,title,links=()):
     b=Book(brand,title,subtitle,date,'第 %d 版    /    '%e['number']+title,'用户搜索与回答研究')
     deck=f'本版覆盖 {len(groups)} 道首答原题、{n} 份独立首答。' if n else ''
     deck+=f'各章共关联 {len(ev)} 份去重回答，原问与记录编号见附录。' if ev else '本版整理候选问句，未使用回答样本。'
-    b.cover(deck)
+    b.cover(deck,design)
     b.section_start('研究摘要','从用户的问题看品牌选择')
     if e['spec']['focus']:
         b.quote(e['spec']['focus'])
@@ -549,10 +544,10 @@ def edition_book(e,date,title,links=()):
     return b
 
 
-def standard_book(pages,brand,date,title):
+def standard_book(pages,brand,date,title,design=None):
     """Turn existing quick reports and specialist observations into flowing sections."""
     book=Book(brand,title,'用户需求、模型回答与研究证据',date,'GEO 研究报告',title)
-    book.cover('本报告的判断范围以正文所列样本为限。数据和问句均来自本次研究记录。')
+    book.cover('本报告的判断范围以正文所列样本为限。数据和问句均来自本次研究记录。',design)
     for i,page in enumerate(pages):
         name=page[1][1]
         if i==0:

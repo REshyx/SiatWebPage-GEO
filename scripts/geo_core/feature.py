@@ -3,7 +3,7 @@ import re
 import os
 from collections import Counter
 from datetime import datetime, timezone, timedelta
-from . import edition, folio
+from . import cover, edition, folio
 from .study import ask, checked, digest, dump, now, short, SEARCH
 
 STEPS=('edRead','edDemand','edCases','edFinish')
@@ -70,6 +70,8 @@ def start(w,p,s,b):
         if jobs:
             job['afterWrite']=jobs[-1]['id']
         jobs.append(job)
+    if b.get('design') is True:
+        jobs.append(cover.enqueue(w,s,b,after=jobs[-1]['id']))
     w.authorize(s,b,jobs)
     s['featureDraft']=dict(data=data,edition=e['id'],grant=jobs[0]['grant'])
 
@@ -359,14 +361,18 @@ def execute(g,s,j,log):
     e=edition.entry(s,j['edition'])
     checked(not edition.changed(s,e),'研究证据已更新')
     from .feature_layout import render
-    return render(d,e,rows,changes)
+    design=cover.default(cover.measure(s,e,d))
+    return render(d,e,rows,changes,design)
 
 
 def merge(w,c,s,j,result):
     if j['kind']!='edFinish':
         s['featureDraft']['data' if j['kind']=='edRead' else j['kind']]=result
         return
-    publish(w,c,s,result)
+    rid=publish(w,c,s,result)
+    for child in s['cells']:
+        if child['kind']==cover.JOB and child.get('afterWrite')==j['id']:
+            child['sourceReport']=rid
     s.pop('featureDraft',None)
 
 
@@ -376,3 +382,7 @@ def publish(w,c,s,result):
     c.execute('INSERT INTO reports VALUES(?,?,?,?,?)',(rid,s['id'],dump(snap),html,pdf))
     s.setdefault('readings',[]).insert(0,dict(id=rid,name=s['brand']+' · 用户搜索洞察报告',at=snap['at'],
         edition=snap['edition'],note='自动长文 · %d 页 · %d 幅图 · %s'%(snap['pages'],snap['figures'],datetime.fromisoformat(snap['at']).astimezone(TZ).strftime('%m月%d日 %H:%M')),pdf=True))
+    if snap.get('cover',{}).get('skill'):
+        s['readings'][0]['note']='数据封面 · '+s['readings'][0]['note']
+        s['readings'][0]['coverModel']=snap['cover']['model']
+    return rid
