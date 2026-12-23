@@ -2,7 +2,7 @@
 import math
 from collections import Counter
 from datetime import datetime
-from . import folio as f
+from . import folio as f, depth
 from .feature import plan,groups,TZ,finalize
 from .study import now
 
@@ -181,11 +181,22 @@ def typeset(d,e,rows,at,design,artwork=None):
         nonlocal b
         day=datetime.fromisoformat(at).astimezone(TZ).strftime('%Y.%m.%d')
         b=f.Book(d['brand'],title,rows['summary']['title'],day,'自动长文    /    研究审阅稿','用户搜索与选择研究')
+        b.theme=d.get('theme','auto')
+        b.reading=d.get('reading',False)
+        if artwork and 'cover' in artwork and b.theme in depth.THEMES:
+            original=artwork['cover']
+            palette=list(depth.THEMES[b.theme])
+            from . import marks
+            scene=marks.compile_scene(dict(guide=original['scene']['guide'],layers=original['layers']),
+                                       original['data']['rows'],palette,True)
+            front=dict(original,palette=palette,scene=scene)
+        else:
+            front=(artwork or {}).get('cover')
         n=sum(len(x) for x in groups(d).values())
         if design:
             from . import cover
             if artwork and 'cover' in artwork:
-                graphics.front(b,artwork['cover'],design['groups'],d['brand'],day,title)
+                graphics.front(b,front,design['groups'],d['brand'],day,title)
             else:
                 cover.draw(b,design,d['brand'],day,title)
         else:
@@ -204,13 +215,16 @@ def typeset(d,e,rows,at,design,artwork=None):
             for size,lead in [(11.7,21.5),(11.1,19.8),(10.6,18.2)]:
                 b.section_start(label,r['title'])
                 b.lead(r['lead'])
-                b.para(r['body'],size,lead)
-                if artwork and key in artwork:
-                    graphics.figure(b,key,d,artwork[key])
+                if d.get('reading'):
+                    depth.chapter(b,key,d,r,size,lead)
                 else:
-                    visual(b,key,d,r)
-                b.sub(r['sub'])
-                b.para(r['end'],size,lead)
+                    b.para(r['body'],size,lead)
+                    if artwork and key in artwork:
+                        graphics.figure(b,key,d,artwork[key])
+                    else:
+                        visual(b,key,d,r)
+                    b.sub(r['sub'])
+                    b.para(r['end'],size,lead)
                 if len(b.pages)==start+1 or size==10.6:
                     break
                 del b.pages[start:]

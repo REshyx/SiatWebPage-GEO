@@ -184,7 +184,8 @@ def scale_for(tracks,relative):
 
 
 def chart(b,plan,groups):
-    palette=PALETTES[plan['palette']]
+    from .depth import THEMES
+    palette=THEMES.get(getattr(b,'theme','auto'),PALETTES[plan['palette']])
     rel=plan['scale']=='progress'
     rotor=plan['form']=='rotor'
     tracks=[r for c in groups for r in c['tracks']]
@@ -288,6 +289,8 @@ def draw(b,plan,brand,date,title):
         b.label(f.L+102,658,legend,9.3,f.GRAY)
     else:
         # Larger studies use all first answers, with a bounded number of groups on the cover.
+        from .depth import THEMES
+        colors=THEMES.get(getattr(b,'theme','auto'),PALETTES[plan['palette']])
         rows=sorted(groups,key=lambda c:c['qid'])
         if len(rows)>9:
             rows=rows[:8]+[dict(label='其余场景',tracks=[t for c in rows[8:] for t in c['tracks']])]
@@ -298,7 +301,7 @@ def draw(b,plan,brand,date,title):
             size=len(row['tracks'])
             b.label(f.L,top,f.shorten(row['label'],110,11,True),11,f.INK,True)
             b.rect(175,top+1,286,12,'EBEEE9')
-            b.rect(175,top+1,286*count/size,12,PALETTES[plan['palette']][i%3])
+            b.rect(175,top+1,286*count/size,12,colors[i%3])
             b.label(f.R,top,'%d / %d'%(count,size),12,f.INK,True,'right')
         b.label(f.L,658,'按首答逐份核对，分母为对应题目的有效回答数。',10,f.GRAY)
     b.rect(f.L,687,f.SPAN,.7,f.LINE)

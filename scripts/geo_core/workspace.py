@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import cover, graphics, feature, mission, content, research5, suite, sampling
+from . import cover, graphics, depth, feature, mission, content, research5, suite, sampling
 import json
 import os
 from pathlib import Path
@@ -254,6 +254,10 @@ def change(c,p,s,b):
     if a.startswith('method'):
         import sys
         return methods.change(sys.modules[__name__],c,s,b)
+    if a=='edReflow':
+        import sys
+        checked(s['mode']=='live' and os.getenv('GEO_V3_REPORT','on')=='on','当前未开放报告排版')
+        return depth.reflow(sys.modules[__name__],c,s,b)
     if a in (cover.JOB,graphics.JOB):
         import sys
         checked(s['mode']=='live' and os.getenv('GEO_V3_REPORT','on')=='on','当前委托未开放报告设计')
@@ -736,7 +740,10 @@ def view(p,sid,after=0):
                 'SELECT n,at,data FROM events WHERE stage=? ORDER BY n DESC LIMIT 200',(s['id'],)).fetchall())]
         mission.present(s)
         methods.view(c,s)
+        sizes={item['id']:depth.coverage(item['pack']) for item in s.get('editions',[]) if item.get('pack')}
         present_editions(s)
+        for item in s.get('editions',[]):
+            item['sampleSize']=sizes.get(item['id'])
         ed.extras(s)
         lab.view(s)
         fingerprint=digest(s['answers'])

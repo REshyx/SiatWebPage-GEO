@@ -133,11 +133,18 @@ window.EditionStudy=function(ctx){
   function longform(e){
     const files=(ctx.files?.()||[]).filter(x=>/\.pdf$/i.test(x));
     const ready=(stage().readings||[]).filter(x=>x.edition===e.id&&!x.baseFor);
-    return card('自动长文 · 用户搜索洞察',note('从当前版本的原答和委托材料重新分析。下列历史 PDF 为可选项，最多四份。选中后，相关文字将发给本委托模型进行对照。无需另行采集。')+
-      files.map((x,i)=>check('history-'+i,x)).join('')+
-      row(btn('edFeatureArt','生成长文与全篇设计 · 5 次',true)+btn('edFeature','生成基础版 · 4 次'))+
-      note('审读后由 DeepSeek 设计封面和章节插图。已有长文可重新设计，保留正文和原版。')+note('自动保存在交付中心的报告库，保留当前版本。')+
-      ready.map(r=>row(note(r.note)+links(r)+(r.coverEligible===false?'':btn('edGraphics','全篇重新设计 · 1 次',false,r.id)+btn('edCover','单独设计封面 · 1 次',false,r.id)))).join(''));
+    const sample=e.sampleSize;
+    const scope=sample?note('本版实测 '+sample.questions+' 道题 · '+sample.first+' 份首答 · '+sample.later+' 份后续回答'+
+      (sample.pairs?' · 角色可比 '+sample.comparable+' / '+sample.pairs+' 组':'')+
+      (sample.candidates?'。候选题共 '+sample.candidates+' 条，未采集的候选题不计为实测。':'。')):'';
+    const themes={auto:'默认配色',umber:'陶土与橄榄',plum:'梅紫与烟粉',sage:'松绿与赭石',graphite:'石墨灰'};
+    const palette='<label>全篇配色 <select id="st-bookTheme">'+Object.entries(themes).map(([key,title])=>'<option value="'+key+'">'+title+'</option>').join('')+'</select></label>';
+    return card('自动长文 · 用户搜索洞察',scope+
+      row(palette+check('answersOnly','仅用实测回答和复核记录'))+
+      (files.length?note('历史 PDF 可选，最多四份。选中后发给本委托模型。仅用实测时不读取历史 PDF、候选题和企业资料。')+files.map((x,i)=>check('history-'+i,x)).join(''):'')+
+      row(btn('edFeatureArt','精读长文与设计封面 · 5 次',true)+btn('edFeature','精读长文 · 4 次'))+
+      note('正文优先对照原答。仅在有差异可比较时绘图。已有报告可直接精简图表并换色，无需调用模型，原版保留。')+
+      ready.map(r=>row(note(r.note+(themes[r.theme]?' · '+themes[r.theme]:''))+links(r)+(r.coverEligible===false?'':btn('edReflow','精简图表并换色',false,r.id)+(r.reading?'':btn('edGraphics','重新设计原版插图 · 1 次',false,r.id))+btn('edCover','单独设计封面 · 1 次',false,r.id)))).join(''));
   }
   function body(){
     if(stage().mode!=='live'||!Object.keys(stage().answers).length)return card('报告与交付',note('先取得在线委托的首答。'));
@@ -158,12 +165,17 @@ window.EditionStudy=function(ctx){
       diff=null;
       if(target){chosen='';goto(target);}
     }
+    const theme=el('bookTheme')?.value||'auto';
+    if(a==='edReflow')return cmd(a,{report:k,theme});
     if(a==='edCover')return cmd('edGraphics',{report:k,calls:1,coverOnly:true});
     if(a==='edGraphics')return cmd(a,{report:k,calls:1});
     if(a==='edFeature'||a==='edFeatureCover'||a==='edFeatureArt'){
       const files=(ctx.files?.()||[]).filter(x=>/\.pdf$/i.test(x)).filter((x,i)=>el('history-'+i)?.checked);
-      if(a==='edFeatureArt')return cmd('edFeature',{files,calls:5,design:true,graphics:true});
-      return cmd('edFeature',a==='edFeatureCover'?{files,calls:5,design:true}:{files,calls:4});
+      const options={files};
+      if(theme!=='auto')options.theme=theme;
+      if(el('answersOnly')?.checked)Object.assign(options,{onlyAnswers:true,files:[]});
+      if(a==='edFeatureArt')return cmd('edFeature',{...options,calls:5,design:true,graphics:true});
+      return cmd('edFeature',a==='edFeatureCover'?{...options,calls:5,design:true}:{...options,calls:4});
     }
     if(a==='edPanel')return goto(k);
     if(a==='edPrimary'){primary=k;return goto(panel);}

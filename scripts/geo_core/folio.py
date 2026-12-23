@@ -239,9 +239,12 @@ class Book:
                 self.label(R,pos,val,10.4,INK,True,'right')
 
     def sources(self,data):
+        caption='长条表示返回的链接记录数，圆点表示不同域名数。仅展示有记录的首答。检索结果与正文引用分开解释，域名数量不能用来判断来源权威性。'
+        if not getattr(self,'reading',False):
+            caption=caption.replace('，圆点','，陶红圆点')
         for offset in range(0,len(data),12):
             group=data[offset:offset+12]
-            y=self.figure('各份回答返回的链接和域名','长条表示返回的链接记录数，陶红圆点表示不同域名数。仅展示有记录的首答。检索结果与正文引用分开解释，域名数量不能用来判断来源权威性。',30+26*len(group))
+            y=self.figure('各份回答返回的链接和域名',caption,30+26*len(group))
             self.label(L,y,'编号与模型',9,GRAY)
             self.label(L+147,y,'链接记录与域名分布',9,GRAY)
             self.label(R,y,'记录 / 域名',9,GRAY,False,'right')
@@ -330,6 +333,9 @@ class Book:
             self.label(L,804,shorten(self.edition,245,9),9,GRAY)
             self.label(R,803,'%02d   /   %02d'%(i,len(self.pages)),10,INK,True,'right')
             self.operations.append(('link',L,24,R,51,2))
+        if getattr(self,'theme','auto')!='auto':
+            from .depth import apply
+            apply(self)
         return self
 
 

@@ -3,7 +3,7 @@ import re
 import os
 from collections import Counter
 from datetime import datetime, timezone, timedelta
-from . import cover, graphics, edition, folio
+from . import cover, graphics, depth, edition, folio
 from .study import ask, checked, digest, dump, now, short, SEARCH
 
 STEPS=('edRead','edDemand','edCases','edFinish')
@@ -64,6 +64,17 @@ def start(w,p,s,b):
     e=edition.entry(s,b['edition'])
     checked(not edition.changed(s,e),'证据有变动，请先更新版本')
     data=collect(w,p,s,e,b.get('files',[]))
+    only=b.get('onlyAnswers') is True
+    if only:
+        checked(not data['docs'],'仅用实测回答时请取消历史材料')
+        data.update(questions=[],business='')
+    data.update(reading=True,onlyAnswers=only,theme=depth.theme(b.get('theme','auto')))
+    spare=24000
+    for code,a in data['answers'].items():
+        tail=clean(edition.evidence(s,e,code)['answer'])[1750:1750+min(spare,3000)]
+        if tail:
+            a['continuation']=tail
+            spare-=len(tail)
     jobs=[]
     for i,k in enumerate(STEPS):
         job=w.make(k,edition=e['id'],model=s['models'][int(i in (0,3))%len(s['models'])])
@@ -74,6 +85,7 @@ def start(w,p,s,b):
         jobs.append(cover.enqueue(w,s,b,after=jobs[-1]['id']))
         if b.get('graphics') is True:
             jobs[-1]['kind']=graphics.JOB
+            jobs[-1]['coverOnly']=True
     w.authorize(s,b,jobs)
     s['featureDraft']=dict(data=data,edition=e['id'],grant=jobs[0]['grant'])
 
@@ -148,6 +160,9 @@ cases 按决策顺序列出首答题目，优先开放选择，再点名比较�
         row['tag']=tag if tag in ('服务相关','需确认对象','疑似偏题') else '未判定'
     for k,a in d['answers'].items():
         q=clean((obj.get('quotes') or {}).get(k,'')).strip('“”"…')
+        if d.get('reading'):
+            a['extract']=depth.passage(a,q if len(q)>=8 and q in a['excerpt'] else a['quote'])
+            continue
         a['extract']=q if 8<=len(q)<=90 and q in a['excerpt'] else a['quote'] if a['quote'] and a['quote'] in a['excerpt'] else a['excerpt'][:70]
     by=groups(d)
     cases={}
@@ -190,9 +205,9 @@ def plan(d):
     for i,c in enumerate(d['cases'][:5]):
         cases['case'+str(i)]=(c['name'],'围绕原题 '+c['qid']+' 比较 '+'、'.join(c['ids'])+' 的选择依据、反例和对象归属。')
     if any(a['records'] and a['batch']=='首答' for a in d['answers'].values()):
-        cases['links']=('信源核查','只写怎样核实具体业务和域名发布者，正文用真实顾客问法给出查证路径，end 联系历史来源结构。不要自行对比记录或域名，不作排名。')
+        cases['links']=('信源核查','只写怎样核实具体业务和域名发布者，end 和 action 用具体问法给出查证路径，禁止罗列域名。不要自行对比记录或域名，不作排名。')
     if d['repeats']:
-        cases['repeat']=('复测分析','仅讨论同题文字细节的增删与局限。不要推测一致或稳定，end 给出如何设计可比样本的建议。')
+        cases['repeat']=('复测分析','原文由系统自动逐对展示。不要自行声称复测结果。end 和 action 只针对这次研究的一个具体场景，设计有操作性的可比复测，解释哪些证据能改变下一步。')
     demand['service']=('内容设计','用具体服务场景说明怎样设计页面，写清用户在何处会放弃。另给出表格。')
     cases['test']=('验证方案','设计小范围复测，指出什么结果会改变优先顺序，禁止虚构实际效果。另给出表格。')
     return demand,cases
@@ -204,20 +219,25 @@ FORMAT="""{"章节键":{"title":"具体判断，二十字内","lead":"约四十�
 
 
 def inputs(d):
-    return {k:v for k,v in d.items() if k not in ('pages','docs')}
+    data={k:v for k,v in d.items() if k not in ('pages','docs')}
+    if d.get('reading'):
+        data['answers']={k:v for k,v in d['answers'].items() if v['batch']=='首答'}
+        data['scope']='原文、问法、引用只含首答，复测由程序逐对呈现。复测章节只设计未来对照方案。'
+    return data
 
 
 def write(g,model,d,log,index):
     keys=plan(d)[index]
     table='service 增加 rows 数组，每行依次为顾客所处步骤、应写清的条件、核实该条件的业务凭据' if not index else 'test 增加 rows 数组，每行依次为要检验的判断、控制条件和具体追问、观察什么结果'
-    prompt=STYLE+'按给定章节键逐章写作，必须每个键一章。只返回如下 JSON 对象，顶层直接为章节键。'+FORMAT+'。'+table+'，写四行，每行三个字符串，首列八字内，其他列二十四字内。其余章节不要表格。材料\n'
+    extra=depth.GUIDE if d.get('reading') else ''
+    prompt=STYLE+'按给定章节键逐章写作，必须每个键一章。只返回如下 JSON 对象，顶层直接为章节键。'+(depth.FORMAT if extra else FORMAT)+'。'+extra+table+'，写四行，每行三个字符串，首列八字内，其他列二十四字内。其余章节不要表格。材料\n'
     data=inputs(d)
     data['history']={v['page']:d['pages'][v['page']] for v in d['series']}
-    if not index:
+    if not index and not extra:
         data['answers']={k:{x:y for x,y in a.items() if x!='excerpt'} for k,a in d['answers'].items()}
-    else:
+    elif index:
         data.pop('questions')
-    obj=ask(g,model,prompt+dump(data)+'\n必须返回的全部章节及侧重点\n'+dump(keys),min(8100,1200+len(keys)*950),.28,log)
+    obj=ask(g,model,prompt+dump(data)+'\n必须返回的全部章节及侧重点\n'+dump(keys),min(15500,1500+len(keys)*(1750 if extra else 950)),.28,log)
     rows=obj.get('chapters',obj)
     checked(isinstance(rows,dict) and keys.keys()<=rows.keys(),'长文未写全章节')
     return {k:rows[k] for k in keys}
@@ -231,16 +251,20 @@ def edit(g,model,d,rows,log):
 另写摘要开篇，先明确客户应优先补的服务信息，聚焦品牌能否进入未点名候选与点名后的判断差别，结合候选需求和历史材料。不要把单个操作流程作为全文主旨。禁止将价格、责任和时效当成已证实事实。sub 为短小标题。返回
 {"summary":{"title":"结论，二十字内","lead":"四十字直接回答","body":"一百四十字具体说明判断依据","sub":"下一步的具体行动","end":"一百二十字可验证的优先建议"},"fixes":{"需改的原章节键":{"body":"修改后的整段文字"}}}。
 不要编写数字、编号、引号内的非原文或数量比较。所有键使用初稿原键。"""
-    review=ask(g,model,prompt+dump(dict(evidence=inputs(d),draft=rows)),6000,.12,log)
+    if d.get('reading'):
+        prompt=prompt.split('另写摘要')[0]+depth.GUIDE+'程序依据复核记录生成摘要和复测原话。只返回 {"fixes":{"需改章节键":{"字段名":"修改后的完整段落"}}}。只修正确有错误的段落，勿大幅缩写。核对案例时限于本题首答，严禁跨题拼接。'
+    review=ask(g,model,prompt+dump(dict(evidence=inputs(d),draft=rows)),10800,.12,log)
     fixes=review.get('fixes') or {}
     checked(isinstance(fixes,dict),'审读格式不符')
+    fields=FIELDS+('detail','action') if d.get('reading') else FIELDS
     for key,patch in fixes.items():
         if key in rows and isinstance(patch,dict):
-            rows[key].update({k:v for k,v in patch.items() if k in FIELDS or k=='rows'})
-    rows['summary']=review['summary']
+            rows[key].update({k:v for k,v in patch.items() if k in fields or k=='rows'})
+    if not d.get('reading'):
+        rows['summary']=review['summary']
     corpus=dump(inputs(d))
     for key,row in rows.items():
-        for field in FIELDS:
+        for field in fields:
             checked(isinstance(row.get(field),str) and len(row[field])<=650,'长文段落格式无效 '+key)
             t=checked(clean(row.get(field,'')).strip(),'长文段落缺失 '+key)
             checked(not re.search(r'\d+(?:\.\d+)?[%％]',t),'比例应由图表呈现')
@@ -252,9 +276,14 @@ def edit(g,model,d,rows,log):
             checked(isinstance(table,list) and 2<=len(table)<=6 and all(isinstance(r,list) and len(r)==3 for r in table),'缺少验收表')
             row['rows']=[[clean(v) for v in r] for r in table]
     for row in rows.values():
-        for field in FIELDS:
+        for field in fields:
             for code,a in sorted(d['answers'].items(),key=lambda x:-len(x[0])):
                 row[field]=re.sub(r'(?<![A-Za-z0-9-])'+re.escape(code)+r'(?![0-9])',a['model']+('复测' if a['batch']!='首答' else ''),row[field])
+    if d.get('reading'):
+        rows['summary']={}
+        depth.counts(d,rows)
+        depth.polish(d,rows)
+        return rows,list(fixes)
     if 'links' in rows:
         candidates=[(k,a) for k,a in d['answers'].items() if a['batch']=='首答' and a['records'] and a['main']]
         if candidates:
@@ -315,7 +344,7 @@ def finalize(d,rows):
         c['terms']=balance(d,c)
     first=next((c for c in d['cases'] if d['brand'] not in obs[c['ids'][0]]['question']),None)
     named=next((c for c in d['cases'] if d['brand'] in obs[c['ids'][0]]['question']),None)
-    if first and named:
+    if first and named and not d.get('reading'):
         def sentence(c):
             n=sum(obs[x]['full'] for x in c['ids'])
             total=len(c['ids'])
@@ -334,7 +363,7 @@ def finalize(d,rows):
         top=sorted(v['items'],key=lambda r:-r[1])
         z['lead']='在历史报告统计的 %d 条记录里，%s有 %d 条（%.1f%%），%s有 %d 条（%.1f%%）。'%(
             v['total'],top[0][0],top[0][1],100*top[0][1]/v['total'],top[1][0],top[1][1],100*top[1][1]/v['total'])
-    if d['samples']:
+    if d['samples'] and not d.get('reading'):
         for r in d['samples']:
             if r['tag']=='服务相关' and d['brand'] not in r['text'] and re.search('官方|下载|登录|入口',r['text']):
                 r['tag']='需确认对象'
@@ -364,6 +393,8 @@ def execute(g,s,j,log):
     checked(not edition.changed(s,e),'研究证据已更新')
     from .feature_layout import render
     design=cover.default(cover.measure(s,e,d))
+    if d.get('reading') and cover.detailed(design['groups']):
+        design.update(form='rotor',scale='progress')
     return render(d,e,rows,changes,design)
 
 
@@ -396,4 +427,9 @@ def publish(w,c,s,result):
     if snap.get('coverArtwork'):
         s['readings'][0]['note']='独立封面 · '+s['readings'][0]['note']
         s['readings'][0]['coverModel']=snap['coverArtwork']['model']
+    if snap.get('materials',{}).get('reading'):
+        reading=s['readings'][0]
+        reading['reading']=True
+        reading['theme']=snap['materials'].get('theme','auto')
+        reading['note']=('精简排版' if snap.get('reflowOf') else '精读版')+' · '+reading['note']
     return rid
