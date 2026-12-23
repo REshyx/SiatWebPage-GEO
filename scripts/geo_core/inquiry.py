@@ -115,7 +115,7 @@ def build(s,keys,run_id,focus=''):
         add('behavior','哪些问题有真实需求线索？',
             '覆盖 %d 道原问、%d 个主题，有用户记录的原问 %d 道。'%(len(scope),len(topics),len(real&scope.keys()))+
             '任务分布为'+'、'.join('%s %d 道'%p for p in tasks.most_common(8))+'。',
-            [v[0] for v in topics.values()], [['主题','原问','未点名','有记录']]+tab,'按原问去重。模拟题频次不能解释为市场搜索量。')
+            first, [['主题','原问','未点名','有记录']]+tab,'按原问去重。模拟题频次不能解释为市场搜索量。')
         if not real&scope.keys():
             gap('behavior','缺少对应原问的用户记录，可补客服原话、来源和优先级。','behavior',first)
     if 'recall' in keys:

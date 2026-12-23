@@ -252,7 +252,7 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
-    if a in ('geoRun','geoReport','geoProbe'):
+    if a in ('geoRun','geoReport','geoProbe','geoResume'):
         import sys
         return rf.change(sys.modules[__name__],s,b)
     if a in ('standardPlan','standardLaunch','standardQuestions','standardRepeat','standardReports'):
@@ -921,6 +921,12 @@ def http(h,parts,qs,body=None):
                     h.send_header('Content-Length',str(len(data)))
                     h.end_headers()
                     return h.wfile.write(data)
+            if op=='evidence-query' and len(parts)==4:
+                from .evidence_store import Store
+                spec=qs.get('spec',['{}'])[0]
+                checked(len(spec)<=1000,'查询参数过长')
+                with Store(s) as dbq:
+                    return h._json(200,dict(ok=True,result=dbq.query(json.loads(spec))))
             if op=='research-extra' and len(parts)==5:
                 item=next((x for x in s.get('geoExtras',[]) if x['id']==parts[4]),None)
                 if not item:

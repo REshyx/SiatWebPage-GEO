@@ -19,7 +19,7 @@
   const search=v=>({ai_search:'豆包助手 · 有检索轨迹',ai_search_unconfirmed:'豆包助手 · 未确认检索',native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
   const channel=a=>a.provider==='doubao_app.ai_search'?'豆包助手联网':a.provider==='ark_web_search_options'?'豆包原搜索':short(a.model);
   const names={create:'委托',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',methods:'方法与工具',log:'记录'};
-  const tasks={geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
+  const tasks={geoPlan:'研究取证计划',geoEditor:'总编复查计划',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
   const failText=x=>x==='TimeoutError'?'接口超时，已发费用待核':x;
   const status={ready:'待规划',queued:'排队中',running:'执行中',paused:'已暂停',cancelled:'已取消',done:'本轮结束',failed:'失败',unknown:'待对账',blocked:'待补齐'};
   let project='',stage='',data={},s=null,tab='',timer=0,sequence=0,pending=false,current='',detail=null,draft={},lastError='';
@@ -47,7 +47,7 @@
   Object.assign(tasks,addon.types,{methodDesign:'拟定方法',methodJudge:'角色对照',methodTest:'隔离计算',edGraphics:'DeepSeek 设计封面与正文插图',edCover:'DeepSeek 设计封面',edRead:'核对长文证据',edDemand:'研究搜索需求',edCases:'撰写案例',edFinish:'审读与排版',edPlan:'拟定研究计划',edSection:'分章对照原答',edRevise:'按审读意见修订',edWrite:'综合研判与写作',edReview:'独立审读',edWeave:'跨章研判'});
   status.skipped='条件未触发';
   const researchUI=window.GeoResearch({stage:()=>s,esc,btn,tag,note,card,opt,field,area,short,val,send,links,
-    read:k=>request(path(k)),redraw(open){
+    read:(k,spec)=>request(path(k)+(spec?'&spec='+encodeURIComponent(JSON.stringify(spec)):'')),redraw(open){
       if(open)return switchTab('inquiry');
       remember();
       clearResearchFields();
@@ -240,7 +240,7 @@
         (live()?note('正在准备题单…'):(!proposed?btn('standardQuestions','按业务拟题 · 1 次',true):'')+
         area(proposed?'proposedRows':'standardRows','示例　选购比较 | 求推荐 | *预算有限，有哪些选择？',proposed,proposed?12:4)+
         '<p id="st-mix" aria-live="polite">'+esc(questionMix(s.proposedQuestions||[]))+'</p>'+
-        note('检查后锁定题单。下一步可一次确认 120 份首答、24 份复测、最多 24 次补标、1 次研究研判、双册各 1 次写作和 1 次设计。')+
+        note('检查后锁定题单。下一步可一次确认 120 份首答、24 份复测、最多 24 次补标、联合研判 2 次、双册各 1 次总编取证、1 次写作和 1 次设计。')+
         btn('standardPlan','检查并锁定题单',!!proposed)));
     }
     const rows=answers(),first=rows.filter(x=>x.kind==='collect').length,again=rows.filter(x=>x.kind==='repeat').length;
@@ -253,8 +253,8 @@
       (first?'<details><summary>按报告编号查原答 · '+(first+again)+' 份</summary>'+
         note('A 为 DeepSeek，B 为千问，C 为豆包。带 R 的编号为复测。')+
         m.rows.map(q=>'<p>'+esc(q.text)+'</p>'+rows.filter(a=>a.qid===q.id&&bookCode(a)).sort((a,b)=>bookCode(a).localeCompare(bookCode(b))).map(a=>btn('stdEvidence',bookCode(a),false,a.id)).join('')).join('')+'</details>':'')+
-      (!m.started?note('默认研究六个方向，含 120 次采集、24 次复测、最多 24 次补标、1 次研判及 4 次双册写作与设计。也可只采集，再到研究组合选方向。'):'')+
-      (live()?note('正在执行，可在记录中查看进度。'):!m.started?researchUI.preset()+btn('standardLaunch','完整研究与双册 · 最多 173 次',true)+btn('stdStart','按清单采集 · 120 次',true):
+      (!m.started?note('默认研究六个方向，含 120 次采集、24 次复测、最多 24 次补标、2 次联合研判及 6 次双册取证、写作与设计。也可只采集，再到研究组合选方向。'):'')+
+      (live()?note('正在执行，可在记录中查看进度。'):!m.started?researchUI.preset()+btn('standardLaunch','完整研究与双册 · 最多 176 次',true)+btn('stdStart','按清单采集 · 120 次',true):
        first<120||again>0&&again<24?note('请在记录里重试尚未取得回答的任务。')+(retry.length?btn('stdRetry','豆包原生搜索补采 · '+retry.length+' 次'):''):
        !again?btn('standardRepeat','重点题同模型复测 · 24 次',true):
        s.pendingStandard!=null?btn('standardReports','续做旧版报告 · '+n+' 次',true):btn('tab','查看研究与生成报告',true,'inquiry'))+

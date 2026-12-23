@@ -42,7 +42,7 @@ class StandardCommission(unittest.TestCase):
         self.finish()
         self.finish()
         s=self.s
-        self.assertEqual([r['reserved'] for r in s['grants']],[120,24,29])
+        self.assertEqual([r['reserved'] for r in s['grants']],[120,24,32])
         self.assertEqual(s['cells'][-1]['kind'],'geoPrint')
         self.assertTrue(d.rf.blocked(s,s['cells'][-1]))
         for book in ('insight','strategy'):
@@ -57,7 +57,7 @@ class StandardCommission(unittest.TestCase):
         self.launch(keys=['behavior','evidence'],cap=d.BASE_CALLS)
         self.finish()
         self.finish()
-        self.assertEqual([r['reserved'] for r in self.s['grants']],[120,24,5])
+        self.assertEqual([r['reserved'] for r in self.s['grants']],[120,24,8])
         job=next(j for j in self.s['cells'] if j['kind']=='geoAnalyse')
         self.assertEqual(job['keys'],['behavior','evidence'])
         self.assertFalse(any(j['kind']=='geoJudge' for j in self.s['cells']))

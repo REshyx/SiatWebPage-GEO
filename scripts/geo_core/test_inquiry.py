@@ -75,12 +75,13 @@ class Research(unittest.TestCase):
         args=dict(action='geoRun',mode='review',keys=['roles'],calls=1)
         with self.assertRaises(ValueError):
             w.change(None,None,s,args)
-        w.change(None,None,s,dict(args,calls=2))
-        judge,analyse=s['cells']
+        w.change(None,None,s,dict(args,calls=3))
+        judge,plan,analyse=s['cells']
         judge['state']='failed'
         self.assertTrue(flow.blocked(s,analyse))
         judge['state']='done'
-        self.assertFalse(flow.blocked(s,analyse))
+        self.assertFalse(flow.blocked(s,plan))
+        self.assertTrue(flow.blocked(s,analyse))
         with self.assertRaises(ValueError):
             flow.change(w,s,dict(action='geoReport',run=analyse['run'],books=['strategy'],calls=1))
 
@@ -102,8 +103,13 @@ class Research(unittest.TestCase):
     @patch.object(flow.folio,'available',return_value=True)
     def test_select_analyse_publish(self,_):
         s=self.s
-        w.change(None,None,s,dict(action='geoRun',mode='review',keys=['behavior'],calls=1))
-        job=s['cells'][0]
+        w.change(None,None,s,dict(action='geoRun',mode='review',keys=['behavior'],calls=2))
+        planner,job=s['cells']
+        def plan(k):
+            return dict(plans=[dict(key=k,hypothesis='调查同题差异',queries=[dict(op='compare',code='E01')])])
+        with patch.object(study,'ask',return_value=plan('behavior')):
+            w.merge(None,s,planner,w.execute(s,planner,{}))
+        planner['state']='done'
         note=dict(key='behavior',finding='同题观察',counter='没有用户记录',action='查记录',refs=['E01'])
         with patch.object(study,'ask',return_value=dict(notes=[dict(note,refs=['E99'])])):
             with self.assertRaises(ValueError):
@@ -113,12 +119,16 @@ class Research(unittest.TestCase):
         s['status']='done'
         job['state']='done'
         r=s['researchRuns'][0]
-        args=dict(action='geoReport',books=['strategy'],calls=1,run=r['id'])
+        args=dict(action='geoReport',books=['strategy'],calls=2,run=r['id'])
         w.change(None,None,s,args)
-        write,render=s['cells'][-2:]
+        editor,write,render=s['cells'][-3:]
+        with patch.object(study,'ask',return_value=plan('strategy')):
+            w.merge(None,s,editor,w.execute(s,editor,{}))
+        editor['state']='done'
         self.assertTrue(flow.blocked(s,render))
         sample=dict(title='先复核',lead='待查',basis='题单',close='需复测',sections=[
-            dict(key='behavior',title='核对场景',body='购买',contrast='没有实证',next='复验',refs=['E01'])])
+            dict(key='behavior',title='核对场景',body='购买'*65,contrast='没有实证'*35,next='复验'*65,refs=['E01'])],
+            synthesis=dict(keys=['behavior'],title='复查',argument='分析'*60,rival='反例'*60,test='复测'*60,refs=['E01','E02']))
         with patch.object(study,'ask',return_value=sample):
             w.merge(None,s,write,w.execute(s,write,{}))
         self.assertFalse(flow.blocked(s,render))
