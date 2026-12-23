@@ -1,7 +1,7 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
 import sys
-from . import cover, graphics, depth, feature, mission, content, research5, suite, sampling
+from . import cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
 import json
 import os
 from pathlib import Path
@@ -249,6 +249,16 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a=='standardPlan':
+        import sys
+        return standard.freeze(sys.modules[__name__],s,b)
+    if a=='standardReports':
+        import sys
+        checked(s['mode']=='live' and os.getenv('GEO_V3_REPORT','on')=='on','未开放标准报告')
+        return standard.begin(sys.modules[__name__],s,b)
+    if a=='standardRepeat':
+        import sys
+        return authorize(s,b,standard.repeat_jobs(sys.modules[__name__],s))
     if a=='record5':
         return research5.record(s,b,G.media_load(p))
     if a.startswith('method'):
@@ -384,6 +394,7 @@ def change(c,p,s,b):
                 j['replaced']='regroup'
         jobs=[make('review',ids=ids[i:i+3]) for i in range(0,len(ids),3)]
     elif a in ('follow','repeat'):
+        checked(a!='repeat' or not (s.get('manifests') or [{}])[-1].get('standard'),'标准研究按清单整组复测')
         r=s['answers'][b['id']]
         checked(r['kind']=='collect' or a=='follow','仅可复测首答')
         text=checked(r.get('next'),'没有可用自然追问') if a=='follow' else r['question']
@@ -393,6 +404,7 @@ def change(c,p,s,b):
     elif a=='retry':
         failed=[j for j in s['cells'] if j['state'] in ('failed','blocked') and not j.get('replaced') and j['id'] in b['ids']]
         for j in failed:
+            checked(j['kind'] not in standard.JOBS,'请用标准研究补齐缺少的主题')
             checked(j['kind'] not in (cover.JOB,graphics.JOB),'原文保留，请从报告编制重新设计')
             checked(j['kind'] not in feature.STEPS,'请从报告编制重新生成自动长文')
             checked(j['kind'] not in methods.JOBS,'请从方法页重新授权对照')
@@ -425,6 +437,11 @@ def change(c,p,s,b):
             )),'题单过期或已采集')
             checked(j['kind'] not in ('follow','repeat') or sum(r['kind']==j['kind'] and r.get('parent')==j.get('parent') for r in s['answers'].values())==j.get('previous',0),'已执行该补充观察')
             item=make(j['kind'],**{k:j[k] for k in ('qid','ids','model','channel','text','parent','batch','manifest','previous','target','url','needle') if k in j})
+            if j.get('alternate') or b.get('arkFallback') is True:
+                checked((j['kind']=='collect' or (j['kind']=='repeat' and j.get('alternate'))) and j['model'].startswith('ark/') and
+                        s['manifests'][-1].get('standard') and s['manifests'][-1].get('arkSearch')=='ai_search'
+                        and (j.get('alternate') or 'HTTP 5' in j.get('error','')),'仅可补采标准研究中豆包助手服务端失败项')
+                item['alternate']='web_search'
             j['replaced']=item['id']
             jobs.append(item)
     else:
@@ -537,11 +554,17 @@ def drain(sid):
                     if not batch:
                         save(c,s,'条件未触发或缺少输入 · '+j['phase'])
                         continue
+                if j['kind']=='stdChapter':
+                    batch=[x for x in queue if x['kind']=='stdChapter' and x['grant']==j['grant']][:3]
+                if j['kind']=='stdSynthesis' and len(s.get('standardDraft',{}).get('articles',{}))!=8:
+                    j.update(state='blocked',error='请从标准研究补齐主题后再综合')
+                    save(c,s,j['error'])
+                    continue
                 if j['kind']=='review':
                     batch=[x for x in queue if x['kind']=='review'][:3]
-                if j['kind']=='collect':
+                if j['kind']=='collect' or (j['kind']=='repeat' and j.get('manifest') and 'batch' in j):
                     # Window bounds simultaneous question groups and never crosses a manifest batch.
-                    candidates=[x for x in queue if x['kind']=='collect' and x['batch']==j['batch']]
+                    candidates=[x for x in queue if x['kind']==j['kind'] and x.get('batch')==j['batch'] and x.get('manifest')==j.get('manifest')]
                     window=max(1,min(3,int(os.getenv('GEO_V3_GROUPS','3'))))
                     ids=list(dict.fromkeys(x['qid'] for x in candidates))[:window]
                     batch=[x for x in candidates if x['qid'] in ids]
@@ -611,6 +634,8 @@ def execute(s,j,log):
                     excerpt=body[max(0,i-80):i+160] if i>=0 else '',**page)
     if k in methods.JOBS:
         return methods.execute(G,s,j,log)
+    if k in standard.JOBS:
+        return standard.execute(G,s,j,log)
     if k==graphics.JOB:
         return graphics.execute(sys.modules[__name__],s,j,log)
     if k==cover.JOB:
@@ -632,6 +657,11 @@ def execute(s,j,log):
     if k=='classify':
         return f.classify(G,s,log)
     if k in OBS:
+        if j.get('alternate'):
+            route=dict(s['manifests'][-1],arkSearch=j['alternate'])
+            r=f.answer(G,dict(s,manifests=[route]),j,log)
+            r['alternate']=j['alternate']
+            return r
         return f.answer(G,s,j,log)
     if k=='review':
         return f.review(G,s,j['ids'],log)
@@ -648,6 +678,8 @@ def merge(c,s,j,r):
         return
     if kind in methods.JOBS:
         return methods.merge(s,j,r)
+    if kind in standard.JOBS:
+        return standard.merge(sys.modules[__name__],c,s,j,r)
     if kind in (cover.JOB,graphics.JOB):
         feature.publish(sys.modules[__name__],c,s,r)
         if j.get('afterWrite'):
@@ -722,6 +754,11 @@ def view(p,sid,after=0):
             return response
         s=get(c,sid or response['stages'][0]['id'],project)
         s.pop('featureDraft',None)
+        if s.get('version')=='standard-40-v1':
+            for q in s['raw']:
+                q.setdefault('model','模拟题导入')
+        if s.get('standardDraft'):
+            s['pendingStandard']=9-len(s.pop('standardDraft')['articles'])
         for reading in s.get('readings',[]):
             if reading.get('edition'):
                 row=c.execute("SELECT json_extract(snapshot,'$.layout') FROM reports WHERE id=? AND stage=?",(reading['id'],sid)).fetchone()
@@ -855,7 +892,7 @@ def http(h,parts,qs,body=None):
                 suffix=ed.MODES[book['spec']['mode']]+'-v'+str(book['number']) if book else '提问洞察'
                 reading=next((r for r in s.get('readings',[]) if r['id']==parts[4]),None)
                 if reading:
-                    suffix='用户搜索洞察报告'+('-自动长文-'+reading['id'][-6:] if reading.get('edition') else '')
+                    suffix=reading.get('standard') or '用户搜索洞察报告'+('-自动长文-'+reading['id'][-6:] if reading.get('edition') else '')
                 if parts[-1]=='zip':
                     data=ed.archive(c,s,parts[4])
                     h.send_response(200)
