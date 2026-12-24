@@ -62,6 +62,33 @@ def paragraphs(t):
     i,j=min(candidates,key=cost)
     return dict(body=t[:i],contrast=t[i:j],next=t[j:])
 
+def readable(t):
+    if not isinstance(t,str) or not t.strip():return False
+    return len(t)<45 or bool(re.search(r'[。！？，、]',t)) and max(map(len,re.split('[。！？，、]',t)))<=85
+
+def check_chapters(out):
+    for row,fields in [(out,('lead','basis','close')),(out['synthesis'],('argument','rival','test'))]+[
+            (r,('body','contrast','next')) for r in out['sections']]:
+        for k in fields:
+            checked(readable(row[k]),'请用中文逗号和句号充分断句，每句一个意思，保留标点')
+
+def pilot_spec(x):
+    if not isinstance(x,dict):return
+    required={'deliverable':118,'entry':24,'event':28,'source':32,'guard':38}
+    if not all(isinstance(x.get(k),str) and 2<=len(x[k])<=n and not re.search(r'[0-9%％<>]|https?://',x[k])
+               and readable(x[k]) for k,n in required.items()):return
+    def phrase(k):return x[k].strip(' ，。‘’“”')
+    event,entry,source,guard=map(phrase,['event','entry','source','guard'])
+    return dict(event=event,entry=entry,guard=guard,source=source,deliverable=x['deliverable'],
+        compare='核实“'+entry+'”及其现状。按用户随机等分，一人固定一组，对照组沿用原版，试验组只改上面这一项。保持价格、入口和观察期一致。',
+        metric='按组查'+source+'。在“'+entry+'”的有效访客中，计算完成“'+event+'”的人数占比。分子和分母都按人去重，剔除内部测试。',
+        stop='仅当“'+event+'”的完成率相对对照组改善、差异超过预先登记的最小改善幅度，且风险未增加时保留。若出现“'+guard+'”，先撤回再核查。样本不足则延长，结果不明确不扩大投入。')
+
+def assignment(book):
+    if book=='insight':
+        return """这是提问洞察。agenda 只写面向真实顾客的访谈。给三条不同的原问题号。每条 name 是决策障碍，owner 是受访人群，action 直接写第二人称访谈追问，用中文问号收尾，具体到顾客上次做选择的实际行为。decision 描述哪种相反回答会推翻当前解释。禁止客服任务、门店走访、运营建议、虚构受访结果。"""
+    return """这是总体策略。agenda 只写三项有先后的经营试点，每项明确岗位、可直接使用的文案和改变决定的条件。三项对应不同原问题号。另写 pilot 对象，围绕第一项设计一个可逆的试验。只返回这五个键 {"deliverable":"首个触点需先核实的依据及改动示例，八十字以内，不得假设已有页面、问题或承诺","entry":"试验入口名称，十二字内","event":"单个用户可完成的一个具体动作，十五字内，例如提交有效预约","source":"记录该动作的具体日志或工单名称","guard":"需要立即撤回试验的具体业务风险，二十字内"}。不要擅自设定改善百分比或限额。"""
+
 def review(g,s,r,j,article,log):
     from .research_book import paragraph
     out=deepcopy(article)
@@ -95,10 +122,10 @@ verified.checks 最后一列才是核验的具体范围。不同题号之间若�
 只输出 JSON。按章节索引逐一审读，index 为原始整数。edits 必须含新的 title，封面还要重新写 lead 和 basis。其他只包含需要纠正或补证的整段。不要输出省略号。示例
 checks 每个元素含整数 index 以及对象 edits。edits 的键只允许从原段落字段中选择。所有 edits 必须含新标题 title。零号还应有 lead 与 basis。不得把多个字段合并成一个 body。逐段无问题则只给新标题，确需纠正的段落要给出完整替换文本，保持原篇幅和语气。不要返回字段说明。
 特别注意 topicCounts 为开放选择组逐主题程序计数，优先级高于前期文字。反驳之前不准确的概括。某一主题表现集中，另一个主题只有个别出现时，不能一同写成缺席，不能把相关性写成唯一的必要条件。truncated 为零就不能声称观察到回答截断。所有字段禁止阿拉伯数字、序号、百分比、网址、引文号。避免“才”“均未”“只有”“必须”等绝对化用语，使用短句。
-另写 agenda 数组，精选三项有先后关系的工作，每项为 {"name":"一句简短的小标题","question":"对应的一道原问题号","owner":"责任岗位","action":"六十到九十字，具体执行动作和交付物","decision":"五十到七十字，何时应改变决定，给明确标准"}。限定在本轮证据支持的低成本内容试点和原问复测。不得仅据模型回答建议法律行动、商品下架、线下铺货、维权、联名、停业或其他高代价举措。所有页面均为建议，先核实是否存在。策略报告必须写明真实可执行的对照试验和撤回动作，避免用泛泛的补核来代替策略。洞察报告请按用户决策阶段写三个不同障碍、该追问哪句原话、用户的哪种回答会推翻判断。题号只能来自 evidence 中的原问题号，不能用原答号。
-agenda 每个 question 存放单一题号，不附标点、说明或题面。若为策略报告，另输出 pilot 对象，围绕 agenda 第一项设计可逆的四周试验。deliverable 写出只修改一个位置的初稿样例和待核依据，compare 说明试验组、保持不变的对照组与分配方法，metric 写清实际业务动作的分子、分母、去重和数据来源，stop 说明何时保留、撤回、因样本不足延长。每项约六十字，不编造目标值。禁止承诺收益。洞察报告的 agenda 必须含实际访谈问句及能否定原判断的答复。pairRows 标出只增加一个条件的原问，其余不要称单变量对照。verified.pages 每行依次为原答编号、支持程度、回答原句、网页原句与边界。请在涉及的章节吸收实质发现。区别候选与引用。
+另写 agenda 数组，每项为 {"name":"小标题","question":"只填原问题号","owner":"角色","action":"具体做法","decision":"何时改变判断"}。题号只来自 evidence 里每项的首个字段，保留完整编号，禁止使用原答号。不要假设存在特定页面、承诺、销售网点或企业行为。不作高成本决策。
+pairRows 标出插入限定语的问法，含多个条件时只比较场景。verified.pages 每行依次为原答编号、支持程度、回答原句、网页原句与边界。区别检索候选和引用。
 同时输出 fieldTest 为一段约一百二十字的现场验证办法，具体写出试问原句和判定标准，避开套话。另输出 interpretations 对象，键与 charts 相同，各值含 finding、counter、action 三个字符串，每项八十到一百一十字，使用相应 refs 支持。对照统计和原问重新写图解，读者要懂为什么有差别、什么证据能推翻这一解释、下一步什么最值得查。不要复述章节。洞察侧重用户为何改变问法，策略侧重业务决策。不得将某一题的结论推广到另一题。请用相应研究方向的真实证据，不能编造细节。opening 每行依次为原问题号、题面、首答数、出现全名数、明确推荐数。
-"""+dump(packet)
+"""+assignment(j["book"])+"必须保留中文标点。所有正文、引言和图解用中文逗号断句、句号收尾，疑问用问号。每句不超过五十个字。只改事实性错误与明显重复，不得把有标点的文本换成没有标点的长句。"+dump(packet)
     log.update(phase='chapterReview',inputChars=len(prompt))
     reply=study.ask(g,j['model'],prompt,12000,.1,log)
     edits={}
@@ -116,6 +143,8 @@ agenda 每个 question 存放单一题号，不附标点、说明或题面。若
             if k=='title' and (len(str(v))<6 or v in ('封面判断','新的综合标题','本章判断')):continue
             if k=='title' and '截断' in str(v) and not packet['truncated']:continue
             new=paragraph(dict(rows[i],**{k:v}),k,'审校',out['evidence'],42 if k=='title' else 480)
+            if k!='title' and not readable(new):
+                raise ValueError('审校稿缺失标点，请保留中文逗号与句号，完整断句')
             if i>=2 and k!='title' and len(new)<60:
                 continue
             edits[i].append(k)
@@ -123,8 +152,9 @@ agenda 每个 question 存放单一题号，不附标点、说明或题面。若
     checked(len(edits)==len(rows),'审校未覆盖所有章节，请续做审校')
     for row in out['sections']:
         checked(sum(len(row[k]) for k in ('body','contrast','next'))>=330,'审校后分析过短')
+    if pairRows:check_chapters(out)
     def valid_para(t):
-        return isinstance(t,str) and 18<=len(t)<=340 and not re.search(r'https?://|\d|[%％<>]',t)
+        return readable(t) and 18<=len(t)<=340 and not re.search(r'https?://|\d|[%％<>]',t)
     questions={x['qid']:x['question'] for x in refs.values()}
     agenda=[]
     for x in (reply.get('agenda') or [])[:3]:
@@ -135,16 +165,19 @@ agenda 每个 question 存放单一题号，不附标点、说明或题面。若
             if key in refs and key not in questions:key=refs[key]['qid']
             if key not in questions:key=next((q for q,t in questions.items() if key.strip('“”')==t),key)
         if not isinstance(key,str) or key not in questions:continue
+        if any(a['question']==key for a in agenda):continue
+        if not all(readable(x.get(k)) for k in ('action','decision')):continue
+        if j['book']=='insight' and not re.search('[？?]',x.get('action','')):continue
         if all(isinstance(x.get(field),str) and 0<len(x[field])<=n and not re.search(r'https?://|\d|[%％<>]',x[field])
                for field,n in [('name',32),('owner',26),('action',158),('decision',133)]):
             agenda.append({f:x[f] for f in ('name','owner','question','action','decision')})
     if pairRows:
-        checked(len(agenda)>=2,'行动方案没有对应到实际原问')
+        checked(len(agenda)>=2,'agenda 需用不同原问题号和中文标点，洞察的 action 必须含访谈问号')
     out['agenda']=agenda
-    pilot=reply.get('pilot') or {}
-    keys=('deliverable','compare','metric','stop')
-    if j['book']=='strategy' and isinstance(pilot,dict) and all(valid_para(pilot.get(k)) and len(pilot[k])<=130 for k in keys):
-        out['pilot']={k:pilot[k] for k in keys}
+    if j['book']=='strategy':
+        pilot=pilot_spec(reply.get('pilot'))
+        if pairRows:checked(pilot,'pilot 需含简洁的 deliverable、entry、event、source、guard 字段并保留中文标点')
+        if pilot:out['pilot']=pilot
     out['interpretations']={}
     for k in notes:
         new=(reply.get('interpretations') or {}).get(k)

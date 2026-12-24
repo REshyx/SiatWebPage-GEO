@@ -300,6 +300,7 @@ def answers(b):
 def trial_decision(d,text,item):
     """Escalating from model visibility alone to a costly business change is unsupported."""
     label=item['decision']
+    if not d['plan']:return label
     if not re.search('诉讼|维权|法律|下架|线下渠道|铺货|联名|终止合作|关闭|撤店|停产|停业|起诉|撤市|索赔|销毁|全面|无效|全部转|三轮',label):
         return label
     scores=[]
@@ -371,6 +372,7 @@ def matching(d):
 def roadmap(b,t):
     d=b.d
     items=t.get('agenda') or ([] if d['plan'] else guides(d,t))
+    if not d['plan'] and not all(re.search('[？?]',x['action']) for x in items):items=guides(d,t)
     if len(items)<2:return
     qmap={g[0]['qid']:g[0]['q'] for g in d['groups']}
     items=[x for x in items if x['question'] in qmap]
@@ -499,7 +501,7 @@ def appendix(b,d):
 
 def render(s,r,book,draft):
     text=draft['text']
-    art=vg.composition(draft['art'],book=='strategy')
+    art=vg.composition(draft['art'],book=='strategy',(s.get('products') or '')+' '+(s.get('brief') or ''))
     cfg=draft.get('delivery') or {}
     proof=draft.get('proof',{})
     if proof:checked(proof['after']==digest(text),'审校后正文发生变化')

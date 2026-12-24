@@ -239,6 +239,9 @@ def show(w,s):
         if plan['index']>=len(plan['steps']):continue
         step=plan['steps'][plan['index']]
         plan['choices']=[] if plan.get('commission') else choices(s,step)
+        if plan['state']=='执行中':
+            running=[j for j in s['cells'] if j.get('grant') in step.get('grants',[]) and not j.get('replaced')]
+            plan['progress']=dict(total=len(running),done=sum(j['state']=='done' for j in running))
         if plan['state']!='待确认':continue
         try:
             local=dict(s)

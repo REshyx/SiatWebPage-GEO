@@ -32,13 +32,17 @@ def dot(b,x,y,r,c):
 def clean(s):
     return re.sub(r'[\U00010000-\U0010ffff\u200d\ufe0f\u2600-\u27ff\u2b50\u2b55\u2b1b\u2b1c\x00-\x08]+','',str(s))
 
-def composition(art,plan):
+def composition(art,plan,business=''):
     """Lock the chart frame to the chosen physical motion, even on a contradictory model enum."""
     motif=art.get('motif','')
-    radial=bool(re.search('滚筒|轮毂|旋转|回旋|涡旋|回环|转子|环形|离心|循环|同心|回洗|折返|旋流|旋涡',motif))
+    radial=bool(re.search('滚筒|滚动|回流|循环漂洗|水洗槽|织物翻动|轮毂|旋转|回旋|涡旋|回环|转子|环形|离心|循环|同心|回洗|折返|旋流|旋涡',motif))
     layered=bool(re.search('堆叠|层叠|叠放|层理|地貌|地层|岩层|山脉|梯田|水纹|山峰|波纹|等高线|水流|流线|河流|流域|横截|岩纹|起伏|山峦',motif))
     projection='orbit' if radial else 'flow' if layered else art.get('projection','flow')
-    # A continuous, dark line field reads best on warm paper. Reserve deep ink for the larger orbital plot.
+    # Prefer the underlying material or the service process over a package or a decorative motif.
+    source=bool(re.search('天然水源|水源地|地下水|泉水|山泉|地层|地质|山地|农产|梯田|茶园|牧场|流域|岩层',business))
+    loop=bool(re.search('滚筒|洗衣|洗护|洗涤|干洗|纺织|循环设备|旋转|离心|织物|车轮|轮胎',business))
+    if source!=loop:projection='flow' if source else 'orbit'
+    # Keep a shared geometry and distinguish each brief by paper and data encoding.
     paper=('dark' if plan else 'light') if projection=='orbit' else ('light' if plan else 'dark')
     return dict(art,projection=projection,paper=paper)
 

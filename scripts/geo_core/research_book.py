@@ -67,7 +67,7 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
         target=max(len(r['keys']),min(12,cfg['pages']-5-len(r['keys'])))
         prompt+='本册优先围绕editorialQuestion。按篇幅预算建议写%d章，证据不足时每个方向只写一章，不重复。'%target
     if s.get('v6'):
-        prompt+='统一区分策略与洞察。'
+        prompt+='统一区分策略与洞察。所有正文段落必须使用中文逗号、句号和问号，短句之间完整断句。每小段均以句号或问号收尾。'
         if j['book']=='strategy':
             prompt+='每个标题都是具体业务决策，正文重点交代为什么这样分配资源、先服务哪类客户、优先在哪种页面做何改动、最小方案如何交付和验收，不要全篇只讲核验风险。各章优先级要有区别。'
         else:
@@ -101,6 +101,7 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
         checked(len({row[field] for row in out['sections']})==len(sections),'章节内容重复')
     cited={c for row in [syn]+out['sections'] for c in row['refs']}
     out['evidence']={c:agents.example(seen[c]) for c in sorted(cited)}
+    if s.get('v6') and s.get('fieldChecks'):book_review.check_chapters(out)
     return out
 
 

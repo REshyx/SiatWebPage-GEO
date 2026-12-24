@@ -55,3 +55,75 @@ class Commission(TestCase):
         self.assertEqual(len(s['grants'][-1]['evidence']),len(s['answers']))
         self.assertLessEqual(co.pending(s,p)+1,p['commission']['cap'])
         self.assertEqual(self.view()['plans'][-1]['state'],'执行中')
+
+    def test_one_factor(self):
+        self.assertTrue(co.one_change('限定预算三百元，'))
+        self.assertTrue(co.one_change('限定同城附近'))
+        for clause in ('今天并能开票','含锶且口感清淡','附近能当天自提','要求包邮，送货上门','单价十五元以内且次日达'):
+            self.assertFalse(co.one_change(clause))
+
+    def test_adaptive_coverage(self):
+        s=self.read()
+        s['pool']=[dict(id=str(i),text='分区'+str(i)+'选择哪个品牌',phase='发现' if i%3 else '购买',intent='主题'+str(i%12),
+                  named=i%3==0,score=2) for i in range(60)]
+        s['questionSkill']=dict(review=dict(checks=[dict(ids=[str(i) for i in range(40,48)],weight=8)]))
+        pairs=[dict(pair='C'+str(i),factor='加急',intent='比较',text='独立'+str(i)+z+'找哪家店？')
+               for i in range(5) for z in ('','加急')]
+        counts=[]
+        for b,request in [('insight','生成8页提问洞察报告'),('strategy','生成深度策略报告')]:
+            cfg=co.size(s,b,request)
+            picked,stats=co.sample(s,cfg,pairs)
+            counts.append(len(picked))
+            self.assertLessEqual(len(picked)+stats['repeat'],cfg['slots'])
+            self.assertEqual(stats['covered'],1)
+            self.assertEqual(len({x['text'] for x in picked}),len(picked))
+        self.assertGreater(counts[1],counts[0])
+    def test_authorization_revoked(self):
+        briefing.direct(w,self.p,'请生成一份 GEO 总体策略报告。','chat','mock','')
+        self.step(0)
+        s=self.read()
+        p=s['plans'][0]
+        co.guard(s,p)
+        s['profileRev']+=1
+        with self.assertRaises(ValueError):co.guard(s,p)
+
+    def test_verified_passages(self):
+        line='说明与限制只适用于指定地点。\n价格和合同另行约定。'
+        slots=audit.passages(line)
+        self.assertEqual(audit.cite(line,slots,'0','虚假的承诺'),line.splitlines()[0])
+        self.assertEqual(audit.cite(line,slots,9,'价格和合同另行约定。'),'')
+        self.assertFalse(audit.passages('a@example.com'))
+    def test_role_review(self):
+        s=self.read()
+        s['brand']='示例品牌'
+        s['answers']={'a':dict(question='同类有哪些',answer='可选示例品牌，最终取决于需求。',suggested='候选')}
+        j=dict(model='fixture',ids=['a'])
+        patchrow=dict(id='a',segment='0',label='候选',why='给出备选')
+        with patch('geo_core.study.ask',return_value=dict(items=[patchrow])):
+            self.assertTrue(audit.rescue(None,s,j,{})['a']['reviewed'])
+            patchrow['label']='明确推荐'
+            self.assertFalse(audit.rescue(None,s,j,{}))
+
+    def test_slow_source(self):
+        import time
+        j=dict(item=dict(url='https://example.com/'))
+        with patch.object(audit,'PAGE_SECONDS',.01),patch.object(audit.specialist,'read_page',side_effect=lambda *a:time.sleep(.1)):
+            self.assertEqual(audit.load_page(None,j,{})['status'],'单页等待超时')
+
+    def test_cover_language(self):
+        from .book_graphics import composition
+        art=dict(projection='flow',motif='包装轮廓')
+        self.assertEqual(composition(art,False,'织物清洁')['projection'],'orbit')
+        self.assertEqual(composition(dict(art,projection='orbit'),False,'天然水源地')['projection'],'flow')
+
+    def test_readability(self):
+        from .book_review import readable,pilot_spec
+        self.assertFalse(readable('不使用标点'*30))
+        self.assertTrue(readable('先留底，再比对。'*20))
+        self.assertIn('有效预约',pilot_spec(dict(event='有效预约',source='预约日志',guard='错误扣款',entry='预约页',deliverable='验证可约时段'))['metric'])
+
+    def test_zero_change(self):
+        from .studio_layout import contrasts
+        d=dict(first=[dict(topic='品类'+k,hit=False,choice=True) for k in ('甲','乙')])
+        self.assertIn('比例相同',contrasts(d))
+        self.assertNotIn('差异',contrasts(d))

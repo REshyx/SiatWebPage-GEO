@@ -4,16 +4,19 @@ from collections import Counter
 from difflib import SequenceMatcher
 from . import study,question_skill as qs,book_graphics as vg,collection
 from .study import checked,digest,dump
-STEPS=[('discover','梳理业务与材料'),('questions','仿真、归纳与复核'),('framePairs','设计单条件对照与补缺题'),
+STEPS=[('discover','梳理业务与材料'),('questions','仿真、归纳与复核'),('framePairs','设计条件对照与补缺题'),
        ('simSave','按场景与缺口确定题量'),('start','跨平台采集首答'),('repeatSet','同题同平台复测'),
-       ('review','判读首答与复测'),('checkPages','读取公开原页并逐句核验'),('publishBooks','编制报告')]
-JOBS=('fieldPairs','fieldPage','fieldAudit')
+       ('review','判读首答与复测'),('checkPages','复核存疑角色并逐句核验公开原页'),('publishBooks','编制报告')]
+JOBS=('fieldPairs','fieldPage','fieldAudit','fieldRole')
 def size(s,book,message):
     pages=re.search(r'(\d{1,2})\s*页',message)
     pages=max(6,min(60,int(pages[1]))) if pages else (25 if book=='strategy' else 22)
     m=len(s['models'])
     reach=sum(bool(s.get(k)) for k in ('products','region','store','competitors','matter'))
     richness=min(6,math.ceil(len(s.get('material') or '')/1200))
+    # Structured briefs can be very compact after contact details and free text are stripped.
+    fields={m.group(1) for m in re.finditer(r'(?m)^([a-z][a-z_]{2,})\s+\S',s.get('material') or '')}
+    richness=max(richness,min(6,math.ceil(len(fields)/3)))
     weight=reach+richness+2*int(book=='strategy')+2*int(bool(re.search('深研|深度|全面|专题',message)))
     count=min(32,10+pages//3+weight)
     # The upper bound is a safety constraint. Actual n is selected AFTER classification.
@@ -54,12 +57,20 @@ def guard(s,plan):
     checked(not s['manifests'] or all(m.get('commission')==plan['id'] for m in s['manifests']),'其他批次介入，停止自动编制')
     checked(not any(j.get('planId')!=plan['id'] for j in s['cells'][grant['start']:]),'其他研究任务介入，停止自动编制')
 
+def one_change(factor):
+    """Reject obvious bundled requirements even if inserted in a single span."""
+    token=factor.strip(' ，,。？?!！')
+    if not token or re.search(r'[、，,；;。]|而且|同时|并非|并且|并|且|又要|还要|还得|还需|以及|或者|或是|兼顾|外加|和|与|既.+又',token):return False
+    axes=(r'预算|元|价格|便宜|收费|限价',r'今日|明天|当天|小时|天内|日内|加急|限时|次日',
+          r'附近|周边|公里|产区|产地|区内|本地',r'开票|发票',r'免运|包邮',r'自提|上门|送货|配送|取送')
+    return sum(bool(re.search(axis,token)) for axis in axes)<=1
+
 def design(g,s,j,log):
     plan=j['brief']
     pool=[q for q in s['pool'] if q['id'] not in qs.excluded(s)]
     prompt="""你是抽样设计师。根据企业业务、报告目标和题池缺口，设计彼此独立的开放选择对照。返回 JSON
 {"pairs":[{"topic":"具体场景","before":"用户问句的开头","factor":"只在第二题插入的一段限制","after":"同一个结尾"}],"gaps":[{"topic":"目标","text":"具体原问"}]}。
-before+after 和 before+factor+after 必须都是语法通顺的自然第一问，均不出现目标品牌和竞品，不使用占位符，两问都要用户寻找可选品牌或商家。每组只改变一个条件，例如产区、送达期限、地理范围、预算或服务保障。至少第一组不加条件时只问大品类，加入条件后问更具体的选择。覆盖不同决策场景，差异与材料相关。给五组候选，短句。gaps 用四到八题补足题池中缺少的决策、实际成交、横向比较和点名核对情境，避免无关科普，不杜撰事实，不泄露资料内容和个人信息。"""
+before+after 和 before+factor+after 必须都是语法通顺的自然第一问，均不出现目标品牌和竞品，不使用占位符，两问都要用户寻找可选品牌或商家。每组只改变一个条件，例如产区、送达期限、地理范围、预算或服务保障。至少第一组不加条件时只问大品类，加入条件后问更具体的选择。覆盖不同决策场景，差异与材料相关。生成七组备选短句。每组 factor 只能是一种约束，禁止使用并、且、与等连接多个要求，禁止同时改变地域与时间、价格与成分等不同维度。先给一组与研究对象最相关的地域或产区条件对照，如材料未说明地点则用消费者能表达的品类细分条件。不得暗示品牌具备未经核实的条件。gaps 用四到八题补足题池中缺少的决策、实际成交、横向比较和点名核对情境，避免无关科普，不杜撰事实，不泄露资料内容和个人信息。"""
     obj=study.ask(g,j['model'],prompt+dump([s['brand'],s['brief'],plan,[r['text'][:75] for r in pool][:105]]),3200,.25,log)
     seen=set()
     def safe(q):
@@ -69,6 +80,7 @@ before+after 和 before+factor+after 必须都是语法通顺的自然第一问�
         if not isinstance(row,dict):continue
         pre,factor,post=[str(row.get(x,'')).strip() for x in ['before','factor','after']]
         a,b=pre+post,pre+factor+post
+        if not one_change(factor) or factor.strip('，,。 ') in a:continue
         if not (1<=len(factor)<=24 and safe(a) and safe(b) and qs.norm(a)!=qs.norm(b)):continue
         if study.named(s,a) or study.named(s,b) or not re.search('哪|推荐|有什|有没有|怎么选|谁家|有没|值得',a):continue
         for q in (a,b):
@@ -93,7 +105,13 @@ def sample(s,cfg,extra):
     dims=s.get('questionSkill',{}).get('scope',{}).get('dimensions',[])
     dim=min(8,sum(len(v) for v in dims.values()) if isinstance(dims,dict) else len(dims))
     richness=math.sqrt(len(valid))+math.sqrt(topics)+math.sqrt(phases)+dim*.45
-    target=math.ceil(richness+cfg['pages']*.46+cfg['weight']*.64+1.5*int(cfg['book']=='strategy'))
+    # If a high-priority decision spans many distinct candidate questions, cover more than one example.
+    goals=s.get('questionSkill',{}).get('review',{}).get('checks',[])
+    allowed={q['id'] for q in valid}
+    coverage=[(set(z.get('ids',[])) & allowed,int(z.get('weight',5))) for z in goals]
+    breadth=sum(max(0,math.sqrt(len(ids))-2)*weight/10 for ids,weight in coverage)
+    score=richness+cfg['pages']*.46+cfg['weight']*.64+1.5*int(cfg['book']=='strategy')+breadth
+    target=math.ceil(score)
     slots=cfg['slots']
     fraction=.17+.05*int(cfg['book']=='strategy')+.04*int(openN<len(valid)*.25)
     n=min(target,int(slots/(1+fraction)))
@@ -124,8 +142,10 @@ def sample(s,cfg,extra):
         byPhase=Counter(q.get('phase') for q in rows)
         numOpen=sum(vg.choice(q) for q in rows)
         numNamed=sum(q['named'] for q in rows)
+        covered={q['id'] for q in rows}
         def rank(q):
-            return (4/(1+freq[q['intent']])+2/(1+byPhase[q.get('phase')])+min(4,q.get('score',0))*.35+
+            gain=sum(weight/(1+len(ids & covered))**2 for ids,weight in coverage if q['id'] in ids)
+            return (gain+4/(1+freq[q['intent']])+2/(1+byPhase[q.get('phase')])+min(4,q.get('score',0))*.35+
                     1.4*(q['id'] in priority)+5*(vg.choice(q) and numOpen<.36*n)+
                     4*(q['named'] and numNamed<.34*n)-2*max((SequenceMatcher(None,q['text'],r['text']).ratio()
                           for r in rows if q['intent']==r['intent']),default=0))
@@ -135,6 +155,7 @@ def sample(s,cfg,extra):
     # Purposive samples have no population inclusion probability.
     r=min(n,slots-n,max(2*pairs,math.ceil(n*fraction)))
     return rows,dict(pool=len(valid),topics=topics,phases=phases,dimensions=dim,openCandidates=openN,
+                     estimate=round(score,2),target=target,goals=len(coverage),covered=sum(bool(ids & {q['id'] for q in rows}) for ids,_ in coverage),
                      extras=chosenExtra,pairs=pairs,questions=n,repeat=r,slots=slots,goal=cfg['book'])
 
 def freeze(w,s,plan):
@@ -175,7 +196,12 @@ def custom(w,s,plan,step):
         mid=plan['wave']
         n=min(cfg['maxPages'],max(6,math.ceil(plan['design']['questions']*.53)))
         items=pages.candidates(s,mid,n)
-        jobs=[w.make('fieldPage',item=x,mid=mid) for x in items]
+        first=[a for a in s['answers'].values() if a.get('batchId')==mid and a.get('suggested') and not a.get('reviewed')
+               and not a.get('truncated') and s['brand'] in a['answer'] and a['label']=='待复核']
+        first.sort(key=lambda a:(a['kind']!='collect',study.named(s,a['question'])))
+        todo=[a['id'] for a in first[:48]]
+        jobs=[w.make('fieldRole',ids=todo[i:i+8],model=cfg['models'][-1]) for i in range(0,len(todo),8)]
+        jobs.extend(w.make('fieldPage',item=x,mid=mid) for x in items)
         jobs.append(w.make('fieldAudit',mid=mid,model=cfg['models'][min(1,len(cfg['models'])-1)]))
         plan['design']['sourceRequests']=len(items)
     w.authorize(s,dict(action=op,calls=len(jobs)),jobs)
@@ -183,10 +209,14 @@ def custom(w,s,plan,step):
 def execute(g,s,j,log):
     from . import source_audit6 as pages
     if j['kind']=='fieldPairs':return design(g,s,j,log)
+    if j['kind']=='fieldRole':return pages.rescue(g,s,j,log)
     if j['kind']=='fieldPage':return pages.load_page(g,j,log)
     return pages.review(g,s,j,log)
 def merge(s,j,result):
     if j['kind']=='fieldPairs':s.setdefault('fieldPairs',{})[j['planId']]=result
+    elif j['kind']=='fieldRole':
+        for k,patch in result.items():
+            if not s['answers'][k].get('reviewed'):s['answers'][k].update(patch)
     elif j['kind']=='fieldPage':s.setdefault('fieldSources',{}).setdefault(j['mid'],[]).append(result)
     else:s.setdefault('fieldChecks',{})[j['mid']]=result
 
@@ -209,7 +239,7 @@ def retry(s,j):
     if len(retries)>=plan.get('commission',{}).get('retries',3) or len(j.get('failures',[]))>=2:return
     if pending(s,plan)+len(retries)>=cap:return
     if plan.get('commission') and not plan.get('mandate'):return
-    if j['kind'] not in ('collect','repeat','review','generate','qScope','qAudit','qReview','classify','fieldAudit','fieldPairs',
+    if j['kind'] not in ('collect','repeat','review','generate','qScope','qAudit','qReview','classify','fieldAudit','fieldPairs','fieldRole',
                          'geoEditor','geoWrite','geoProof','geoArt','geoPlan','geoAnalyse','geoVector','geoRerank','discover','geoIndex'):return
     if re.search('HTTP (401|403)|授权|权限|篡改|依据已|暂停',j.get('error','')):return
     rec={k:j.pop(k,None) for k in ('attempt','ended','error','received','usage')}

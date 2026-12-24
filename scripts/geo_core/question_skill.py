@@ -141,7 +141,8 @@ def run(g,s,j,log):
     reject=list(reasons)
     valid=(set(pool)-set(reject))|set(keep)
     priority=[]
-    for row in items(obj,'priority',12):
+    # The model may rank more alternatives than requested. Retain the leading valid choices in order.
+    for row in items(obj,'priority',max(12,len(allowed)))[:12]:
         i=string(row,'id')
         f.checked(i in allowed,'诊断建议题号无效')
         if i in valid and not any(v['id']==i for v in priority):
