@@ -238,6 +238,37 @@ def approve(s,plan,actor):
 def pending(s,plan):
     return sum(not j.get('local') and (bool(j.get('attempt')) or j['state']=='queued')
                for j in s['cells'] if j.get('planId')==plan['id'])
+def recovery(s,plan):
+    """Only failures in the original observation grid qualify for scoped continuation."""
+    if (plan['state']!='需处理' or s.get('status') in ('running','paused','queued') or
+            not matches(s,plan) or not s['manifests'] or s['plans'][-1]['id']!=plan['id'] or
+            any(m.get('commission')!=plan['id'] for m in s['manifests'])):return
+    step=plan['steps'][plan['index']]
+    kind={'start':'collect','repeatSet':'repeat','review':'review'}.get(step['action'])
+    if not kind or step.get('state')!='需处理':return
+    if any(j.get('planId')!=plan['id'] for j in s['cells']):return
+    missing=[j for j in s['cells'] if j.get('grant') in step['grants'] and not j.get('replaced') and j['state']!='done']
+    if not missing or any(j['kind']!=kind or j['state']!='failed' or not re.search(
+        r'HTTP (?:5\d\d|429|408)\b|TimeoutError|timed out|ConnectionResetError',j.get('error','')) for j in missing):return
+    ids=[j['id'] for j in missing]
+    left=plan['commission']['cap']-pending(s,plan)-len(plan.get('retries',[]))
+    if len(ids)>left:return
+    return dict(action='recover',ids=ids,calls=left,missing=len(ids),models=plan['commission']['models'],
+                hash=digest([s['id'],plan['id'],plan['goal'],plan['commission'],plan['index'],ids,left,step['inputs']]))
+
+def resume(w,c,p,s,plan,b):
+    w.guard_wave(s)
+    q=recovery(s,plan)
+    checked(q and b.get('hash')==q['hash'] and b.get('confirmed') is True and not b.get('chain'),'续跑范围或预算变化，请重新确认')
+    plan['mandate']=dict(actor=s['_actor'],start=len(s['cells']),expires=time.time()+86400,
+                         seal=digest([s['id'],plan['id'],plan['goal'],plan['commission']]))
+    guard(s,plan)
+    w.change(c,p,s,dict(action='retry',ids=q['ids'],calls=q['missing']))
+    checked(plan['state']=='执行中' and plan['steps'][plan['index']]['grants'][-1]==s['taskId'],'补采未关联原步骤')
+    plan.pop('warning',None)
+    plan['history'].append(dict(action='resumeCommission',position=plan['index'],actor=s['_actor'],at=study.now(),
+                                missing=q['missing'],remaining=q['calls']))
+
 def retry(s,j):
     """Requeue one failed stage before consuming dependencies. Keep all attempts in the log."""
     if not j.get('planId') or j.get('local') or s.get('status') not in ('queued','running'):return

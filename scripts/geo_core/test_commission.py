@@ -21,6 +21,12 @@ class Commission(TestCase):
         self.assertEqual(audit.span('网站是 今天开放的','网站是今天开放'),'网站是 今天开放')
     @patch('geo_core.folio.available',return_value=True)
     def test_one_approval(self,_):
+        self.run_commission(False)
+    @patch('geo_core.folio.available',return_value=True)
+    def test_resume_failed_collection(self,_):
+        self.run_commission(True)
+    def run_commission(self,recover):
+        bad=[]
         self.g.log.exception.side_effect=lambda *a:traceback.print_exc()
         briefing.direct(w,self.p,'请从头完成提问仿真、采集和研究，生成一份提问洞察报告。','chat','mock','')
         p=self.view()['plans'][-1]
@@ -30,6 +36,9 @@ class Commission(TestCase):
         orig=w.execute
         def act(s,j,log):
             k=j['kind']
+            if recover and k=='collect':
+                if not bad:bad.append(j['id'])
+                if j['id']==bad[0]:raise RuntimeError('HTTP 500')
             if k=='discover' and not j.get('failures'):raise ValueError('缺项')
             if k=='discover':return dict(lines=[],brief='品类')
             if k=='qScope':return dict(dimensions=[])
@@ -46,10 +55,18 @@ class Commission(TestCase):
             for _ in range(12):
                 s=self.read()
                 p=s['plans'][-1]
+                if recover and p['state']=='需处理':
+                    q=self.view()['plans'][-1]['preview']
+                    self.assertEqual(q['ids'],bad)
+                    self.assertEqual(q['calls'],p['commission']['cap']-co.pending(s,p)-len(p['retries']))
+                    with self.assertRaises(ValueError):self.cmd('runStep',position=4,plan=p['id'],confirmed=True,hash='bogus')
+                    self.step(4)
+                    continue
                 if p['index']==8 or s['status']!='queued':break
                 w.drain(self.p.name)
         self.assertEqual((p['index'],p['state']),(8,'执行中'),(p.get('warning'),[(j['kind'],j.get('error')) for j in s['cells'] if j['state']!='done'][:6]))
-        self.assertEqual(len(p['retries']),1)
+        self.assertEqual(len(p['retries']),3 if recover else 1)
+        self.assertEqual(sum(x['action']=='resumeCommission' for x in p['history']),int(recover))
         d=p['design']
         self.assertEqual(len(s['answers']),(d['questions']+d['repeat'])*3)
         self.assertEqual(len(s['grants'][-1]['evidence']),len(s['answers']))

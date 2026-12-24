@@ -107,6 +107,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     const work=row?.state==='执行中',open=row?go(row.page,'到专业页调整'):'';
     let buttons=p.state==='已完成'?go('books','查看成果')+go('plan','任务记录'):open;
     if(p.state==='待确认'&&q)buttons=btn('runStep',(cfg?'确认全程':'确认'+row.title)+' · '+(cfg||q.reserve?'上限 ':'')+q.calls+' 次',true)+buttons;
+    if(p.state==='需处理'&&q?.action==='recover')buttons=btn('runStep','补齐 '+q.missing+' 个失败位置并续跑 · 剩余上限 '+q.calls+' 次',true)+buttons;
     if(chain.length>1)buttons+=btn('runGroup','授权列出的 '+chain.length+' 步');
     if(p.state==='执行中')buttons+=(s.status==='paused'?btn('resume','继续执行'):btn('pause','暂停派发'))+btn('takeOver','人工接管');
     else if(row&&!cfg)buttons+=((p.choices||[]).length?btn('continuePlan','关联专业页成果'):'')+btn('skipStep','跳过并记录限制');

@@ -242,6 +242,8 @@ def show(w,s):
         if plan['state']=='执行中':
             running=[j for j in s['cells'] if j.get('grant') in step.get('grants',[]) and not j.get('replaced')]
             plan['progress']=dict(total=len(running),done=sum(j['state']=='done' for j in running))
+        if plan['state']=='需处理' and plan.get('commission'):
+            plan['preview']=commission.recovery(s,plan)
         if plan['state']!='待确认':continue
         try:
             local=dict(s)
@@ -260,6 +262,8 @@ def run(w,c,p,s,b,automatic=False):
     checked(i==b.get('position') and i<len(plan['steps']),'计划已变更')
     step=plan['steps'][i]
     op=b['action']
+    if op=='runStep' and plan.get('commission') and plan['state']=='需处理':
+        return commission.resume(w,c,p,s,plan,b)
     if op=='takeOver':
         plan.pop('mandate',None)
         if plan['state']=='执行中':
