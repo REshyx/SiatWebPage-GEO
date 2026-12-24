@@ -1,8 +1,29 @@
 """An editor queries the stage before writing, with a separate trace per volume."""
+import re
 from . import outputs,artdesk,fieldbook as fb,folio,highlights,study,standard,feature
 from .research_flow import VOLUMES,safe
 from . import research_agents as agents
 from .study import checked,now,dump
+
+
+def paragraph(row,key,where,passages,n=450):
+    """Inline evidence ids and model names must be present in this paragraph's sources."""
+    text=row.get(key)
+    field=where+' · '+key
+    checked(isinstance(text,str) and text.strip(),field+' 缺少正文')
+    checked(len(text.strip())<=n,field+' 超过 '+str(n)+' 字')
+    refs=row.get('refs') or []
+    material=' '.join(passages[c].get(k,'') or '' for c in refs if c in passages for k in ('question','quote'))
+    def mask(m):
+        val=m.group()
+        code=val.strip('〔〕')
+        if re.fullmatch(r'E\d+',code):
+            return '证' if code in refs and code in passages else val
+        return '型' if val in material and re.search(r'(?<![A-Za-z0-9])'+re.escape(val)+r'(?![A-Za-z0-9])',material) else val
+    clean=re.sub(r'〔E\d+〕|(?<![A-Za-z0-9])[A-Za-z]{1,16}[- ]?[0-9]+[A-Za-z0-9]*(?![A-Za-z0-9])',mask,text)
+    bad=re.search(r'https?://|\d+|[%％]|〔|〕|<|>',clean)
+    checked(not bad,field+' 含无法核实的数值、编号或网址，请重新撰写该册')
+    return ' '.join(text.split())
 
 
 def write(g,s,r,j,log,plan):
@@ -24,22 +45,24 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
         data['editorialQuestion']=cfg['focus']
         target=max(len(r['keys']),min(12,cfg['pages']-5-len(r['keys'])))
         prompt+='本册优先围绕editorialQuestion。按篇幅预算建议写%d章，证据不足时每个方向只写一章，不重复。'%target
-    obj=agents.budgeted(g,j,log,prompt+dump(data)+standard.DENSITY,'editor',.25)
+    obj=agents.budgeted(g,j,log,prompt+dump(data)+standard.DENSITY+"""
+最后检查每个字段。仅 refs 数组填写原答编号，其余文字用平台简称和问题情境指代。严禁在标题、摘要、章节中复制具体数字、型号、链接、序号、预算、尺寸或百分号，改用“预算内机型”等定性描述。不要把举例或用户要求当作实测。""",'editor',.25)
     coverage['inputAnalysis']=log['inputChars']
-    out={k:safe(obj.get(k),36 if k=='title' else 450) for k in ('title','lead','basis','close')}
+    out={k:paragraph(obj,k,'总览',{},36 if k=='title' else 450) for k in ('title','lead','basis','close')}
     x=checked(obj.get('synthesis'),'缺少总编复核')
     axes=x.get('keys')
     checked(isinstance(axes,list) and len(set(axes))>=1+int(cross) and set(axes)<=set(r['keys']),'总编需核对所选研究方向')
-    syn=dict(keys=axes,title=safe(x.get('title'),42),refs=agents.check_refs(x,seen),
-             **{k:safe(x.get(k)) for k in ('argument','rival','test')})
+    syn=dict(keys=axes,title=paragraph(x,'title','综合',seen,42),refs=agents.check_refs(x,seen),
+             **{k:paragraph(x,k,'综合',seen) for k in ('argument','rival','test')})
     checked(len(syn['refs'])>=min(2,len(seen)) and sum(len(syn[k]) for k in ('argument','rival','test'))>=280,
             '综合分析缺少对照证据或论证不足')
     out.update(synthesis=syn,coverage=coverage,sections=[])
     sections=obj.get('sections')
     checked(isinstance(sections,list) and 1<=len(sections)<=12,'报告章节数量不符')
-    for row in sections:
-        section=dict(key=row['key'],title=safe(row.get('title'),42),refs=agents.check_refs(row,seen),
-                     **{k:safe(row.get(k)) for k in ('body','contrast','next')})
+    for idx,row in enumerate(sections,1):
+        where='第%d章'%idx
+        section=dict(key=row['key'],title=paragraph(row,'title',where,seen,42),refs=agents.check_refs(row,seen),
+                     **{k:paragraph(row,k,where,seen) for k in ('body','contrast','next')})
         lengths=[len(section[k]) for k in ('body','contrast','next')]
         checked(min(lengths)>=65 and sum(lengths)>=360,'章节缺少实质性对照或验证方案')
         out['sections'].append(section)

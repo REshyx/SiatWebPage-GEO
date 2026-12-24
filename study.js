@@ -941,7 +941,7 @@
       if(studio.navigate(k)){creative=k;return act('open','content');}
     }
   });
-  window.Geo5?.init({tasks,status,btn,links,files:()=>data.files||[],get:k=>request(path(k)),
+  window.Geo5?.init({find:q=>request(path('project-find')+'&q='+encodeURIComponent(q)),tasks,status,btn,links,files:()=>data.files||[],get:k=>request(path(k)),
     async record(args){if(pending)return '有请求正在处理';await send('record5',args);return lastError;},
     studio(k){if(!s)return Suite.empty(k);if(studio.navigate(k)){creative=k;return act('open','content');}}
   });

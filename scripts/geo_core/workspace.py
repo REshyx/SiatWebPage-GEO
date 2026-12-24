@@ -1145,6 +1145,9 @@ def http(h,parts,qs,body=None):
             if op in ('blackboard','source-study','competition','competition-plan','recall','demand','research-desk','snapshots','special','editions','evidence-query'):
                 if not (op=='research-desk' and 'answer' in qs):
                     ps.scope.focus(s)
+            if six() and op=='project-find':
+                from .outputs import project_find
+                return h._json(200,dict(ok=True,items=project_find(sys.modules[__name__],c,p,s,qs.get('q',[''])[0])))
             if op=='blackboard':
                 return h._json(200,dict(ok=True,board=board.view(s,qs.get('module',['blackboard'])[0],
                     qs.get('version',[''])[0],qs.get('compare',[''])[0])))

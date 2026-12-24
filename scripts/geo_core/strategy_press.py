@@ -144,6 +144,11 @@ def chapter(w,s,d,j,log):
               checks=[x for x in d['input'].get('checks',[]) if x['code'] in {r['code'] for r in rows}])
     prompt=RULES+"""请撰写GEO总策略的一章，直接分析所附原题与原答。选至少两份能互相对照的真实回答，可以点名平台。正文中的实质观察后就地标注〔E01〕这种实际编号。只用本章的编号，避免逐条堆内容。只返回 JSON
 {"title":"不超过20字的明确判断","lead":"约90字。开篇直接说该做什么以及什么条件下不做","finding":"约170字。比较具体原题和平台，紧扣原答细节","counter":"约130字。找反例，区分竞争解释、事实边界或潜在误判","action":"约160字。给出能直接照办的动作和一段面向真实顾客的示范表达，所有企业未知信息写为待核","test":"约110字。给出执行人、对照、可记录指标及停止条件","refs":["E01","E02"]}。五段合计约650汉字，正文中标注2至5份编号。严禁把原答描述的服务、参数、法律意见写为已验证事实。从该情境具体矛盾切入，设计一段客户可直接使用的问答，未知信息改为可执行的核对步骤。每段给新信息，信息密度要高。"""
+    ids=[x['code'] for x in samples]
+    prompt=prompt.replace('E01',ids[0]).replace('E02',ids[-1])
+    if len(ids)==1:
+        prompt=prompt.replace('选至少两份能互相对照的真实回答','仅一份样本，只核对本条，明确无法跨样本比较').replace('2至5份编号','该唯一编号')
+    prompt+='正文必须在句末直接使用以下样本编号，加中文方括号〔〕。不得使用假设或候选建议中的其他编号。可用编号 '+ '、'.join(ids)
     obj=study.ask(w.G,j['model'],prompt+dump(args),3300,.21,log)
     return validate_chapter(obj,rows)
 

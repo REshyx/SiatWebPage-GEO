@@ -279,3 +279,34 @@ def valid(s,inputs):
         if key in payload:
             check(key)
 
+
+def project_find(w,c,p,s,query):
+    """Search only a loaded project's approved material, observations and work."""
+    key=query.strip().casefold()[:100]
+    hits=[]
+    if not key:return hits
+    def add(route,kind,title,*fields):
+        if len(hits)>=80:return
+        for value in (title,)+fields:
+            text=value if isinstance(value,str) else dump(value)
+            i=text.casefold().find(key)
+            if i<0:continue
+            excerpt=' '.join(text[max(0,i-22):i+len(key)+35].split())
+            hits.append([route,title[:72]+(' · '+excerpt if text!=title else ''),kind])
+            return
+    for item in list_for(w,c,p,s):
+        kind=item['kind']
+        route={'报告':'books','监测':'monitor','作品':'work:'+item['id']}[kind]
+        add(route,kind,item['title'],item['id'])
+    for x in s.get('sourceCopies',[]):
+        add('docs','已授权资料',x['name'],x['text'])
+    for v in s.get('blackboard',{}).get('versions',{}).values():
+        add('blackboard','研究 · '+v['state'],v['summary'] or v['id'],v['id'])
+    for m in s.get('manifests',[]):
+        add('sample','题单',m.get('name') or m['id'],m['id'],*[q['text'] for q in m['rows']])
+    codes=publication.codes(s)
+    for k,a in s['answers'].items():
+        if len(hits)>=80:break
+        add('ref:'+k,'原答与检索',codes[k]+' '+a['question'],a['answer'],a.get('trace',[]),a.get('refs',[]))
+    return hits
+

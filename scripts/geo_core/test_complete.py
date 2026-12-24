@@ -267,3 +267,34 @@ class Production(TestCase):
             self.assertEqual(len(v['outputCatalog']),5)
             self.assertEqual(v['plans'][-1]['state'],'已完成')
 
+
+class Verification(TestCase):
+    setUp=Complete.setUp
+    wave=Complete.wave
+    cmd=Complete.cmd
+    read=Complete.read
+    start=Complete.start
+    create=Complete.create
+    def test_citation_local(self):
+        from .research_book import paragraph
+        ctx={'E01':{'quote':'石头 P30 作为候选'},'E02':{'question':'另一题'} }
+        def check(t):
+            return paragraph(dict(body=t,refs=['E01']),'body','第一章',ctx)
+        self.assertIn('P30',check('石头 P30 是候选〔E01〕'))
+        for v in ('另一题〔E02〕','石头 P31','提及率90%','99份','https://example.org','E999','P3'):
+            with self.assertRaisesRegex(ValueError,'第一章'):check(v)
+
+    def test_search(self):
+        self.wave()
+        s=self.read()
+        with w.db() as c:
+            def lookup(q):return outputs.project_find(w,c,self.p,s,q)
+            self.assertEqual(lookup(''),[])
+            for a in s['answers'].values():
+                a['trace']=['唯一检索记录']
+                a['answer']='这是本项目内的唯一回答'
+                break
+            for q in ('唯一回答','唯一检索记录'):
+                self.assertEqual([x[0] for x in lookup(q)],['ref:'+a['id']])
+            self.assertEqual(lookup('另一个项目'),[])
+

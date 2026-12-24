@@ -133,10 +133,27 @@ window.Geo5=(()=>{
     if(!more.open)more.showModal();
   }
   function search(){
-    modal('搜索当前项目','<input id="search5" placeholder="功能、候选问题、资料或回答编号"><div id="results5"></div>');
+    modal('搜索当前项目','<input id="search5" placeholder="搜题单、原文、引用、研究和成果"><div id="results5"></div>');
     const list=Object.entries(titles).map(([k])=>[k,labelFor(k),nav[group(k)][0]]).concat((s?.pool||[]).map(q=>['pool',q.id+' '+q.text,q.intent]),answers().map(a=>['ref:'+a.id,a.code+' '+a.question,short(a.model)]),api.files().map(x=>['docs',x,'资料']));
-    const find=()=>$('results5').innerHTML=list.filter(x=>x.join(' ').toLowerCase().includes($('search5').value.toLowerCase().trim())).slice(0,60).map(([k,t,g])=>buttons(k,g+'  /  '+t)).join('')||note('未找到匹配项');
-    $('search5').oninput=find;find();$('search5').focus();
+    const input=$('search5'),results=$('results5'),owner=s?.id;
+    let timer,seq=0;
+    const render=rows=>results.innerHTML=rows.slice(0,80).map(([k,t,g])=>buttons(k,g+'  /  '+t)).join('')||note('未找到匹配项');
+    input.oninput=()=>{
+      const id=++seq,q=input.value.toLowerCase().trim().slice(0,100);
+      clearTimeout(timer);
+      const local=list.filter(x=>x.join(' ').toLowerCase().includes(q));
+      render(local);
+      if(!q||!owner)return;
+      timer=setTimeout(async()=>{
+        const current=()=>seq===id&&owner===s?.id&&input.isConnected&&more.open;
+        if(!current())return;
+        try{
+          const {items}=await api.find(q);
+          if(current())render(items.concat(local.filter(x=>!items.some(y=>x[0]===y[0]&&x[0].startsWith('ref:')))));
+        }catch(e){if(current())results.insertAdjacentHTML('beforeend',note('项目全文检索暂不可用'));}
+      },200);
+    };
+    input.oninput();input.focus();
   }
   async function go(k){
     if(more.open)more.close();
