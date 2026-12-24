@@ -29,7 +29,7 @@ window.GeoRecall=({stage,read,answer,send,prepare,propose,offline=false})=>{
       <div class="rc-flex">${btn('local','程序统计 · 0 次','', '',v.busy)}
       ${ready()?btn('resume','复用已通过的判读 · '+v.resumeCalls+' 次','','rc-main',room<v.resumeCalls)+btn('explain','只更新解释 · 1 次','','',room<1):''}
       ${btn('study','全量判读 · '+v.fullCalls+' 次','','',room<v.fullCalls||v.busy||!first().length)}</div>
-      ${tag('委托剩余 '+Math.max(0,room)+' 次。逐答独立判读，单份最多读取前 6000 字，再结合选定资料解释场景。复用时只补未通过校验的编号并更新解释。更换依据时按新题组重新划分。')}
+      ${tag('项目剩余 '+Math.max(0,room)+' 次。逐答独立判读，单份最多读取前 6000 字，再结合选定资料解释场景。复用时只补未通过校验的编号并更新解释。更换依据时按新题组重新划分。')}
       </div>`}
       ${tag('逐答判读仅供此研究使用，不覆盖原始记录。点名后未复述品牌的直接回答记为承接点名。疑点不等于事实错误。')}
       ${d.history.map(h=>`<p>${e(h.code+' · '+h.prior.join(' / ')+' → '+h.after.join(' / ')+' · '+h.why)}</p>`).join('')}
@@ -48,7 +48,7 @@ window.GeoRecall=({stage,read,answer,send,prepare,propose,offline=false})=>{
      ${stat('点名回答 · 全名出现',b.full+' / '+b.total,'不能计入自然推荐')}
      ${stat('有疑点或已核有误',all.risks,'已核有误 '+all.errors+' 份')}</div>
      </div>
-     <p>${tag('全委托 '+all.questions+' 道原问 · '+all.total+' 份完整首答 · '+all.valid+' 份角色可判定 · '+rows.filter(x=>x.truncated&&x.kind==='collect').length+' 份截断另列。题量不代表人群规模。')}</p>
+     <p>${tag('全项目 '+all.questions+' 道原问 · '+all.total+' 份完整首答 · '+all.valid+' 份角色可判定 · '+rows.filter(x=>x.truncated&&x.kind==='collect').length+' 份截断另列。题量不代表人群规模。')}</p>
      ${v.busy?`<p class="rc-alert">正在判读，已完成 ${v.jobs.filter(x=>x.state==='done').length} / ${v.jobs.length} 项。当前为中间结果。</p>`:''}
      ${v.stale?'<p class="rc-alert">历史版本仅保留原判读，原始依据已变化，请重新研究。</p>':''}
      ${v.jobs.some(j=>j.error)?'<p class="rc-alert">部分任务失败，可复用成功部分继续研究。</p>':''}

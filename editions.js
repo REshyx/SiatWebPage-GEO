@@ -44,7 +44,7 @@ window.EditionStudy=function(ctx){
       (basic?'':primaryChoice())+
       card('研究范围','<div class="ed-choices">'+Object.keys(topics).filter(k=>flags[k]).map(k=>check('et-'+k,topics[k],mode!=='brief')).join('')+'</div>'+
       (basic?'':extraChoice(l.plan.id))+
-      note('不发起新搜索或采集。仅分析本委托冻结的证据。各类分母、图表数值和引文由程序核对。'))+
+      note('不发起新搜索或采集。仅分析本项目冻结的证据。各类分母、图表数值和引文由程序核对。'))+
       card('生成与审读',note('深度研判先拟定研究问题，按章或分组对照原答，再汇总、独立审读。发现问题时自动修订并复审一次。每次最多六组，另可选择快速版。')+
       row(btn('edDeep','深度研判 · 至多 12 次',true)+btn('edMake','快速版 · 至多 '+cost+' 次')+btn('edOffline','数据草稿 · 0 次')));
   }
@@ -141,13 +141,13 @@ window.EditionStudy=function(ctx){
     const palette='<label>全篇配色 <select id="st-bookTheme">'+Object.entries(themes).map(([key,title])=>'<option value="'+key+'">'+title+'</option>').join('')+'</select></label>';
     return card('自动长文 · 用户搜索洞察',scope+
       row(palette+check('answersOnly','仅用实测回答和复核记录'))+
-      (files.length?note('历史 PDF 可选，最多四份。选中后发给本委托模型。仅用实测时不读取历史 PDF、候选题和企业资料。')+files.map((x,i)=>check('history-'+i,x)).join(''):'')+
+      (files.length?note('历史 PDF 可选，最多四份。选中后发给本项目模型。仅用实测时不读取历史 PDF、候选题和企业资料。')+files.map((x,i)=>check('history-'+i,x)).join(''):'')+
       row(btn('edFeatureArt','精读长文与设计封面 · 5 次',true)+btn('edFeature','精读长文 · 4 次'))+
       note('正文优先对照原答。仅在有差异可比较时绘图。已有报告可直接精简图表并换色，无需调用模型，原版保留。')+
       ready.map(r=>row(note(r.note+(themes[r.theme]?' · '+themes[r.theme]:''))+links(r)+(r.coverEligible===false?'':btn('edReflow','精简图表并换色',false,r.id)+(r.reading?'':btn('edGraphics','重新设计原版插图 · 1 次',false,r.id))+btn('edCover','单独设计封面 · 1 次',false,r.id)))).join(''));
   }
   function body(){
-    if(stage().mode!=='live'||!Object.keys(stage().answers).length)return card('报告与交付',note('先取得在线委托的首答。'));
+    if(stage().mode!=='live'||!Object.keys(stage().answers).length)return card('报告与交付',note('先取得在线项目的首答。'));
     const e=edition(),tab=panel==='edit'&&!e?'history':panel||'new';
     if(detail)return btn('edBack','← 返回')+card(detail.question||detail.title||'核验原页',note([detail.label,detail.model,detail.at,detail.hash].filter(Boolean).join(' · '))+GeoText.evidence(detail.answer||detail.text||detail.error||detail.status))+ruling(e);
     return tabs({...e?{edit:'报告审阅'}:{},new:'新建报告',history:'版本库',more:'复测与补证'},tab,'edPanel')+

@@ -240,7 +240,7 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
   }
   async function launch(payload){
     if(pending)return;
-    if(jobs().some(active))throw Error('当前委托还有任务进行中，请稍后再试。');
+    if(jobs().some(active))throw Error('当前项目还有任务进行中，请稍后再试。');
     const id=epoch,address=path('content/film');
     try{
       pending='核对素材与费用…';redraw();

@@ -482,7 +482,7 @@
       start.className='g-start';
       start.innerHTML=Study.home();
       box.appendChild(start);
-      Study.mission.draw();
+      Study.mission.draw(false,state.chatId);
       follow = true;
       return;
     }
@@ -522,7 +522,7 @@
         paintReply(pane, row.content || "");
       });
     }
-    Study.mission.draw();
+    Study.mission.draw(false,state.chatId);
     if (keep) {
       // 等 Markdown 画完再回到原来的位置，不然会被短页面夹到顶部。
       requestAnimationFrame(function () { box.scrollTop = restoreTop; });
@@ -1408,7 +1408,7 @@
         if (box.pane) box.pane.classList.add("streaming");
         paintReply(box, (box.raw || "") + (data.text || ""));
       }
-      if (event === "tool") box.meta.textContent = (data.name==="content_draft"?"保存创作草稿":data.name==="plan_insight"?"拟定提问洞察计划":data.name==="research_status"?"核对委托与成果":data.name==="consult_model"?"协调其他研究模型":data.name==="read_manual"?"查阅使用手册":data.name || "工具") + (data.path ? " · " + data.path : "");
+      if (event === "tool") box.meta.textContent = (data.name==="content_draft"?"保存创作草稿":data.name==="plan_insight"?"拟定提问洞察计划":data.name==="research_status"?"核对项目与成果":data.name==="consult_model"?"协调其他研究模型":data.name==="read_manual"?"查阅使用手册":data.name || "工具") + (data.path ? " · " + data.path : "");
       if (event === "search") {
         var bits = ["检索 " + (data.query || "")];
         if (data.engine) bits.push(data.engine);
@@ -1500,7 +1500,7 @@
           const reply=chat.messages.find(m=>m.role==='assistant'&&m.turnId===turnId);
           if(reply&&chat.id===id){
             if((chat.stageId||'')!==Study.stageId()){
-              cardBox.body.textContent='本轮已写入另一委托，请切换委托查看。';
+              cardBox.body.textContent='本轮已写入另一项目，请切换项目查看。';
               return;
             }
             applyChat(chat);
@@ -1539,7 +1539,7 @@
       consult:mode.value,
       creative:Study.takeCreative(),
       effort: $("effort").value || "high",
-      stageId: window.Study ? Study.stageId() : "",
+      selection:window.Study?.selection?.()||'',
       chat: state.chatId || ""
     };
     if(mode.value==="all"){mode.value=defaultMode();updateComposerSum();}

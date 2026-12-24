@@ -16,7 +16,7 @@ window.MethodStudy=({esc,btn,tag,opt,note,card,field,area,val,num,short,send,ren
   function library(m){
     const n=m.versions.filter(v=>v.active).length;
     const last=stage().cells.filter(j=>j.kind.startsWith('method')).at(-1);
-    return (last?.state==='failed'?card('本次未完成',note(last.error+' · 请调整后重新授权，详见试验记录。')):'')+card('',tag('本委托限定')+'<h2>方法与工具</h2><p>'+esc(m.description||'可从已有研究中积累经验，建立首答后可运行工具。')+'</p>'+
+    return (last?.state==='failed'?card('本次未完成',note(last.error+' · 请调整后重新授权，详见试验记录。')):'')+card('',tag('本项目限定')+'<h2>方法与工具</h2><p>'+esc(m.description||'可从已有研究中积累经验，建立首答后可运行工具。')+'</p>'+
       note(n+' 个版本试用中 · '+m.runs.length+' 次对照与探索。试用只在这里执行，首答、评审和报告保持原版。')+
       row(btn('mtNew','让 AI 拟定方法',true)+btn('mtNew','写 SQL',false,'sql')+btn('mtNew','创建角色',false,'role')))+
       [...m.versions].reverse().map(v=>{
@@ -64,9 +64,9 @@ window.MethodStudy=({esc,btn,tag,opt,note,card,field,area,val,num,short,send,ren
 
   function notes(m){
     const n=m.notes.find(t=>t.id===memory);
-    return card('经验与检索',note('对话保留会话上下文。启用的经验按关键词检索，先限委托或项目，再选最相关的三条。团队共享关闭。只作背景，不改变采集、计数和正式报告。')+
+    return card('经验与检索',note('对话保留会话上下文。启用的经验按关键词检索，先限项目或项目，再选最相关的三条。团队共享关闭。只作背景，不改变采集、计数和正式报告。')+
       (n?tag('基于 '+n.id):'')+area('text','经验或事实',n?.text||'',2)+field('tags','触发词 · 空格分隔',n?.tags||'')+
-      select('layer','适用范围',{'委托':'当前委托','项目':'同项目下的委托'},n?.layer)+row(btn('mtNote','保存并启用',true)+(n?btn('mtMemory','取消修订'):'')))+
+      select('layer','适用范围',{'项目':'当前项目','项目':'同项目下的项目'},n?.layer)+row(btn('mtNote','保存并启用',true)+(n?btn('mtMemory','取消修订'):'')))+
       [...m.notes].reverse().map(t=>card('',row(tag(t.id+' · '+t.layer)+badge(t.enabled,t.enabled?'已启用':'未启用'))+
         GeoText.md(t.text)+note('关键词　'+t.tags+' · 来源 '+t.source+(t.parent?' · 基于 '+t.parent:''))+
         row(btn('mtMemory','修订',false,t.id)+btn('mtMute',t.enabled?'停用':'启用此版',false,t.id)))).join('')+

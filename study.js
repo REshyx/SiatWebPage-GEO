@@ -20,7 +20,7 @@
   const mode=v=>({native:'原问',cite:'索引提问'})[v]||v;
   const search=v=>({ai_search:'豆包助手 · 有检索轨迹',ai_search_unconfirmed:'豆包助手 · 未确认检索',native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
   const channel=a=>a.provider==='doubao_app.ai_search'?'豆包助手联网':a.provider==='ark_web_search_options'?'豆包原搜索':short(a.model);
-  const names={create:'委托',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',methods:'方法与工具',log:'记录'};
+  const names={create:'项目',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',methods:'方法与工具',log:'记录'};
   const tasks={pressPlan:'总编取证',pressRead:'分章研读',pressProof:'逐章编校',pressPolish:'交付终校',pressEdit:'跨章核查',pressPrint:'总策略排版',boardRead:'研究 · 交叉研判',strategyDesign:'优化 · 实验设计',sourceRead:'信源 · 读取原页',sourceJudge:'信源 · 逐句核验',competeRead:'竞争 · 原答判读',competePage:'竞争 · 核对原页',recallRead:'召回 · 原答判读',recallExplain:'召回 · 情境对照',demandMap:'提问 · 需求归组',demandAudit:'提问 · 补题复核',brandSearch:'品牌公开检索',brandPage:'品牌原页核对',brandRead:'品牌诊断',snapshotRead:'快照判读',geoIndex:'回答向量化',geoVector:'语义检索',geoRerank:'候选重排',geoPlan:'研究取证计划',geoEditor:'总编复查计划',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
   const failText=x=>x==='TimeoutError'?'接口超时，已发费用待核':x;
   const status={ready:'待规划',queued:'排队中',running:'执行中',paused:'已暂停',cancelled:'已取消',done:'本轮结束',failed:'失败',unknown:'待对账',blocked:'待补齐'};
@@ -212,8 +212,8 @@
   }
   const business=h=>'<div class="business"><div>'+h+'</div><div id="src-slot"></div></div>';
   function create(){
-    return business(card('新建研究委托',field('brand','研究对象',s?.brand||(project.startsWith('测试-')?'':project))+
-      area('goal','希望了解什么（可选）')+field('exclude','排除范围（可选）')+field('region','适用地域')+field('taskName','委托名称（选填）')+attachments()+btn('create','建立委托',true)+note('建立委托不会调用模型。')));
+    return business(card('新建研究项目',field('brand','研究对象',s?.brand||(project.startsWith('测试-')?'':project))+
+      area('goal','希望了解什么（可选）')+field('exclude','排除范围（可选）')+field('region','适用地域')+field('taskName','项目名称（选填）')+attachments()+btn('create','完善品牌档案',true)+note('完善品牌档案不会调用模型。')));
   }
   function scope(){
     if(s.v6)return card('品牌资料 · 第 '+s.profileRev+' 版',
@@ -222,10 +222,10 @@
       attachments()+note('勾选后保存本次可供研究读取的资料快照。已执行的题单保留当时的依据。')+
       btn('profile','保存新版本',true)+btn('tab','管理资料',false,'docs')+btn('tab','前往问题仿真',false,'pool'))+
       card('业务发现',note(s.lines.map(x=>x.name+' · '+x.basis).join('　')||'可让模型根据资料梳理业务，再编辑简述。')+
-        (s.raw.length?'':btn('discover','梳理业务 · 1 次')));
+        (s.raw.length?'':'<label><input id="st-web" type="checkbox"> 加入三家公开联想 · 额外 3 次</label>'+btn('discover','梳理业务 · 模型 1 次')));
 
     const docs=frozen()?'<h3>已使用的资料快照</h3>'+(s.attachments.map(a=>'<p>'+esc(a.name)+'　'+tag(a.chars+' 字')+'</p>').join('')||note('本次未使用项目资料。'))+
-      note('研究已开始，新增资料可用于下一份委托。')+btn('tab','另建研究委托',false,'create'):attachments()+btn('documents','保存资料选择');
+      note('研究已开始，新增资料可用于下一份项目。')+btn('tab','另建研究项目',false,'create'):attachments()+btn('documents','保存资料选择');
     const profile=[s.region,s.store,s.matter,s.aliases?.join('、'),s.counter&&'反例 '+s.counter].filter(Boolean);
     let h=card(s.brand,esc(s.goal)+(profile.length?note(profile.join(' · ')):'')+(s.exclude?note('排除范围 · '+s.exclude):'')+docs);
     if(!s.raw.length)h+=card('业务发现','<label><input type="checkbox" id="st-web" checked> 查询百度、360 和必应的品牌联想</label>'+
@@ -247,6 +247,13 @@
     return s?'<div id="cs-slot"></div>':card('直接开始创作',Suite.emptyButton()+note('首次创作会建立项目创作空间，可以稍后关联研究原答。'));
   }
   function plan(){
+    if(s.v6)return card('计划与停点',(s.plans||[]).slice().reverse().map(p=>'<div class="st-line">'+tag(p.state)+' '+esc(p.goal)+note(p.steps.map(x=>x.title+' · '+x.state).join(' → '))+'</div>').join('')||note('可以直接在专业页操作，或在对话中说出研究目标。'))+
+      card('任务记录',s.grants.slice().reverse().map(g=>{
+        const list=s.cells.filter(j=>j.grant===g.id);
+        return '<details><summary>'+esc(tasks[list[0]?.kind]||g.kind)+' · 已发 '+list.filter(x=>x.attempt&&!x.local).length+' / '+g.cap+' 次</summary>'+
+        note(shortStampQ(g.at)+' · '+g.actor+' · '+(g.selection||g.scope))+list.map(j=>note([j.qid,short(j.model),status[j.state],j.error,j.attempt].filter(Boolean).join(' · '))).join('')+'</details>';
+      }).join('')+btn('tab','用量与记录',false,'log'));
+
     const n=s.cells.filter(j=>j.attempt&&!j.local).length;
     return card(s.taskName||s.brand,esc(s.goal)+note('外部请求已发 '+n+' / '+s.callLimit+' 次')+meter(n,s.callLimit)+
       '<div class="st-row">'+btn('tab','查看研究记录',false,'log')+'<button type="button" data-go5="ask:请为这次研究设计可执行的研究计划，先给我看范围和预算。">请 AI 拟定计划</button></div>')+
@@ -331,7 +338,7 @@
     const issue=s.cells.find(j=>j.kind.startsWith('std')&&j.state==='failed'&&!j.replaced);
     const err=issue?note(tasks[issue.kind]+'未完成。'+failText(issue.error)):'';
     if(!m?.standard){
-      if(!s.canStandard)return card('完整标准研究',note('沿用研究对象与目标，另建委托生成用户搜索洞察和 GEO 总体策略。原委托及历史报告保留，资料需重新选择。')+btn('standardNew','另建标准研究'));
+      if(!s.canStandard)return card('完整标准研究',note('沿用研究对象与目标，另建项目生成用户搜索洞察和 GEO 总体策略。原项目及历史报告保留，资料需重新选择。')+btn('standardNew','另建标准研究'));
       const proposed=(s.proposedQuestions||[]).map(r=>r.topic+' | '+r.intent+' | '+(r.repeat?'*':'')+r.text).join('\n');
       return card('完整标准研究 · 用户搜索洞察与 GEO 总体策略',
         err+note('按业务拟定 8 个主题、40 道模拟原问。可编辑或自行导入，每行填写主题 | 任务 | 原问。任务可选求推荐、比较、核实、操作、售后、询价、了解。每个主题用星号标出一道复测题。')+
@@ -545,7 +552,7 @@
       '<div id="page-tools" data-page="'+esc(page)+'">'+Suite.tools(page,detail,research&&tab!=='brand')+'</div>'+
       '<button type="button" class="guide-trigger" data-guide="'+tab+'">本页指引</button>'+btn('close','返回对话')+'</header>';
     if(s?.mission&&['plan','log'].includes(tab))h+='<div class="st-progress"><span>工作台 · 用户提问洞察 · 已发 '+s.mission.used+' 次</span><button data-mission="locate">回到任务 →</button></div>';
-    if(tabs&&!window.Geo5)h+='<nav>'+tabs.map(k=>'<button data-act="tab" data-key="'+k+'" class="'+(tab===k?'active':'')+'">'+(({scope:'当前业务',create:'新建委托',editions:'综合报告',report:'提问洞察首报'})[k]||names[k])+'</button>').join('')+'</nav>';
+    if(tabs&&!window.Geo5)h+='<nav>'+tabs.map(k=>'<button data-act="tab" data-key="'+k+'" class="'+(tab===k?'active':'')+'">'+(({scope:'当前业务',create:'完善品牌档案',editions:'综合报告',report:'提问洞察首报'})[k]||names[k])+'</button>').join('')+'</nav>';
     if(s&&(live()||['unknown','paused'].includes(s.status)||tab==='log'))h+=
       '<div class="st-progress"><span>'+esc(status[s.status])+' · '+s.cells.filter(j=>j.attempt&&!j.local).length+' 次已发'+(left?' · '+left+' 项待完成':'')+'</span>'+
       (s.status==='paused'?btn('resume','继续执行')+btn('cancel','取消待发'):s.status==='unknown'?btn('resolve','已对账，挂起项记失败'):live()?btn('pause','暂停'):'')+
@@ -563,7 +570,7 @@
     if(!snapshotPage&&tab!=='blackboard')h+=Suite.header(tab,detail);
     if(research)h+='<div class="br7" id="br7"></div>';
     if(s&&tab==='special'&&s.inquiry?.runs.length)h+=researchUI.cue(tab);
-    if(s?.fromDemand&&['answer','sample','pool'].includes(tab))h+=card('提问洞察 · 独立诊断',note(s.fromDemand.title)+btn('demandBack','返回原委托的提问洞察'));
+    if(s?.fromDemand&&['answer','sample','pool'].includes(tab))h+=card('提问洞察 · 独立诊断',note(s.fromDemand.title)+btn('demandBack','返回原项目的提问洞察'));
     if(s&&!(tab==='answer'&&detail)&&!(questions&&tab==='pool'))h+=window.Geo5?.extra(tab)||'';
     if(tab==='blackboard')h+='';
     else if(snapshotPage)h+='<div id="geo-monitor" class="geom"></div>';
@@ -631,7 +638,7 @@
   }
   function pressPanel(combination){
     const count=answers().filter(x=>x.kind==='collect').length;
-    if(!count||s.mode!=='live')return card('GEO 总体策略报告',note('请选择含真实采集首答的委托。')+btn('tab','查看采集',false,'sample'));
+    if(!count||s.mode!=='live')return card('GEO 总体策略报告',note('请选择含真实采集首答的项目。')+btn('tab','查看采集',false,'sample'));
     const versions=s.pressVersions||[], frames=s.frames||[],active=Object.keys(s.pressActive||{}).length;
     const select=(id,t,items)=>'<label>'+t+'<select id="st-'+id+'">'+items+'</select></label>';
     const pick=(id,label,checked=false)=>'<label><input type="checkbox" id="st-'+id+'" '+(checked?'checked':'')+'> '+label+'</label>';
@@ -681,6 +688,8 @@
     if(confirm(s.brand+' · '+scope+'\n允许总编查阅选定资料和原始记录并逐章编校？最多 '+calls+' 次外部请求，含最多 2 次按需修复及'+(rank?'检索重排和':'')+'写作。不会新增采集或修改监测。'))return r?send(a,{...opts,calls,repair:true,confirmed:true}):delivery.build({...opts,calls,repair:true});
   }
   async function act(a,k){
+    if(s?.v6&&a==='open'&&k==='create')k='scope';
+    if(s?.v6&&a==='open'&&k==='standard')k='editions';
     if(a==='requestGap')return send(a,{source:val('result'),reason:val('gapReason'),text:val('gapText'),keyword:val('gapKeyword')});
     if(a==='resolveGap')return send(a,{id:k,reason:val('res-'+k)});
     if(a==='selectEvidence'){
@@ -892,7 +901,7 @@
     async record(args){if(pending)return '有请求正在处理';await send('record5',args);return lastError;},
     studio(k){if(!s)return Suite.empty(k);if(studio.navigate(k)){creative=k;return act('open','content');}}
   });
-  window.Study={canLeave:studio.canLeave,mission,refresh,takeCreative:studio.take,progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
+  window.Study={selection:()=>selection,canLeave:studio.canLeave,mission,refresh,takeCreative:studio.take,progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
     await act('open','create');$('st-brand').value=name;$('st-goal').value=goal;
   },project:()=>project,home:()=>GeoHome.home(s,project),openProject(id){
     studio.reset();addon.reset();editions.reset();delivery.reset();methods.reset();++sequence;clearTimeout(timer);leave();parkFiles();dialog.innerHTML='';files=[];selected.clear();selectionOwner=intent=tab=lastStage=stage='';project=id;selection='';detail=null;data={stages:[]};$('st-switch').hidden=true;draft={};s=null;

@@ -104,4 +104,3 @@ def front(b,art,rows,panels):
                                   ('含链接记录',sum(bool(x['refs']) for x in rows.values()))]):
         b.label(f.L+i*160,725,str(val),20,color[0],True)
         b.label(f.L+i*160,756,key,10,f.GRAY)
-

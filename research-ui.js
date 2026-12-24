@@ -81,7 +81,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
       field('iqExclude','整条排除词（| 分隔）')+field('iqNear','所有词首的最大间距（字符）','','number')+field('iqRegex','附加正则表达式')+
       menu('iqField','检索字段',opt('body','回答')+opt('question','提问'))+
       menu('iqAxis','分组一',choices)+menu('iqAxisB','分组二',opt('topic','主题')+opt('','不分组')+choices.replace(opt('topic','主题'),''))+'</div>'+
-      btn('geoFind','查原文',true)+btn('geoCount','交叉统计')+btn('geoCross','对照本项目最近 12 个委托')+
+      btn('geoFind','查原文',true)+btn('geoCount','交叉统计')+btn('geoCross','对照本项目最近 12 个项目')+
       '<div id="iq-results" aria-live="polite"></div></details>'+'<h4>语义检索 · 百炼</h4>'+vl+results+'</details>';
   }
   function scope(){
@@ -98,14 +98,14 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     const spec=['geoAgainst','geoPair'].includes(a)?{op:a==='geoPair'?'compare':'counterexamples',code:k,limit:12}:
       {...scope(),op:a==='geoFind'?'filter':'aggregate',terms:split('iqTerm'),field:val('iqField'),group,limit:10,offset,
        exclude:split('iqExclude'),pattern:val('iqRegex'),match:val('iqMatch'),near:val('iqNear')?Number(val('iqNear')):null};
-    if(a==='geoCross'&&spec.where.code)throw Error('原答编号仅在当前委托有效，跨委托时请清空编号');
+    if(a==='geoCross'&&spec.where.code)throw Error('原答编号仅在当前项目有效，跨项目时请清空编号');
     const {result:r}=await read('evidence-query',spec,a==='geoCross');
     if(!el.isConnected)return;
     function groups(item){
       return table([[...group.map(k=>axes[k]),'原问','总数','写出全名','可判定','明确推荐'],...item.groups.map(x=>[...group.map(k=>x[k]||x[k]===0?x[k]:'—'),x.questions,x.n,x.fullName,x.judged,x.recommended??'—'])]);
     }
     if(r.comparisons){
-      el.innerHTML=note('各委托独立计算。每组最多展示前 40 行，先核对题单与检索条件再作比较。')+r.comparisons.map(x=>'<h4>'+esc(x.name)+' · '+esc(x.at?.slice(0,10))+' · '+x.total+' 条</h4>'+groups(x)).join('');
+      el.innerHTML=note('各项目独立计算。每组最多展示前 40 行，先核对题单与检索条件再作比较。')+r.comparisons.map(x=>'<h4>'+esc(x.name)+' · '+esc(x.at?.slice(0,10))+' · '+x.total+' 条</h4>'+groups(x)).join('');
       return;
     }
     const rows=r.groups||r.rows,step=r.groups?40:10;
@@ -126,7 +126,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     if(!first)return card('先取得一组可追溯的首答',note('已有问句可直接采集。真实用户记录和企业资料可以后续补充。')+btn('tab','进入事实采集',true,'sample'));
     let h=failed.length?card('未完成 · '+failed.length+' 项',note([...new Set(failed.map(j=>j.error))].join(' · '))+note('标注保留已完成部分。重新运行只补缺项。')):'';
     h+=explorer();
-    if(s.frames?.length)h+=card('参考监测快照',menu('iqFrame','取证时可选，仅限当前委托',opt('','独立研究，不带入快照')+s.frames.map(x=>opt(x.id,x.title+' · '+new Date(x.at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})+' / '+x.id.slice(-4))).join(''))+
+    if(s.frames?.length)h+=card('参考监测快照',menu('iqFrame','取证时可选，仅限当前项目',opt('','独立研究，不带入快照')+s.frames.map(x=>opt(x.id,x.title+' · '+new Date(x.at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})+' / '+x.id.slice(-4))).join(''))+
       note('选中后保留快照摘要与判读样例。研究仍独立回查原答，快照不会修改角色统计或发起任务。')+
       '<div id="iq-snapshot-preview" aria-live="polite"></div>'+btn('tab','回看快照',false,'monitor')+btn('tab','进入专项研究',false,'special'));
     if(!['queued','running'].includes(s.status))for(const x of info.resume||[])h+=card('继续未完成的研究',note(x.at+' · '+(x.focus||x.keys.map(k=>info.modules[k][0]).join('、')))+btn('geoResume','仅继续未完成部分 · '+x.cost+' 次',false,x.run));
@@ -216,7 +216,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     if(hint)hint.textContent=p.mode!=='review'&&p.keys.some(k=>info.judgeKeys.includes(k))?
       '有 '+info.pending+' 份回答待标注。语义检索不会判定推荐角色。需要计算推荐率或对照竞品时，可选“先补标，再复算并研判”。':'';
     const remaining=stage().callLimit-stage().cells.filter(x=>!x.local&&(x.attempt||x.state==='queued')).length;
-    document.getElementById('iq-cost').textContent=p.keys.length+' 个方向　'+(p.calls?'补标 '+(p.calls-n-vl-build)+' 次，取证和分析 '+n+' 次，补齐索引 '+build+' 次，语义增强 '+vl+' 次。':'只计算已有记录。')+' 不自动补采或访问网页。当前委托剩余 '+Math.max(0,remaining)+' 次。';
+    document.getElementById('iq-cost').textContent=p.keys.length+' 个方向　'+(p.calls?'补标 '+(p.calls-n-vl-build)+' 次，取证和分析 '+n+' 次，补齐索引 '+build+' 次，语义增强 '+vl+' 次。':'只计算已有记录。')+' 不自动补采或访问网页。当前项目剩余 '+Math.max(0,remaining)+' 次。';
     button('geoRun').textContent='运行研究 · '+p.calls+' 次';
   }
   async function act(a,k){

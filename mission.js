@@ -13,14 +13,14 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
   function config(s,m){
     const fresh=m.route==='new';
     return actions(go('standard','完整标准研究 · 洞察与策略双册'))+'<p>'+esc(s.goal)+'</p>'+(s.exclude?'<small>排除范围　'+esc(s.exclude)+'</small>':'')+
-      '<label class="mc-focus">本轮重点<input id="mc-focus" maxlength="240" value="'+esc(m.focus)+'" placeholder="沿用委托目标"></label>'+
+      '<label class="mc-focus">本轮重点<input id="mc-focus" maxlength="240" value="'+esc(m.focus)+'" placeholder="沿用项目目标"></label>'+
       (fresh?'<div class="mc-row">'+number('base','基准题',m.base,1,12)+number('diagnostic','诊断题',m.diagnostic,0,6)+
       '<span>每题同问三家</span></div>'+check('web','向百度、360、必应查询品牌联想',m.web)+
       '<div class="mc-row">'+check('assistant','豆包助手联网（约 ¥0.20/次，取消勾选用原搜索）',m.arkSearch!=='web_search')+'</div>'+
       '<div class="mc-row">'+check('research','问题仿真 · 研究权重、查漏补题和复核（共 7 次）',true)+'</div>'+
-      check('hold','采集前停下，核对权重和题单',true):'<p>仅使用本委托已有证据，保留原版。不另行采集。</p>')+
+      check('hold','采集前停下，核对权重和题单',true):'<p>仅使用本项目已有证据，保留原版。不另行采集。</p>')+
       '<div class="mc-cost" id="mc-cost"></div>'+
-      '<small>'+(fresh?'DeepSeek 梳理委托'+(s.attachments.length?'及已选 '+s.attachments.length+' 份资料的摘要':'范围')+'，三家根据业务简述各出 24 题。采集仅发原问，允许平台原生搜索。':'')+
+      '<small>'+(fresh?'DeepSeek 梳理项目'+(s.attachments.length?'及已选 '+s.attachments.length+' 份资料的摘要':'范围')+'，三家根据业务简述各出 24 题。采集仅发原问，允许平台原生搜索。':'')+
       'DeepSeek 主笔，千问审读。有效期 24 小时，对话与临时协作另计。</small>'+
       '<details><summary>研究范围与模型明细</summary><p>'+esc(m.models.join(' · '))+'</p>'+
       (fresh?'<p>资料　'+esc(s.attachments.map(a=>a.name).join('、')||'未使用项目文件')+'</p>':'')+
@@ -48,7 +48,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     if(m.state==='plan'){
       if(m.route==='reuse')return '<p>已找到与当前证据匹配的首报。'+(m.report?esc(new Date(m.report.at).toLocaleDateString('zh-CN'))+(m.report.version?' · V'+esc(m.report.version):'')+' · ':'')+count(s)+' 份首答，新增正式研究请求为零。</p>'+
          actions(download(m.report)+go('editions','版本与证据')+btn('fork','按今天的情况重做'));
-      if(m.route==='fork')return '<p>本委托已有研究记录。新建独立委托将沿用品牌、目标和排除范围，原始文件与历史数据留在原委托。</p>'+actions(btn('fork','另建委托并预览',true)+btn('release','取消'));
+      if(m.route==='fork')return '<p>本项目已有研究记录。新建独立项目将沿用品牌、目标和排除范围，原始文件与历史数据留在原项目。</p>'+actions(btn('fork','另建项目并预览',true)+btn('release','取消'));
       return config(s,m);
     }
     const intro='<p>'+esc(m.focus||s.goal)+'</p>';
@@ -88,7 +88,32 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
        actions(go('pool','题库')+go('answer','原始证据')+go('log','查看记录'))+'</details>';
   }
 
-  function draw(force=false){
+  let currentChat='';
+  function activePlan(s){
+    return (s?.plans||[]).filter(p=>p.chat===currentChat).at(-1);
+  }
+  function planCard(s,thread){
+    let box=$('mission-card'),p=activePlan(s);
+    if(!p){box?.remove();return;}
+    if(!box){box=document.createElement('section');box.id='mission-card';thread.append(box);}
+    box.dataset.id=p.id;
+    const row=p.steps[p.index],q=p.preview;
+    const work=row?.state==='执行中',open=row?go(row.page,'到专业页调整'):'';
+    let buttons=p.state==='已完成'?go('books','查看成果')+go('plan','任务记录'):open;
+    if(p.state==='待确认'&&q)buttons=btn('runStep','确认'+row.title+' · '+q.calls+' 次',true)+buttons;
+    if(p.state==='执行中')buttons+=(s.status==='paused'?btn('resume','继续执行'):btn('pause','暂停派发'))+btn('takeOver','人工接管');
+    else if(row)buttons+=btn('continuePlan','记录人工处理结果');
+    box.innerHTML='<div class="mc-row mc-title"><strong>'+esc(p.goal)+'</strong><span>'+esc(p.state)+'</span></div>'+
+      '<p>'+esc(s.brand)+' · 档案第 '+s.profileRev+' 版 · '+s.attachments.length+' 份资料 · '+(s.evidenceScope?.counts.primary.first||0)+' 份主样本首答</p>'+
+      '<ol>'+p.steps.map((x,i)=>'<li>'+(i===p.index?'<b>':'')+esc(x.title+' · '+x.state)+(i===p.index?'</b>':'')+(x.handoff?' · '+esc(x.handoff):'')+'</li>').join('')+'</ol>'+
+      (row?.action==='start'&&s.estimate?'<details open><summary>'+esc(s.estimate.scope)+' · '+s.estimate.calls+' 次</summary>'+s.manifests.at(-1).rows.map(x=>'<p>'+esc(x.text)+' · '+esc((s.manifests.at(-1).matrix?.[x.id]||s.manifests.at(-1).models).map(short).join(' / '))+'</p>').join('')+'</details>':'')+
+      (row?.action==='manual'?'<p>'+esc(p.texts.join(' / '))+'</p>':'')+
+      (q?'<small>只执行本步，下一步等待确认。计费以平台账单为准。</small>':'')+actions(buttons)+
+      '<div role="alert">'+esc(error())+'</div>';
+  }
+  function draw(force=false,chat){
+    if(chat!==undefined)currentChat=chat;
+    if(stage()?.v6)return planCard(stage(),$('thread'));
     const s=stage(),m=s?.mission,thread=$('thread');
     let box=$('mission-card');
     if(!m){box?.remove();return;}
@@ -111,6 +136,18 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     const b=e.target.closest('[data-mission]');
     if(!b)return;
     const a=b.dataset.mission,s=stage(),m=s?.mission;
+    if(s?.v6){
+      if(a==='locate')return locate();
+      const p=activePlan(s);
+      if(!p||b.closest('#mission-card')?.dataset.id!==p.id)return;
+      if(['pause','resume'].includes(a))return send(a);
+      const args={plan:p.id,position:p.index,hash:p.preview?.hash,confirmed:a==='runStep'};
+      if(a==='continuePlan'){
+        args.reason=prompt('请说明已在专业页完成的操作或跳过原因');
+        if(!args.reason)return;
+      }
+      return send(a,args);
+    }
     if(!m)return;
     if(a==='locate')return locate();
     if(b.closest('#mission-card')?.dataset.id!==m.id)return;

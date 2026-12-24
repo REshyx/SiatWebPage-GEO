@@ -105,7 +105,7 @@ window.ContentStudio = ({onSection=()=>{},esc,btn,card,opt,note,tag,stage,path,r
     if(!slot||!stage())return;
     if(owner!==path('content')){const wanted=target,seed=topic;reset();target=wanted;topic=seed;owner=path('content');}
     slot.append(root);
-    if(!db)root.innerHTML=note('正在读取本次委托的内容…');
+    if(!db)root.innerHTML=note('正在读取本项目的内容…');
     if(!working)load();
   }
   async function load(force=false){
@@ -128,7 +128,7 @@ window.ContentStudio = ({onSection=()=>{},esc,btn,card,opt,note,tag,stage,path,r
       if(target){
         const row=entry(target);
         if(row)edit(row);
-        else message='该草稿已删除或不在当前委托中';
+        else message='该草稿已删除或不在当前项目中';
         target='';
       }else if(tab==='edit'&&form.id&&!dirty&&entry(form.id))edit(entry(form.id));
       if(topic){const seed=topic;topic=null;await vp.open('Topic','',seed);}
@@ -193,7 +193,7 @@ window.ContentStudio = ({onSection=()=>{},esc,btn,card,opt,note,tag,stage,path,r
       '<details><summary>'+esc(r.type)+' · 查看摘录</summary>'+GeoText.evidence(r.excerpt||'无摘录')+
       (r.answer?btn('detail','查看原答',false,r.answer):'')+
       (/^https?:\/\//i.test(r.url||'')?'<a href="'+esc(r.url)+'" rel="noopener noreferrer" target="_blank">打开网页 ↗</a>':'')+'</details></div>').join('')+'</div>':
-      note('当前委托还没有资料或原答。可先添加资料，或让主模型查找公开来源。')+btn('tab','添加项目资料',false,'docs'))+
+      note('当前项目还没有资料或原答。可先添加资料，或让主模型查找公开来源。')+btn('tab','添加项目资料',false,'docs'))+
       note('勾选后随稿保存。原答和检索摘要仅供追溯，请核实对外陈述。'));
   }
   function ideas(){
@@ -269,7 +269,7 @@ window.ContentStudio = ({onSection=()=>{},esc,btn,card,opt,note,tag,stage,path,r
     const body=withoutLast(form.prompt,form.addition);
     const info=[form.title,body,form.note,form.keep?'必须保留 · '+form.keep:'',form.vary?'允许变化 · '+form.vary:'',body.includes(extra)?'':extra].filter(Boolean).join('\n');
     const source=form.refs.map(k=>db.sources[k]?k+' '+db.sources[k].title:(entry(form.id||form.parent)?.refs||[]).find(r=>r.code===k)?.url).filter(Boolean);
-    const text='根据当前委托起草'+titles[kind]+(media(kind)?'提示词':'')+'，在内容生产中另存一份可编辑草稿。'+
+    const text='根据当前项目起草'+titles[kind]+(media(kind)?'提示词':'')+'，在内容生产中另存一份可编辑草稿。'+
       (kind==='video'?'时长 '+form.duration+' 秒，画幅 '+form.ratio+'。':'')+
       (form.web?'可联网检索并打开公开网页核实。':'本次不要联网。')+
       '注明实际用到的来源，缺失信息放在待核事项。'+(source.length?'\n优先核对：'+source.join('、'):'')+

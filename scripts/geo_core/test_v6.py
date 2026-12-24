@@ -205,3 +205,26 @@ class Project(TestCase):
             self.assertIn('实收首答',html)
             self.assertTrue(pdf.startswith(b'%PDF'))
 
+
+    def test_plan(self):
+        a=dict(steps=['manual','start','countEvidence','demandStudy','recallStudy','sourceStudy','report'],goal='先看原问',texts=['能否上门？'])
+        proposal=w.ps.planner.propose(w,self.p,a,'chat','mock','能否上门？')
+        self.assertFalse(self.sent)
+        for n,step in enumerate(a['steps']):
+            view=w.view(self.p,'')['workspace']
+            p=view['plans'][0]
+            args=dict(position=n,plan=proposal['id'],hash=p['preview']['hash'],confirmed=True)
+            if n==1:
+                with self.assertRaises(ValueError):
+                    self.cmd('runStep',**dict(args,confirmed=False))
+                self.assertEqual(view['estimate']['calls'],p['preview']['calls'])
+            self.cmd('runStep',**args)
+            if step=='start':
+                self.cmd('pause')
+                w.drain(self.p.name)
+                self.assertFalse(self.sent)
+                self.cmd('resume')
+                w.drain(self.p.name)
+        self.assertEqual(self.read()['plans'][0]['state'],'已完成')
+        self.assertEqual(len(self.sent),3)
+        self.assertEqual(len(self.read()['reports']),1)

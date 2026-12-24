@@ -955,6 +955,7 @@ def view(p,sid,after=0,selection=None):
             sid=project
             s=get(c,project)
             ps.scope.request(s,selection)
+            ps.planner.show(sys.modules[__name__],s)
             ps.present(s)
             s['outputCatalog']=ps.outputs.list_for(sys.modules[__name__],c,p,s)
             ps.scope.focus(s)
@@ -1045,12 +1046,13 @@ def view(p,sid,after=0,selection=None):
     return response
 
 
-def chat(p,stage_id='',question=''):
+def chat(p,stage_id='',question='',selection=''):
     if not managed(p):
         return ''
     with db() as c:
         if six():
             s=get(c,marker(p))
+            ps.scope.request(s,selection)
             ps.scope.focus(s)
         else:
             row=c.execute('SELECT body FROM stages WHERE project=? ORDER BY rowid DESC LIMIT 1',(marker(p),)).fetchone()
@@ -1070,7 +1072,7 @@ def chat(p,stage_id='',question=''):
                         matches=summary['matches'],reports=len(latest['reports']))
         reports=[dict(type=ed.MODES[e['spec']['mode']],focus=e['spec']['focus'],version=e['number'],frozen=bool(e['report']),
                       chapters=[r['title'] for r in e['chapters']],changed=ed.changed(s,e)) for e in s.get('editions',[])[-3:]]
-        return dump(dict(scope={k:s.get(k) for k in ('region','store','counter','aliases','matter','taskName')},workspaceNotes=research5.context(s),research=rf.iq.current(s),background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,stage=s['id'],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
+        return dump(dict(scope={k:s.get(k) for k in ('region','store','counter','aliases','matter','taskName')},workspaceNotes=research5.context(s),research=rf.iq.current(s),background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,project=s['id'],counts=s.get('counts',[])[-3:],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
             mission=mission.states(s) if s.get('mission') else None,brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
             gaps=s['gaps'],reports=len(s['reports'])))
 

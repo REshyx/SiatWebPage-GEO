@@ -50,19 +50,19 @@ window.Geo5=(()=>{
   const icons={"layout-grid":"  <rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\" />\n  <rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\" />\n  <rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\" />\n  <rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\" />","folder-open":"  <path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\" />","messages-square":"  <path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\" />\n  <path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\" />","scan-search":"  <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" />\n  <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" />\n  <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" />\n  <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />\n  <path d=\"m16 16-1.9-1.9\" />","clapperboard":"  <path d=\"m12.296 3.464 3.02 3.956\" />\n  <path d=\"M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z\" />\n  <path d=\"M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />\n  <path d=\"m6.18 5.276 3.1 3.899\" />","chart-no-axes-combined":"  <path d=\"M12 16v5\" />\n  <path d=\"M16 14.639V21\" />\n  <path d=\"M20 10.656V21\" />\n  <path d=\"m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15\" />\n  <path d=\"M4 18.463V21\" />\n  <path d=\"M8 14.656V21\" />","files":"  <path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\" />\n  <path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\" />\n  <path d=\"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1\" />","flask-conical":"  <path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\" />\n  <path d=\"M6.453 15h11.094\" />\n  <path d=\"M8.5 2h7\" />","library-big":"  <rect width=\"8\" height=\"18\" x=\"3\" y=\"3\" rx=\"1\" />\n  <path d=\"M7 3v18\" />\n  <path d=\"M20.4 18.9c.2.5-.1 1.1-.6 1.3l-1.9.7c-.5.2-1.1-.1-1.3-.6L11.1 5.1c-.2-.5.1-1.1.6-1.3l1.9-.7c.5-.2 1.1.1 1.3.6Z\" />","settings":"  <path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />","panels-left-right":"  <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"M15 3v18\" />","circle-help":"  <circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5\" />\n  <path d=\"M12 17h.01\" />","layers":"  <path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" />\n  <path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" />\n  <path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" />","search":"  <path d=\"m21 21-4.34-4.34\" />\n  <circle cx=\"11\" cy=\"11\" r=\"8\" />","database":"  <ellipse cx=\"12\" cy=\"5\" rx=\"9\" ry=\"3\" />\n  <path d=\"M3 5v14a9 3 0 0 0 18 0V5\" />\n  <path d=\"M3 12a9 3 0 0 0 18 0\" />","git-fork":"  <circle cx=\"12\" cy=\"18\" r=\"3\" />\n  <circle cx=\"6\" cy=\"6\" r=\"3\" />\n  <circle cx=\"18\" cy=\"6\" r=\"3\" />\n  <path d=\"M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9\" />\n  <path d=\"M12 12v3\" />","sparkles":"  <path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" />\n  <path d=\"M20 2v4\" />\n  <path d=\"M22 4h-4\" />\n  <circle cx=\"4\" cy=\"20\" r=\"2\" />","list-checks":"  <path d=\"M13 5h8\" />\n  <path d=\"M13 12h8\" />\n  <path d=\"M13 19h8\" />\n  <path d=\"m3 17 2 2 4-4\" />\n  <path d=\"m3 7 2 2 4-4\" />","file-text":"  <path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" />\n  <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <path d=\"M10 9H8\" />\n  <path d=\"M16 13H8\" />\n  <path d=\"M16 17H8\" />","chart-column":"  <path d=\"M3 3v16a2 2 0 0 0 2 2h16\" />\n  <path d=\"M18 17V9\" />\n  <path d=\"M13 17V5\" />\n  <path d=\"M8 17v-3\" />","image":"  <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\" />\n  <circle cx=\"9\" cy=\"9\" r=\"2\" />\n  <path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\" />","video":"  <path d=\"m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5\" />\n  <rect x=\"2\" y=\"6\" width=\"14\" height=\"12\" rx=\"2\" />","calendar":"  <path d=\"M8 2v3\" />\n  <path d=\"M16 2v3\" />\n  <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" />\n  <path d=\"M3 9h18\" />","clock":"  <circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M12 6v6l4 2\" />","circle-check":"  <circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m16 9-5.5 5.5L8 12\" />","clipboard-list":"  <rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\" />\n  <path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\" />\n  <path d=\"M12 11h4\" />\n  <path d=\"M12 16h4\" />\n  <path d=\"M8 11h.01\" />\n  <path d=\"M8 16h.01\" />","book-open":"  <path d=\"M12 5v16\" />\n  <path d=\"M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z\" />","panel-left-close":"  <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"m16 15-3-3 3-3\" />","message-square":"  <path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\" />","quote":"  <path d=\"M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z\" />\n  <path d=\"M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z\" />"};
   const icon=k=>'<svg class="ico5" viewBox="0 0 24 24" aria-hidden="true">'+icons[k]+'</svg>';
   const nav=[
-    ['工作台','layout-grid',{chat:'AI 工作台',overview:'项目概览',plan:'研究委托',sessions:'研究会话'}],
+    ['工作台','layout-grid',{chat:'AI 工作台',overview:'项目概览',plan:'任务记录',sessions:'研究会话'}],
     ['品牌与资料','folder-open',{scope:'品牌档案',docs:'项目资料',facts:'事实核验'}],
     ['提问与采集','messages-square',{pool:'问题仿真',sample:'事实采集',answer:'原始记录'}],
-    ['GEO 研究','scan-search',{blackboard:'共享黑板',brand:'品牌研究',behavior:'提问洞察',recall:'AI 召回研究',roles:'竞争研究',evidence:'信源研究',special:'专项研究',strategy:'优化策略',inquiry:'研究组合'}],
+    ['GEO 研究','scan-search',{blackboard:'共享黑板',brand:'品牌研究',behavior:'提问洞察',recall:'AI 召回研究',roles:'竞争研究',evidence:'信源研究',special:'专项研究',strategy:'优化策略'}],
     ['内容生产','clapperboard',{library:'作品库',copy:'图文创作',image:'图片生成',video:'视频制作',assets:'素材与标杆'}],
     ['GEO 监测','chart-no-axes-combined',{monitor:'监测快照',compare:'复测对照'}],
-    ['交付中心','files',{books:'报告库',editions:'报告编制',standard:'标准双册',report:'提问洞察首报',versions:'版本与审读'}],
+    ['交付中心','files',{books:'报告库',editions:'报告编制',versions:'版本与审读'}],
     ['研究工具','flask-conical',{methods:'研究工具',log:'研究记录'}],
     ['行业研究','library-big',{team:'行业课题',add:'新建课题',libraryTeam:'行业库',leads:'商机与售前'}],
     ['项目管理','settings',{projects:'客户项目',members:'项目成员',accounts:'账号管理',manual:'操作手册'}]
   ];
-  const titles=Object.assign({create:'新建委托'},...nav.map(x=>x[2]));
-  const keyOf=k=>({create:'plan',content:'library',notes:'methods',cases:'methods'})[k]||k;
+  const titles=Object.assign({create:'品牌资料',inquiry:'组合研究',report:'提问洞察首报'},...nav.map(x=>x[2]));
+  const keyOf=k=>({create:'scope',inquiry:'blackboard',report:'editions',content:'library',notes:'methods',cases:'methods'})[k]||k;
   const group=k=>k==='industry'?8:k==='admin'?9:Math.max(0,nav.findIndex(x=>keyOf(k) in x[2]));
   const labelFor=k=>k==='accounts'&&$('manage-accounts').hidden?'我的账号':titles[k];
   const more=$('more5'),buttons=(k,name,ico='')=>'<button type="button" data-go5="'+esc(k)+'">'+(ico?icon(ico):'')+'<span>'+esc(name||labelFor(k))+'</span></button>';
@@ -133,7 +133,7 @@ window.Geo5=(()=>{
     if(!more.open)more.showModal();
   }
   function search(){
-    modal('搜索当前委托','<input id="search5" placeholder="功能、候选问题、资料或回答编号"><div id="results5"></div>');
+    modal('搜索当前项目','<input id="search5" placeholder="功能、候选问题、资料或回答编号"><div id="results5"></div>');
     const list=Object.entries(titles).map(([k])=>[k,labelFor(k),nav[group(k)][0]]).concat((s?.pool||[]).map(q=>['pool',q.id+' '+q.text,q.intent]),answers().map(a=>['ref:'+a.id,a.code+' '+a.question,short(a.model)]),api.files().map(x=>['docs',x,'资料']));
     const find=()=>$('results5').innerHTML=list.filter(x=>x.join(' ').toLowerCase().includes($('search5').value.toLowerCase().trim())).slice(0,60).map(([k,t,g])=>buttons(k,g+'  /  '+t)).join('')||note('未找到匹配项');
     $('search5').oninput=find;find();$('search5').focus();
@@ -141,6 +141,8 @@ window.Geo5=(()=>{
   async function go(k){
     if(more.open)more.close();
     if(!k||k==='close')return;
+    if(k==='create')k='scope';
+    if(k==='standard')k='editions';
     if(k==='press')return Study.open('press');
     const directory=items=>'<div class="directory5">'+Object.keys(items).map(id=>buttons(id)).join('')+'</div>';
     if(k==='more')return modal('全部功能',nav.map(([t,i,c])=>'<h4>'+icon(i)+t+'</h4>'+directory(c)).join(''));
@@ -198,7 +200,7 @@ window.Geo5=(()=>{
     }).join('');
     const latest=stage?.reports?.at(-1);
     const report=latest?row(buttons('report','用户提问洞察首报','file-text')+'<small>'+date(latest.at)+'</small>'):'';
-    return '<div class="dash5"><div class="links5">'+[['pool','问题仿真','messages-square'],['sample','事实采集','database'],['special','专项研究','scan-search'],['video','视频分镜','clapperboard'],['books','报告库','files'],['facts','事实核验','git-fork']].map(x=>buttons(...x)).join('')+'</div><div class="grid5">'+box('最近工作',(stage?'<div class="s-strip"><button data-six="history">样本与回放</button><button data-six="tasks">关联任务</button><button data-six="budget">预算</button></div>':'')+(report||recent?report+recent:note(stage?.goal||name))+(stage?to('log','全部记录 →'):to('create','建立第一份委托')))+box('品牌表现',performance()+to('roles','查看研究 →'))+'</div></div>';
+    return '<div class="dash5"><div class="links5">'+[['pool','问题仿真','messages-square'],['sample','事实采集','database'],['special','专项研究','scan-search'],['video','视频分镜','clapperboard'],['books','报告库','files'],['facts','事实核验','git-fork']].map(x=>buttons(...x)).join('')+'</div><div class="grid5">'+box('最近工作',(stage?'<div class="s-strip"><button data-six="history">样本与回放</button><button data-six="tasks">关联任务</button><button data-six="budget">预算</button></div>':'')+(report||recent?report+recent:note(stage?.goal||name))+(stage?to('log','全部记录 →'):to('create','建立第一份项目')))+box('品牌表现',performance()+to('roles','查看研究 →'))+'</div></div>';
   }
   const facts=()=>Object.values(Object.fromEntries(items('fact').map(x=>[x.name,x])));
   const choose=(k,title,rows)=>'<label>'+title+'<select name="'+k+'" '+(k==='counter'?'':'required')+'><option value="">请选择</option>'+rows.map(([id,n])=>'<option value="'+esc(id)+'">'+esc(n)+'</option>').join('')+'</select></label>';
@@ -239,7 +241,7 @@ window.Geo5=(()=>{
       const num=['scene','views','clicks','leads','visits','bots'].includes(k);
       return '<label>'+t+(['text','decision'].includes(k)?'<textarea name="'+k+'" rows="3" required maxlength="1600"></textarea>':'<input name="'+k+'" required maxlength="'+(k==='url'?1600:180)+'" '+(k==='date'?'type="date" value="'+date(Date.now())+'"':k==='url'?'type="url"':num?'type="number" min="0"':'')+'>')+'</label>';
     }).join('');
-    modal(title,'<form id="form5">'+html+note(({brief:'保存时冻结委托内统计和原答快照。周报为近七天，月报为本月至今。',plan:'仅提醒，不自动调用付费接口。',fact:'同名修订会保留旧版本，并标出关联稿件。'})[kind]||'记录仅保存在当前委托。')+'<div role="alert"></div><button class="save5">'+(kind==='brief'?'定稿并存入报告库':'保存记录')+'</button></form>');
+    modal(title,'<form id="form5">'+html+note(({brief:'保存时冻结项目内统计和原答快照。周报为近七天，月报为本月至今。',plan:'仅提醒，不自动调用付费接口。',fact:'同名修订会保留旧版本，并标出关联稿件。'})[kind]||'记录仅保存在当前项目。')+'<div role="alert"></div><button class="save5">'+(kind==='brief'?'定稿并存入报告库':'保存记录')+'</button></form>');
     const f=$('form5');
     if(kind==='brief'){
       const sync=()=>{const a=s.answers[f.elements.answer.value];f.elements.counter.replaceChildren(new Option('无',''),...answers().filter(v=>a&&a.id!==v.id&&v.question===a.question).map(v=>new Option(label(v),v.id)));};
@@ -250,7 +252,7 @@ window.Geo5=(()=>{
     f.onsubmit=async e=>{
       e.preventDefault();if(running)return;
       const data=Object.fromEntries(new FormData(f));
-      if(owner!==s?.id||rev!==s.rev){f.querySelector('[role=alert]').textContent='委托有变更，请重新打开';return;}
+      if(owner!==s?.id||rev!==s.rev){f.querySelector('[role=alert]').textContent='项目有变更，请重新打开';return;}
       if(data.work)data.version=works.find(w=>w.id===data.work).version;
       running=true;
       try{
@@ -363,7 +365,7 @@ window.Geo5=(()=>{
   function extra(k){
     if(k==='pool')return simulation();
     if(k==='books')return '<div class="delivery-start">'+
-      [['editions','报告编制','总体策略、综合报告、研究分册与专项报告'],['standard','标准双册','按标准题单完成洞察与策略两册'],['form:brief','周报与简报','按时间范围汇总已选批次']].map(([id,name,desc])=>
+      [['editions','报告编制','首报、双册、总体策略、综合报告与专项归档'],['form:brief','周报与简报','按时间范围汇总已选批次']].map(([id,name,desc])=>
         '<button type="button" data-go5="'+id+'">'+icon(subIcons[id]||'calendar')+'<span><b>'+name+'</b><small>'+desc+'</small></span></button>').join('')+'</div>';
     if(k==='sample'&&s.manifests.length>1)return '<details class="q-config"><summary>历史预演对照</summary>'+s.manifests.slice(-3).map(m=>row(esc((m.fill?'基准补缺':m.spread?'分散覆盖':'原顺位')+' · '+m.rows.length+' 道 / '+m.calls+' 次 · '+(m.coverage?'目标覆盖 '+m.coverage.filter(c=>c.selected.length).length+'/'+m.coverage.length:'')+' · '+m.rows.map(q=>q.id).join('、')))).join('')+'</details>';
     return '';

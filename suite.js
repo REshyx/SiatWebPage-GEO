@@ -39,8 +39,8 @@ window.addEventListener('hashchange',event=>{
 const box=document.createElement('dialog');box.id='suite';document.body.append(box);
 let api,s,project,chosen=[],batches=[],works=[],pickDate='',pickTask='',creative='library',owner='',busy=false;
 const selected=()=>batches.filter(t=>chosen.includes(t.id)),obs=()=>selected().flatMap(t=>t.answers),go=k=>{box.close();return Geo5.go(k);},
-load=async()=>{const sid=s.id,r=await api.get('suite');if(s?.id!==sid)throw Error('委托已切换');batches=r.batches;},
-media=async()=>{const sid=s.id,r=await api.get('content');if(s?.id!==sid)throw Error('委托已切换');works=r.items;},
+load=async()=>{const sid=s.id,r=await api.get('suite');if(s?.id!==sid)throw Error('项目已切换');batches=r.batches;},
+media=async()=>{const sid=s.id,r=await api.get('content');if(s?.id!==sid)throw Error('项目已切换');works=r.items;},
 getRaw=async key=>{const [sid,id]=key.split('/');return (await api.get('observations/'+encodeURIComponent(id),sid)).item;},
 save=async(op,v={},target='',next='')=>{if(owner!==s.id+'@'+s.rev)throw Error('数据已变化，请重新打开');await api.save({op,...v},target);box.close();if(next)await run(next);},
 show=(title,body)=>{
@@ -78,6 +78,7 @@ function tools(k,detail,research=false){
  if(!s||['create','docs','blackboard','monitor','compare'].includes(k))return '';
  const item=x=>b(x,titles[x],detail?.id);
  const local=(detail?'geo trace compare':actions[k]||'').split(' ').filter(Boolean)
+   .filter(x=>!s.v6||!['swap','batch','fork'].includes(x))
    .filter(x=>x!=='swap'||s.manifests.length&&!s.manifests.at(-1).standard)
    .filter(x=>x!=='questions'||s.pool.length).map(item).join('');
  const link=(target,label)=>'<button type="button" data-go5="'+target+'">'+label+'</button>';
@@ -88,7 +89,7 @@ function tools(k,detail,research=false){
  return '<details class="s-tools"><summary>本页工具</summary><div class="s-menu">'+
    group(window.Geo5?.titles[k]||'本页操作',local)+group(detail?'内容生产':k==='video'?'视频':'发布与跟踪',extra)+
    group('研究依据',research?b('desk','原答与评议','answers')+b('desk','关联发现','journal'):'')+
-   group('委托',b('history','选择批次与回放 · '+chosen.length+' 批','','clock')+b('assistant',titles.assistant,k,'sparkles'))+
+   group('项目',link('plan','任务记录')+b('assistant',titles.assistant,k,'sparkles'))+
    '</div></details>';
 }
 function header(k,detail){
@@ -126,7 +127,7 @@ async function run(k,id=''){
  if(['history','summary','export','bank','reuse','demand','external','compare','trend','attach','brief','convert','tasks'].includes(k))await load();
  if(['budget','review','audit','bind','part','impact','online','stats','revise'].includes(k))await media();
  if(k==='history'){
-  const f=form('选择样本与历史回放',field('day','按任务日期查找','','date')+note('当前批次始终保留。回放只读取历史快照，不发起模型请求。')+b('batch','＋ 同委托新批次')+b('fork','＋ 修订范围')+b('export','导出已选')+b('summary','汇总已选')+batches.map(t=>'<section class="s-row" data-day="'+E(t.date)+'">'+check('ids',t.name,t.id,chosen.includes(t.id))+E(' '+t.date+' · '+t.answers.length+' 答 · '+(t.group===s.engagement?'本委托':'其他委托'))+note(t.goal)+b('replay','只读回放',t.id)+(s.id===t.id?'当前 · 正式':b('switch','切为当前',t.id))+'</section>').join(''),(v,fd)=>{chosen=unique([s.id,...fd.getAll('ids')]);box.close();api.redraw();},'应用于研究与简报');
+  const f=form('选择样本与历史回放',field('day','按任务日期查找','','date')+note('当前批次始终保留。回放只读取历史快照，不发起模型请求。')+b('batch','＋ 同项目新批次')+b('fork','＋ 修订范围')+b('export','导出已选')+b('summary','汇总已选')+batches.map(t=>'<section class="s-row" data-day="'+E(t.date)+'">'+check('ids',t.name,t.id,chosen.includes(t.id))+E(' '+t.date+' · '+t.answers.length+' 答 · '+(t.group===s.engagement?'本项目':'其他项目'))+note(t.goal)+b('replay','只读回放',t.id)+(s.id===t.id?'当前 · 正式':b('switch','切为当前',t.id))+'</section>').join(''),(v,fd)=>{chosen=unique([s.id,...fd.getAll('ids')]);box.close();api.redraw();},'应用于研究与简报');
   f.onchange=()=>{chosen=unique([s.id,...new FormData(f).getAll('ids')]);api.redraw();};
   f.elements.day.onchange=e=>f.querySelectorAll('[data-day]').forEach(el=>el.hidden=!!e.target.value&&el.dataset.day!==e.target.value);return;
  }
@@ -145,7 +146,7 @@ async function run(k,id=''){
   const inputs=field('taskName','任务名称',op==='scope'?s.taskName||s.brand:s.brand+(k==='batch'?' 复采':' 范围修订'), 'text',true)+field('taskDate','任务日',today(),'date',true)+
    field('goal','研究目标',s.goal,'area',true)+field('region','地域',s.region)+field('store','门店',s.store)+field('matter','适用事项',s.matter)+field('aliases','品牌别名 · 逗号分隔',s.aliases?.join('、'))+field('exclude','排除',s.exclude)+field('counter','反例与边界',s.counter,'area')+
    (copy?block('沿用资料摘录',s.attachments.map(x=>check('copies',x.name+' · '+x.chars+' 字',x.name,true)).join('')||empty):'')+'<article></article>';
-  const f=form(k==='batch'?'新批次 · 沿用题库':copy?'另存为同一委托的修订版':'业务范围',inputs,(v,fd)=>save(op,{...v,copies:fd.getAll('copies')},op==='batch'?'sample':'scope'),copy?'确认另存，不调用模型':'更新');
+  const f=form(k==='batch'?'新批次 · 沿用题库':copy?'另存为同一项目的修订版':'业务范围',inputs,(v,fd)=>save(op,{...v,copies:fd.getAll('copies')},op==='batch'?'sample':'scope'),copy?'确认另存，不调用模型':'更新');
   const impact=()=>{const v=read(f),diff=['goal','region','aliases','matter','counter','store','exclude'].filter(i=>(v[i]||'')!==(i==='aliases'?s.aliases?.join('、')||'':s[i]||''));
    const removed=copy?s.attachments.filter(x=>!new FormData(f).getAll('copies').includes(x.name)):[];
    const changed=diff.length||removed.length,aliases=diff.includes('aliases'),regional=diff.some(x=>['store','region','matter'].includes(x));
@@ -169,7 +170,7 @@ async function run(k,id=''){
   const jobs=s.grants.map(g=>{let js=s.cells.filter(x=>x.grant===g.id);
    return row(E(time(g.at)+' · '+(g.kind||g.scope)+' · 上限 '+g.cap+' / 已发 '+js.filter(x=>x.attempt).length+' / 预留 '+js.filter(x=>x.state==='queued').length+' / 未知 '+js.filter(x=>x.state==='unknown').length+' / 已释放 '+js.filter(x=>['cancelled','skipped','blocked'].includes(x.state)).length)+(js.some(j=>j.state==='queued')?b('go','暂停后可取消待发','log'):''));
   }).join('');
-  if(k==='budget')return show('用量与预算',note('模型按请求计数，未结算金额不估填。任务清单为计划值，执行前另行授权。')+block('计划与变更',L('task').map(x=>row(E(x.title+' · '+cap(x)+' 次 · '+state(x.id))+b('cap','变更预算',x.id))).join('')||empty)+block('委托授权',jobs||empty)+block('媒体 · 已记录 ¥'+tot(works,'cost').toFixed(2),works.map(x=>note(x.title+' · '+x.status+' · '+(x.cost?'¥'+x.cost:'未计费或待结算'))).join('')));
+  if(k==='budget')return show('用量与预算',note('模型按请求计数，未结算金额不估填。任务清单为计划值，执行前另行授权。')+block('计划与变更',L('task').map(x=>row(E(x.title+' · '+cap(x)+' 次 · '+state(x.id))+b('cap','变更预算',x.id))).join('')||empty)+block('项目授权',jobs||empty)+block('媒体 · 已记录 ¥'+tot(works,'cost').toFixed(2),works.map(x=>note(x.title+' · '+x.status+' · '+(x.cost?'¥'+x.cost:'未计费或待结算'))).join('')));
   const steps=[['pool','仿真'],['sample','采集'],['special','专项'],['copy','图文'],['image','配图'],['video','分镜'],['compare','复验'],['books','报告']];
   return form('关联任务与变更预算',field('title','任务名称','','text',true)+field('text','范围、依赖与验收条件','','area',true)+steps.map(x=>check('step',x[1],x[0])).join('')+field('budget','计划次数 · 不自动派发',0,'number',true)+block('任务清单',L('task').map(t=>row(E(t.title+' · '+state(t.id)+' · '+cap(t)+' 次')+md(t.text)+t.steps.split(',').map(k=>b('go',Geo5.titles[k],k)).join('')+b('cap','预算',t.id)+b('review','跟进',t.id)+b('go','AI 统筹','ask:'+t.text+' 请按 '+t.steps.split(',').map(x=>Geo5.titles[x]).join('、')+' 梳理可执行任务，总预算不超过'+cap(t)+'次，先确认。'))).join('')||empty),(v,fd)=>save('task',{...v,steps:fd.getAll('step').join(',')},'','tasks'),'加入清单');
  }
@@ -199,7 +200,7 @@ async function run(k,id=''){
  }
  if(k==='restore')return save('restore',{manifest:id},'sample');
  if(k==='reuse'){
-  const f=form('从本项目题库复用',select('source','来源批次',entries(batches),s.id)+'<article></article>'+note('不改变已预演的版本。已冻结时先建新批次。')+b('batch','同委托新批次'),(v,fd)=>save('reuse',{source:v.source,keys:fd.getAll('keys')},'pool'),'加入候选');
+  const f=form('从本项目题库复用',select('source','来源批次',entries(batches),s.id)+'<article></article>'+note('不改变已预演的版本。已冻结时先建新批次。')+b('batch','同项目新批次'),(v,fd)=>save('reuse',{source:v.source,keys:fd.getAll('keys')},'pool'),'加入候选');
   const update=()=>{let t=find(batches,f.elements.source.value);f.querySelector('article').innerHTML=[...t.pool,...t.records.filter(x=>x.op==='bank')].map(q=>check('keys',q.text,q.id)).join('')||empty;};f.elements.source.onchange=update;update();return;
  }
  if(k==='bank'||k==='demand'){

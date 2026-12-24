@@ -53,7 +53,7 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
   function stepper(){
     if(q&&!q.review){
       const progress=[q.scope?'已推演':'推演中',raw.length+' 道原问',s.pool.length+' 道候选',q.audit?'交叉复核':'待审查'];
-      return card(bar(s.taskName||s.brand+' · 提问研究',label('V5.3'))+note('完整复核后开放调权与选题。')+
+      return card(bar(s.taskName||s.brand+' · 提问研究',label('V6.0'))+note('完整复核后开放调权与选题。')+
         '<div class="q-path">'+['需求与权重','独立出题','去重与选题','查漏补题'].map((t,i)=>button('step','<b>0'+(i+1)+'</b><span>'+t+'<small>'+progress[i]+'</small></span>',i,'',view.step===i)).join('')+'</div>');
     }
     const counts=[q?.scope?'已推演':'待推演',raw.length+' 道原问',s.pool.filter(x=>!x.supplement&&x.origin==='模拟').length+' 个题簇',(q?.audit?.add?.length||0)+' 道建议',m?m.rows.length+' 道入选':targets.length+' 项目标'];
@@ -198,7 +198,7 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
         note(research?'需求推演、三家独立出题、归纳、补题和复核。':'三家独立出题，再归纳意图。')+
         (samples.map(x=>'<div class="q-sep">'+e(x.name)+note(x.raw+' 道原问 · 未点名 '+x.unnamed+' 道 · 占 '+pct(x.unnamed,x.raw))+button('play','查看回放',x.id)+'</div>').join('')||note('此品牌尚无该方式的独立出题记录。'));
     };
-    box('出题方式与历史记录',note('仅统计独立生成的原问。同一题库的复采批次不重复计数。')+group(false)+group(true)+button('fresh','另建委托，重新选择出题方式'));
+    box('出题方式与历史记录',note('仅统计独立生成的原问。同一题库的复采批次不重复计数。')+group(false)+group(true)+button('fresh','另建项目，重新选择出题方式'));
   }
   function sampling(){
     const groups=new Map();
@@ -356,7 +356,7 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
       if(submit.disabled)return;
       submit.disabled=true;
       try{
-        if(modalRev!==stage()?.id+'@'+stage()?.rev)throw Error('委托已更新，请重新打开');
+        if(modalRev!==stage()?.id+'@'+stage()?.rev)throw Error('项目已更新，请重新打开');
         const args={op:'batch',...Object.fromEntries(data),models:data.getAll('models'),manifest:src().manifest};
         if(picked&&view.mode!==0)Object.assign(args,{diagnosticIds:picked.ids,strategy:picked.name});
         await send(args);

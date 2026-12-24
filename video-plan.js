@@ -125,7 +125,7 @@ window.VideoPlan=({root,db,stage,esc,tag,card,note,action,path,request,src,film,
     }).join('');
     return [card('选择拆解记录',row(button('Cut','上传或拆解视频'),plan.job?button('Job','取消标杆'):'')+
       note('也可跳过标杆，自主设计。更换记录会清除旧时段和映射，保留手写的画面。')+
-      (records.length?'<label>本次委托的已完成记录<select data-vp-job>'+opt(plan.job,[['','自主设计'],...records.map(x=>[x.id,x.config.title+' · '+(x.op==='cut'?'切镜':'分析')+' · '+x.shots.length+' 镜 · '+x.created.slice(5,16)])])+'</select></label>':'')+
+      (records.length?'<label>本项目的已完成记录<select data-vp-job>'+opt(plan.job,[['','自主设计'],...records.map(x=>[x.id,x.config.title+' · '+(x.op==='cut'?'切镜':'分析')+' · '+x.shots.length+' 镜 · '+x.created.slice(5,16)])])+'</select></label>':'')+
       (j?'<div class="vp-range">'+selected().map((x,i)=>'<figure><img loading="lazy" src="'+film.url(j.config.cut||j.id,i+'.jpg')+'" alt="代表帧"><figcaption>'+esc((i+1)+' · '+x.start+'–'+x.end+' 秒')+'</figcaption></figure>').join('')+'</div>'+
       '<div class="vp-pills">'+Object.entries(methods).map(([k,t])=>check('methods',k,t,plan.methods.includes(k))).join('')+'</div>'+
       plan.methods.map(k=>input(plan.guidance,k,methods[k]+(j.recipe?.[k]||k==='rhythm'?' · 建议可编辑':' · 自定义'),1000,'area')).join('')+

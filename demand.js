@@ -134,7 +134,7 @@ window.GeoDemand=({stage,read,send,answer,prepare,openStage,offline=false})=>{
     <div class="dm-row">${btn('manual','＋ 自拟一题','','',basket.has('manual')||!saved()||!v.groups.length)}
     ${stage().models.map(m=>`<label><input type="checkbox" data-model="${e(m)}" ${models.includes(m)?'checked':''}> ${e(model(m))}</label>`).join('')}</div>
     ${models.some(m=>m.startsWith('ark/'))?select('ark',[['ai_search','豆包助手联网'],['web_search','豆包原搜索']],ark):''}
-    ${input('title',title,'诊断委托名称',100)}
+    ${input('title',title,'诊断项目名称',100)}
     <div class="dm-row"><b>预计采集 ${basket.size} × ${models.length} ＝ ${basket.size*models.length} 次</b>
     ${btn('send',offline?'离线预演 · 不提交':'移交独立题单 · 0 次','','dm-primary',offline||!saved()||!basket.size||!models.length)}</div>
     ${hint('移交后在采集页另行确认。不会改动原题单。'+(!saved()?'请先保存当前统计或重新研究。':''))}</div>`;

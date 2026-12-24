@@ -202,7 +202,7 @@ window.GeoMonitor=function({stage,read,save,offline=false}){
       (!offline&&!editing?button('edit','＋ 保存新快照','','mprimary'):'')+'</div>'+(editing?creation():'')+
       '<div class="mnav">'+['观测总览','记录与复测','判读证据'].map((x,i)=>button('tab',x,i,i===tab?'on':'')).join('')+'</div>'+
       (tab===0?overview():tab===1?entries():panels())+
-      '<div class="mfoot">'+h(f.id==='preview'?'当前委托的已有记录，尚未保存。':'观测截至快照保存时点 · '+stamp(f.at)+'　'+f.id.slice(-8))+'　·　仅供回看，不会触发任何下游任务。</div>';
+      '<div class="mfoot">'+h(f.id==='preview'?'当前项目的已有记录，尚未保存。':'观测截至快照保存时点 · '+stamp(f.at)+'　'+f.id.slice(-8))+'　·　仅供回看，不会触发任何下游任务。</div>';
     if(tab===1)list();
     if(editing)estimate();
   }

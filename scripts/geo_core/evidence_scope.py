@@ -116,4 +116,3 @@ def select_for_comparison(item,m):
     sel=define(item,dict(batches={m['id']:'primary'}))
     item.update(activeScope=sel['id'],selections=[sel])
     focus(item)
-

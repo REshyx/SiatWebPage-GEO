@@ -29,7 +29,7 @@
  }
  const admin=()=>data?.user.role==='admin';
  function login(){
-   return block('团队身份验证','<p>团队课题与销售资料仅对已授权成员开放。客户委托可继续独立使用。</p>'+
+   return block('团队身份验证','<p>团队课题与销售资料仅对已授权成员开放。客户项目可继续独立使用。</p>'+
      note('在已授权工作机双击「打开团队工作台.cmd」进入，或输入管理员签发的一次性登录码。登录码有效 90 秒。')+
      field('ticket','一次性登录码','','password')+btn('login','进入团队空间','',true));
  }
@@ -68,10 +68,10 @@
  }
  function library(){
    return block('已审核的公开依据',note('仅显示获准复用的公开联想。研究问题、原始回答、客户资料与销售备注分开保存。')+
-     (data.context?note('当前委托 · '+data.context.brand+'　已挂接 '+data.context.refs.length+' 组。切换后按委托重新核对。'):note('从获授权的客户项目打开后可挂接公开依据。')))+
+     (data.context?note('当前项目 · '+data.context.brand+'　已挂接 '+data.context.refs.length+' 组。切换后按项目重新核对。'):note('从获授权的客户项目打开后可挂接公开依据。')))+
      data.library.map(t=>block(t.seed+' · '+t.area+t.industry,note(time(t.at)+' · '+t.summary)+'<p>'+esc(t.common.join('、'))+'</p>'+
        note('已确认跨渠道或同源复测重现　'+(t.stable.join('、')||'暂无'))+
-       (admin()&&data.context?(data.context.refs.some(x=>x.id===t.id)?'<b>已挂接当前委托</b>':btn('attach','挂接当前委托',t.id)):'')+
+       (admin()&&data.context?(data.context.refs.some(x=>x.id===t.id)?'<b>已挂接当前项目</b>':btn('attach','挂接当前项目',t.id)):'')+
        (data.leads&&t.stable.length?detail('提名待验证对象',field('goal'+t.id,'需要进一步核验的问题','消费者能否核实'+t.seed+'的服务入口与实际运营主体？')+btn('nominate','提交线索',t.id)):'')
      )).join('');
  }
@@ -86,7 +86,7 @@
          select('status'+l.id,'阶段',Object.fromEntries(states.map(x=>[x,x])),l.status)+field('note'+l.id,'仅销售可见的备注',l.note)+
          row(btn('sale','保存跟进',l.id,true)+(admin()&&(l.status==='成交待交接'||(l.status==='售前'&&l.goal.startsWith('【内部测试】')))&&!d?btn('draft',l.status==='售前'?'演练交接':'建立交接草稿',l.id):''))+
          (d?detail(d.rehearsal?'测试交接 · 未成交':'交接草稿 · 已剔除内部备注',esc(d.brand+' / '+d.goal)+note(d.refs.map(x=>x.summary).join(' '))+
-             (data.context?btn('transfer','带入新委托表单',d.id):note('请从获授权项目进入再交接。'))):''));
+             (data.context?btn('transfer','带入新项目表单',d.id):note('请从获授权项目进入再交接。'))):''));
      }).join('');
  }
  function budget(){
@@ -145,10 +145,10 @@
    if(a==='transfer'){
      const d=data.drafts.find(x=>x.id===k);
      if(!ctx||ctx.project!==Study.project()||ctx.stage!==Study.stageId())return;
-     if(!confirm('仅将公开对象和研究问题带入表单。确认项目授权且不含内部资料后再点击建立委托。'))return;
+     if(!confirm('仅将公开对象和研究问题带入表单。确认项目授权且不含内部资料后再点击完善品牌档案。'))return;
      try{
        const fresh=await api('read',{context:ctx});
-       if(!fresh.drafts?.find(x=>x.id===d.id)||fresh.context?.stage!==Study.stageId())throw Error('草稿或委托授权已变化');
+       if(!fresh.drafts?.find(x=>x.id===d.id)||fresh.context?.stage!==Study.stageId())throw Error('草稿或项目授权已变化');
        close();await Study.prefill(d.brand,d.goal);
      }catch(e){error=e.message;if(dialog.open)render();}
      return;

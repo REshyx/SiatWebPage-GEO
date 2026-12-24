@@ -77,7 +77,7 @@
     const compare=pairs.length?'<div class="g-sub"><b>专项对照</b>'+open('pair','查看实验 ↗')+'</div><p>待验证假设 · '+esc(l.plan.hypothesis)+'</p><p><span>'+esc(l.verdict.label)+'</span>　'+pairs.length+' 对中有 '+unresolved+' 对不可比。以下按 '+esc(l.plan.low)+' → '+esc(l.plan.high)+' 展示。</p>'+
       '<div class="g-table"><table><thead><tr><th>模型</th>'+phases.map(p=>'<th>'+esc(({A:'首测',B:'倒序复测',C:'参照'})[p]||p)+'</th>').join('')+'<th>判断依据</th></tr></thead><tbody>'+
       grouped.map(m=>{const group=pairs.filter(x=>x.model===m);return '<tr><td>'+esc(model(m))+'</td>'+phases.map(p=>{const value=label(group.find(x=>x.phase===p));return '<td class="'+(value==='不可比'?'g-warn':'')+'">'+esc(value)+'</td>';}).join('')+'<td>'+esc([...new Set(group.map(x=>x.reason||x.direction))].join('、'))+'</td></tr>';}).join('')+'</tbody></table></div>':'';
-    return '<div class="g-intro"><div class="g-label">当前委托　/　'+esc(s.brand)+'　·　'+questions+' 道题　'+n+' 条首答</div>'+
+    return '<div class="g-intro"><div class="g-label">当前项目　/　'+esc(s.brand)+'　·　'+questions+' 道题　'+n+' 条首答</div>'+
       '<h1>'+esc(title?.title||s.goal)+'</h1><p>'+esc(title?.body||s.brief?.slice?.(0,200)||'先梳理业务范围，再安排问题生成与同题采集。')+'</p>'+
       (e?.changed?.length?'<p class="g-warn">报告部分证据有更新，请回到报告核对。</p>':'')+
       '<div class="g-btns">'+open(n?'answer':'scope',n?'核对原问与首答':'开始业务发现')+open('sample','选题与采集')+open('editions','报告与交付')+'</div>'+
@@ -96,14 +96,14 @@
     picker.title=s?.goal||'';
     const holder=$('thread').querySelector(':scope > .g-start');
     if(holder)holder.innerHTML=home(s,project);
-    if(!s){side.innerHTML='<h2>研究概览</h2><p>先选择研究对象，也可以稍后补充资料。</p>'+open('create','建立委托');return;}
+    if(!s){side.innerHTML='<h2>研究概览</h2><p>先选择研究对象，也可以稍后补充资料。</p>'+open('create','完善品牌档案');return;}
     const r=s.editions?.filter(x=>x.report).at(-1),lab=s.labs?.at(-1);
     const calls=s.cells.filter(x=>x.attempt&&!x.local).length;
     const link=(o,title)=>o?'<a rel="noopener" href="/geo/api/v6/projects/'+encodeURIComponent(project)+'/reports/'+o.id+'/'+(o.pdf?'pdf':'html')+'?stage='+encodeURIComponent(s.id)+'" target="_blank">'+esc(title)+' ↗</a>':'';
     const counts=[['模拟问句',s.raw.length,'pool'],['首答记录',Object.values(s.answers).filter(x=>x.kind==='collect').length,'answer'],['方法版本',s.methods?.versions.length||0,'methods']];
 
     side.innerHTML='<div class="g-summary"><h2>研究概览</h2><small>当前研究问题</small><h3>'+esc(s.goal)+'</h3>'+
-      '<div class="g-progress"><span style="width:'+Math.min(100,calls/s.callLimit*100)+'%"></span></div><small>委托请求 '+calls+' / '+s.callLimit+' 次</small>'+
+      '<div class="g-progress"><span style="width:'+Math.min(100,calls/s.callLimit*100)+'%"></span></div><small>项目请求 '+calls+' / '+s.callLimit+' 次</small>'+
       '<div class="g-counts">'+counts.map(([k,v,a])=>'<button data-study-open="'+a+'"><b>'+v+'</b>'+k+'</button>').join('')+'</div>'+
       '<section><h3>证据与产物</h3>'+link(r?.report,'最新报告 · '+r?.stats.sources+' 份独立回答')+link(s.reports.at(-1),'首报 · 用户提问洞察')+link(lab?.reports.at(-1),'专项研究报告')+open('editions','查看版本与交付包 →')+'</section>'+
       '<section><h3>待核实的问题</h3>'+[...(r?.chapters?.map(x=>x.gap).filter(Boolean)||[]),...s.gaps].slice(0,2).map(g=>'<p>'+esc(g)+'</p>').join('')+open('special','查看专项研究 →')+'<button data-team="library">核对行业依据 →</button>'+'</section></div>'+

@@ -1,4 +1,4 @@
-// V4 视图只使用本次委托已返回的快照。原始回答、复测与追问分别计数。
+// V4 视图只使用本项目已返回的快照。原始回答、复测与追问分别计数。
 (() => {
   'use strict';
   const $=id=>document.getElementById(id);
@@ -70,10 +70,10 @@
     rows.sort((a,b)=>sort==='name'?a.name.localeCompare(b.name,'zh'):
       (sort==='recent'&&idx(a.id)-idx(b.id))||String(b.created).localeCompare(String(a.created)));
     $('proj-list').innerHTML=rows.length?rows.map(p=>{
-      const r=p.research,phase=!r?'待建立委托':r.reports?'已有报告':r.answers?'已采集':'研究准备中';
+      const r=p.research,phase=!r?'待完善品牌档案':r.reports?'已有报告':r.answers?'已采集':'研究准备中';
       return '<article><a href="#/'+encodeURIComponent(p.id)+'"><small><i class="phase '+(r?.reports?'ready':'')+'">'+phase+'</i>'+
         (p.created?esc(p.created.slice(0,10))+' 创建':'')+'</small><h2>'+esc(p.name)+' <span>↗</span></h2><p>'+
-        (r?esc((r.brand!==p.name?r.brand+' · ':'')+r.goal):'建立研究委托，添加业务信息与资料。')+'</p><footer>'+
+        (r?esc((r.brand!==p.name?r.brand+' · ':'')+r.goal):'完善品牌档案，添加业务信息与资料。')+'</p><footer>'+
         (r?esc(r.answers)+' 份回答　 · 　'+esc(r.reports)+' 个报告版本':'进入项目 →')+'</footer></a>'+GeoAccess.footer(p)+'</article>';
     }).join(''):'<p class="access-empty">'+esc(term?'没有匹配的项目。':emptyText)+'</p>';
   }
@@ -126,9 +126,9 @@
     if(wrap.dataset.stage!==stage)delete wrap.dataset.mode;
     wrap.dataset.stage=stage;
     const heading='<div class="v-head"><div><small>项目概览</small><h1>'+esc(s?.brand||project)+'</h1></div>'+
-      (s?open('editions','报告与交付 →','solid'):open('create','建立研究委托','solid'))+'</div>';
+      (s?open('editions','报告与交付 →','solid'):open('create','完善品牌档案','solid'))+'</div>';
     if(!s){
-      wrap.innerHTML=heading+'<section class="v-empty"><h2>从一个研究问题开始</h2><p>建立委托后，在这里查看模型回答、用户意图和最新报告。</p><button data-chat-home>与研究助手讨论 →</button></section>';
+      wrap.innerHTML=heading+'<section class="v-empty"><h2>从一个研究问题开始</h2><p>完善品牌档案后，在这里查看模型回答、用户意图和最新报告。</p><button data-chat-home>与研究助手讨论 →</button></section>';
       return;
     }
     const collected=Object.values(s.answers).filter(a=>a.kind==='collect');
@@ -156,12 +156,12 @@
     wrap.innerHTML=heading+'<p class="v-goal">'+esc(s.goal)+'</p>'+switcher+
       '<div class="v-stats">'+stats.map(([icon,k,n,desc,key])=>'<button '+(key==='answer'&&first.length?'data-answer-stat="'+icon+'"':'data-study-open="'+key+'"')+'>'+svg(icons[icon])+k+'<b>'+n+'</b><small>'+desc+'</small></button>').join('')+'</div>'+
       '<div class="v-layout"><section><h2>模型回答分布</h2>'+bars(first)+'</section><section><h2>用户意图分布</h2>'+intents(s.pool)+'</section>'+
-      '<section><h2>'+(summary?'最新报告发现':'当前委托')+'</h2>'+
+      '<section><h2>'+(summary?'最新报告发现':'当前项目')+'</h2>'+
       (summary?'<h3>'+esc(summary.title)+'</h3><p>'+esc(summary.body)+'</p>'+(last.changed?.length?'<p class="g-warn">报告依据有更新，需核对最新证据。</p>':'')+open('editions','阅读完整报告 →'):
         '<p>'+esc(s.brief?.slice(0,220)||'补充业务资料，确认要研究的客户、产品及服务范围。')+'</p>'+open('scope','查看业务与资料 →'))+
       '</section><section><h2>研究进度</h2><p>'+s.reports.length+' 份首报　·　'+reports.length+' 份综合报告</p>'+
       (s.gaps.length?'<p>'+esc(s.gaps[0])+'</p>':'')+actions+'</section></div>'+
-      '<details class="v-note"><summary>查看指标口径</summary>比例按本次委托已核定的首答汇总，排除追问、复测、主体待核与待复核。提及含候选、明确推荐及劝退。未核定时显示「—」。当前提问模式下的统计仅描述样本，不能据此判断平台优劣。</details>';
+      '<details class="v-note"><summary>查看指标口径</summary>比例按本项目已核定的首答汇总，排除追问、复测、主体待核与待复核。提及含候选、明确推荐及劝退。未核定时显示「—」。当前提问模式下的统计仅描述样本，不能据此判断平台优劣。</details>';
     if($('rate-mode'))$('rate-mode').onchange=e=>{wrap.dataset.mode=e.target.value;draw(s,project);};
     if(explain)wrap.querySelector('details').open=true;
     wrap.scrollTop=pos;

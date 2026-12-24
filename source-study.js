@@ -30,7 +30,7 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
       ${menu('recall','AI 召回',[['','独立选取'],...options(v.recalls)],d.recall)}
       ${menu('demand','提问洞察',[['','从题面归组'],...options(v.demands)],d.demand)}
       ${menu('web','品牌研究',[['','不引用'],...options(v.brands)],d.web)}</div>
-      <p>沿用竞争研究时继承该版本的召回、情境、品牌依据和已核说法。独立选取时可单用召回版本，或自由组合提问和品牌材料。所有版本都从本委托首答统计。</p>
+      <p>沿用竞争研究时继承该版本的召回、情境、品牌依据和已核说法。独立选取时可单用召回版本，或自由组合提问和品牌材料。所有版本都从本项目首答统计。</p>
       ${btn('new','建立版本 · 0 次','','co-go')}</details>`;
   }
   function sync(){
@@ -351,7 +351,7 @@ window.GeoSources=({stage,read,answer,prepare,send,offline=false})=>{
           body.items=[{...t,claim:val('claim'),quote:val('quote'),level:val('level'),why:val('why'),adoption:val('adoption')||'无法判断',adoptionWhy:val('adoptionWhy')}];
         }else return;
         if(body.calls){
-          if(room()<body.calls)throw Error('本批请求超过委托剩余额度。仍可手工复核已读页面。');
+          if(room()<body.calls)throw Error('本批请求超过项目剩余额度。仍可手工复核已读页面。');
           if(!confirm((cmd==='sourceInspect'?'读取 '+body.calls+' 个原答链接':'提交 '+queued.length+' 组回答和页面节选供模型复核')+'，需要 '+body.calls+' 次请求，余额 '+room()+' 次。继续？'))return;
         }
         const old=version;

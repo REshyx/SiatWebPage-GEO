@@ -6,7 +6,7 @@ import sqlite3
 import time
 import uuid
 from copy import deepcopy
-from . import evidence_scope as scope, outputs
+from . import evidence_scope as scope, outputs, planner
 from .study import checked, digest, dump, now, named, plan_hash
 
 SCHEMA = """
@@ -112,6 +112,9 @@ def revision(c,pid,kind,oid,obj,actor=''):
 
 def save(c,s,msg):
     pid=s['project']
+    planner.sync(s)
+    for item in s.get("plans",[]):
+        revision(c,pid,"plan",item["id"],item,s.get("_actor","system"))
     outputs.register(c,s)
     scope.register(s)
     scope.restore(s)
@@ -217,7 +220,9 @@ def start(w,s,b):
 
 def command(w,c,p,s,b):
     a=b['action']
-    if a in ('requestGap','resolveGap'):
+    if a in ('runStep','takeOver','continuePlan'):
+        planner.run(w,c,p,s,b)
+    elif a in ('requestGap','resolveGap'):
         outputs.feedback(w,c,p,s,b)
     elif a=='selectEvidence':
         scope.select(c,s,b)
@@ -312,7 +317,7 @@ def reduce(w,c,p,s,b):
     if track:
         w.board.setup(s)
     begin=len(s['cells'])
-    if a not in ('pause','resume','cancel','resolve','prioritize','countEvidence','manual','simPreview'):
+    if a not in ('pause','resume','cancel','resolve','prioritize','countEvidence','manual','simPreview','takeOver'):
         w.guard_wave(s)
     if a=='questions':
         b=dict(b,questionMode='research-v1')
@@ -374,4 +379,3 @@ def execute(w,p,b,actor):
     if s['status']=='queued':
         w.kick(pid)
     return result
-

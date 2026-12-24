@@ -17,7 +17,7 @@ window.SpecialStudy = function (ctx) {
     }
   }
   function draftPlan(s){
-    if(s.mode==='replay'||!qlist().length)return card('专项研究',note('先在本委托完成三家同题首答，再选择需要复核的范围。历史回放支持只读首报。'));
+    if(s.mode==='replay'||!qlist().length)return card('专项研究',note('先在本项目完成三家同题首答，再选择需要复核的范围。历史回放支持只读首报。'));
 
     return card('从已有回答继续研究',note('保留本期的首答与复核版本。新采集只进入专项，预演不发外部请求。')+
       field('lxCat','目标品类与区域')+area('lxExpected','企业希望被如何理解（盲审结束后才用于对照）',s.brief,4)+

@@ -20,7 +20,7 @@ window.GeoResearchDesk=({stage,read,send,go,prepare,offline=false})=>{
   function head(){
     const stats=data.stats,t=stats.choice,p=d?.summary;
     const metric=(name,x,y)=>'<div><span>'+h(name)+'</span><strong>'+(y?x+' <em>/ '+y+'</em>':'—')+'</strong><i><u style="width:'+(y?100*x/y:0)+'%"></u></i></div>';
-    return '<div class="br-hero"><div><div class="br-kicker">品牌品效诊断　/　当前委托</div><h2>'+h(stage().brand)+'</h2><p>'+h([data.region,...data.names.slice(1),stats.all.total+' 份完整首答'].filter(Boolean).join(' · '))+'</p></div><div class="br-kpis">'+
+    return '<div class="br-hero"><div><div class="br-kicker">品牌品效诊断　/　当前项目</div><h2>'+h(stage().brand)+'</h2><p>'+h([data.region,...data.names.slice(1),stats.all.total+' 份完整首答'].filter(Boolean).join(' · '))+'</p></div><div class="br-kpis">'+
       metric('点名时写出全名',stats.named.full,stats.named.total)+metric('未点名选购写出全名',t.full,t.total)+metric('有可定位引用',stats.all.cited,stats.all.total)+'</div></div>'+
       note('以上按完整首答统计。写出全名不代表推荐，可定位引用含其他主体。未采集时显示横线。')+
       '<div class="br-flex br-between br-nav">'+row([['summary','综合诊断'],['assets','互联网存在位'],['answers','原答对照'],['journal','研究发现 · '+active().length]].map(([k,t])=>btn('mode',t,k,mode===k?'sel':'')).join(''))+
@@ -60,7 +60,7 @@ window.GeoResearchDesk=({stage,read,send,go,prepare,offline=false})=>{
     const accepted=active().filter(x=>x.status==='采纳'&&x.basis===data.basis);
     return '<div class="br-grid"><div>'+group('互联网存在位',d?profile()+btn('mode','查看网页与引用 →','assets'):note('还没有调查版本。无需先采集问答，可以从品牌名称和公开网页开始。')+btn('mode','设置调查范围','plan'))+
       group('用户没有点名时',cuts?note('选购场景 · 全名出现份数 / 完整首答，点击回查原问。')+cuts:note('没有可识别的未点名选购样本。'))+
-      group('主体与业务边界','<p>'+h(s.brief||s.goal)+'</p>'+note('本次委托 · '+(s.attachments?.length||0)+' 份材料，'+journal.filter(x=>x.kind==='fact').length+' 条事实登记，'+sites.length+' 条站点记录，'+perf.length+' 条业务指标。')+
+      group('主体与业务边界','<p>'+h(s.brief||s.goal)+'</p>'+note('本项目 · '+(s.attachments?.length||0)+' 份材料，'+journal.filter(x=>x.kind==='fact').length+' 条事实登记，'+sites.length+' 条站点记录，'+perf.length+' 条业务指标。')+
        (!sites.length&&!perf.length?note('到站、咨询与转化尚无依据。'):note('业务结果按发布版本核验，页面命中不能用作成交归因。'))+(!offline?row(btn('route','核定事实','facts')+btn('route','业务指标','strategy')):''))+'</div><div>'+
       group('研究判断', (d?.prior?note('参考已有研究 · '+d.prior.id.slice(-6)):'')+(d?'<p>'+h(d.focus)+'</p>'+note('版本内未点名选购全名出现 '+d.stats.choice.full+' / '+d.stats.choice.total+' · '+d.state+' · '+(d.ai?'模型初读，待人工核实':'程序整理')):'')+
        (diagnosis||note('暂无模型判断，可直接查看原文并记录自己的发现。'))+(d?d.jobs.filter(x=>x.error).map(x=>note(x.error)).join(''):'')+
@@ -117,7 +117,7 @@ window.GeoResearchDesk=({stage,read,send,go,prepare,offline=false})=>{
   }
   function journal(){
     const arr=tab==='brand'||tab==='inquiry'?active():relevant();
-    return group('研究发现 · '+arr.length,note('只在本委托留存。采纳、质疑和改判分别记录，不回写原答。选择方向或引用时不会自动运行。')+
+    return group('研究发现 · '+arr.length,note('只在本项目留存。采纳、质疑和改判分别记录，不回写原答。选择方向或引用时不会自动运行。')+
      (arr.length?arr.map(x=>{
        const old=x.basis!==data.basis,versions=data.decisions.filter(v=>v.thread===x.thread);
        const valid=stage().inquiry?.references?.some(v=>v.id===x.id);
@@ -214,7 +214,7 @@ window.GeoResearchDesk=({stage,read,send,go,prepare,offline=false})=>{
         if(k==='channel'){reset();host=v;mode='assets'}
         if(k==='topic'){keyword=v;filter='topic';mode='answers'}
         if(k==='answer'){if(mode!=='answers'||filter!=='topic'&&filter!=='all'&&!(filter==='choice'&&r?.choice||filter==='named'&&r?.named||filter==='open'&&!r?.named))filter='all';mode='answers';code=v}
-        if(k==='proof'){reset();if(v==='A1'&&d.old){mode='summary';err='该版本完整首答 '+d.stats.all.total+' 份，全名出现 '+d.stats.all.full+' 份，当前委托已变更。'}else if(v==='A1'){mode='answers';filter='all'}else{mode='assets';keyword=v}}
+        if(k==='proof'){reset();if(v==='A1'&&d.old){mode='summary';err='该版本完整首答 '+d.stats.all.total+' 份，全名出现 '+d.stats.all.full+' 份，当前项目已变更。'}else if(v==='A1'){mode='answers';filter='all'}else{mode='assets';keyword=v}}
         if(k==='version'){version=v;mode='summary';return load()}
         if(k==='suggest'){
           const x=d.notes[+v];review={source:'brand',version:d.id,ref:'N'+(+v+1),text:x.text,caption:x.topic,reason:x.next,status:'待核',target:x.target}
