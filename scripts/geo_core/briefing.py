@@ -49,14 +49,16 @@ def brief(w,s,plan,selected):
     units=2 if split else 1
     jobs=0 if run else 2*units
     extra=0 if run or mode=='off' else 2*units
+    from .visual_review import enabled
+    visual=bool(local.get('v6') and enabled(w.G))
     for key in books:
         d=local.get('geoDrafts',{}).get(rid+key,{})
-        jobs+=flow.book_cost(local,rid,key)
+        jobs+=flow.book_cost(local,rid,key)+int(visual and not d.get('visualVerdict'))
         if not d.get('text'):
             extra+=len(vl.remaining(d.get('plan',{}),mode))
     price=jobs+extra+(idx.get('batches',0) if extra else 0)
     pages=re.search(r'(\d{1,2})\s*页',plan['goal'])
-    return dict(action='deliveryBuild',kind='volumes',books=books,autoResearch=not bool(run),run=rid,workbenchStudy=True,crossCheck=split,
+    return dict(action='deliveryBuild',kind='volumes',books=books,autoResearch=not bool(run),run=rid,visualReview=visual,workbenchStudy=True,crossCheck=split,
                 focus=plan['goal'][:300],pages=max(6,min(60,int(pages[1]))) if pages else 22,
                 confirmed=True,writer=models[0],judge=models[min(1,len(models)-1)],retrieval=mode,
                 evidenceSeal=selected['id'],basis=inquiry.fingerprint(local),calls=price,

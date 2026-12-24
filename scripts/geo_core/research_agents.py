@@ -60,6 +60,10 @@ def make_plan(g,s,r,j,log,book=None):
     limit=(3,6,6)[j.get('delivery',{}).get('level',1)] if book else 4 if len(keys)==1 else 2
     prompt=PROTOCOL+'\n每个计划最多 %d 次本地查询。\n'%limit+dump(data)
     prompt+='\n必须按此清单逐一生成计划。plans 的 key 值依次为 '+dump(list(duties))+'。严禁多写或遗漏。每个元素均含 key、非空 hypothesis 和非空 queries 数组。'
+    from . import business_case as case
+    if case.sectors(s) and len(prompt)<27000:
+        prompt+=case.advise(s)
+        if book:prompt+=case.PLAN
     obj=budgeted(g,j,log,prompt,'plan')
     plans={}
     checked(isinstance(obj.get('plans'),list),'未返回取证计划')
@@ -75,6 +79,7 @@ def make_plan(g,s,r,j,log,book=None):
         plans[k]=dict(hypothesis=p['hypothesis'][:240],queries=queries)
     checked(plans.keys()==duties.keys(),'未覆盖全部方向')
     result=dict(hash=r['hash'],plans=plans,indexed=len(data['inventory']['rows']),chars=len(prompt))
+    if book and case.sectors(s):result['choice']=case.priority(obj['plans'][0].get('choice'),s)
     query=obj['plans'][0].get('semanticQuery')
     result['semanticQuery']=(query.strip() if isinstance(query,str) else '')[:160] or r['focus'][:160] or next(iter(plans.values()))['hypothesis'][:160]
     # Validate and budget the read set before saving a plan. Invalid plans must be replanned, not replayed.

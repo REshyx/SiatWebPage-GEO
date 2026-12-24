@@ -40,7 +40,7 @@ def cover_candidates(b,d,art):
     proofs=[]
     for name,score in art['candidates'].items():
         layout=art['projection']
-        if name!=art['edition']:
+        if name!=art['edition'] and not hasattr(b,'proof_capture'):
             layout='orbit' if layout=='flow' else 'flow'
         proof=dict(art,projection=layout,paper=STYLES[name][0],edition=name,palette=STYLES[name][-1])
         gallery=type(b)(b.brand,b.title,b.subtitle,b.date,b.edition,b.series)
@@ -53,6 +53,12 @@ def cover_candidates(b,d,art):
         ys=[y for shape in shapes for x,y in shape]
         span=(max(ys)-min(ys)) if ys else 0
         penalty=20*cropped+cuts*2+max(0,200-span)*.006+max(0,span-440)*.02
+        if getattr(b,'proof_capture',None) is not None:
+            from .visual_review import candidate
+            candidate(b.proof_capture,name,gallery)
+        critic=getattr(b,'critic',{}).get('scores',{}).get(name)
+        if critic:
+            score=.22*score+1.8*critic['mean']-max(0,7-min(critic['contrast'],critic['clarity']))*2
         proofs.append((score-penalty,proof,gallery))
     _,win,gallery=max(proofs,key=lambda v:v[0])
     art.update(edition=win['edition'],projection=win['projection'],paper=win['paper'],

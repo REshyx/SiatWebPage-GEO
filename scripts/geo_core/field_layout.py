@@ -68,7 +68,7 @@ def pair_page(b,s):
 def checks(b,audit):
     if not audit['attempted']:return
     d=b.d
-    rows=sorted(audit['rows'],key=lambda x:(x['level'] in ('无关','待核'),not x.get('located'),
+    rows=sorted(audit['rows'],key=lambda x:(x['level']=='无关',x.get('scopeCheck')=='主体未锁定',x['level']=='待核',not x.get('located'),
                                                x['level'] not in ('部分支持','冲突','不能证明')))
     useful=[x for x in rows if x['level']!='无关']
     shown=(useful or rows[:1])[:8]
@@ -125,7 +125,7 @@ def pilot(b,t):
         denom=sum(x['role']!='待核' for x in focus) if i==2 else len(focus)
         b.label(left,y+1,('%d / %d'%(v,denom) if denom else '待核'),21,d['primary'] if i!=1 else d['secondary'],True)
         b.label(left,y+39,k+(' · 可判定' if i==2 else ' · 首答'),10,d['muted'])
-    b.sub('第一周留底，第二周只改一处')
+    b.sub('第一周核对原件，第二周只改一个条件' if plan.get('mode') else '第一周留底，第二周只改一处')
     b.para(plan.get('compare','保留当前版本，存档证据与变更时间。试验组仅变更一处说明，对照组沿用旧版。两组使用相同渠道与入口，随机等分符合条件的访问。'),11.6,19.6,after=11)
     b.sub('第三周复测，同时记录真实选择')
     b.para('在同一平台按原设置重问，登记推荐角色、引文和错配。'+plan.get('metric','业务单独统计两组进入下一步的独立访客数，占各组符合条件的独立访客数。剔除内部访问和重复触发。'),11.6,19.6,after=11)

@@ -71,6 +71,9 @@ def design(g,s,j,log):
     prompt="""你是抽样设计师。根据企业业务、报告目标和题池缺口，设计彼此独立的开放选择对照。返回 JSON
 {"pairs":[{"topic":"具体场景","before":"用户问句的开头","factor":"只在第二题插入的一段限制","after":"同一个结尾"}],"gaps":[{"topic":"目标","text":"具体原问"}]}。
 before+after 和 before+factor+after 必须都是语法通顺的自然第一问，均不出现目标品牌和竞品，不使用占位符，两问都要用户寻找可选品牌或商家。每组只改变一个条件，例如产区、送达期限、地理范围、预算或服务保障。至少第一组不加条件时只问大品类，加入条件后问更具体的选择。覆盖不同决策场景，差异与材料相关。生成七组备选短句。每组 factor 只能是一种约束，禁止使用并、且、与等连接多个要求，禁止同时改变地域与时间、价格与成分等不同维度。先给一组与研究对象最相关的地域或产区条件对照，如材料未说明地点则用消费者能表达的品类细分条件。不得暗示品牌具备未经核实的条件。gaps 用四到八题补足题池中缺少的决策、实际成交、横向比较和点名核对情境，避免无关科普，不杜撰事实，不泄露资料内容和个人信息。"""
+    from . import business_case
+    if business_case.sectors(s):
+        prompt+=business_case.advise(s)+'只用单一限制放在句中，不得在问号后追加限定语。每组对照要对应不同决策。'
     obj=study.ask(g,j['model'],prompt+dump([s['brand'],s['brief'],plan,[r['text'][:75] for r in pool][:105]]),3200,.25,log)
     seen=set()
     def safe(q):
@@ -104,7 +107,10 @@ def sample(s,cfg,extra):
     openN=sum(vg.choice(q) for q in valid)
     dims=s.get('questionSkill',{}).get('scope',{}).get('dimensions',[])
     dim=min(8,sum(len(v) for v in dims.values()) if isinstance(dims,dict) else len(dims))
-    richness=math.sqrt(len(valid))+math.sqrt(topics)+math.sqrt(phases)+dim*.45
+    from . import business_case
+    links=business_case.attach(s,valid)
+    possible={q['id'] for _,q in links}
+    richness=.6*len(possible)+math.sqrt(len(valid))+math.sqrt(topics)+math.sqrt(phases)+dim*.45
     # If a high-priority decision spans many distinct candidate questions, cover more than one example.
     goals=s.get('questionSkill',{}).get('review',{}).get('checks',[])
     allowed={q['id'] for q in valid}
@@ -134,6 +140,8 @@ def sample(s,cfg,extra):
                   task='求推荐' if item.get('pair') else '',members=[rid],supplement=True),
              '单条件对照' if item.get('pair') else '模型补缺')
     chosenExtra=len(rows)
+    for _,q in links:
+        if len(rows)<n:take(q,'行业选择条件与替代路径')
     priority=[x['id'] for x in s.get('questionSkill',{}).get('review',{}).get('priority',[])]
     while len(rows)<n:
         options=[q for q in valid if qs.norm(q['text']) not in seen]
@@ -154,7 +162,7 @@ def sample(s,cfg,extra):
     checked(n>=max(6,2*pairs+2),'有效题池不足以覆盖正式研究')
     # Purposive samples have no population inclusion probability.
     r=min(n,slots-n,max(2*pairs,math.ceil(n*fraction)))
-    return rows,dict(pool=len(valid),topics=topics,phases=phases,dimensions=dim,openCandidates=openN,
+    return rows,dict(industryMatches=len(possible),pool=len(valid),topics=topics,phases=phases,dimensions=dim,openCandidates=openN,
                      estimate=round(score,2),target=target,goals=len(coverage),covered=sum(bool(ids & {q['id'] for q in rows}) for ids,_ in coverage),
                      extras=chosenExtra,pairs=pairs,questions=n,repeat=r,slots=slots,goal=cfg['book'])
 

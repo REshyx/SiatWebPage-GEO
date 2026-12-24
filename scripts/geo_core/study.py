@@ -86,9 +86,14 @@ def discover(g,s,log):
     info = {k:s.get(k) for k in ('brand','products','brief','goal','exclude','material','region','store','aliases','counter','matter')}
     if s.get('mission',{}).get('state')=='running':
         info['本轮关注']=s['mission']['focus']
-    obj = ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump(info),2200,.2,log)
+    from . import business_case as case
+    if s.get('v6'):prompt+=case.DISCOVER
+    obj = ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump(info),3100,.2,log)
     checked(isinstance(obj.get('brief'),str) and obj['brief'].strip(),'简述缺失')
-    return dict(brief=obj['brief'][:800], lines=[{k:str(r.get(k,''))[:180] for k in ('name','basis','uncertain')}
+    fields={}
+    if s.get('v6'):
+        fields.update(decisionContexts=case.sector(obj,info),contextProfile=digest([s.get(k) for k in ('brand','products','sourceHash','region')]+[obj['brief'][:800]]))
+    return dict(**fields,brief=obj['brief'][:800], lines=[{k:str(r.get(k,''))[:180] for k in ('name','basis','uncertain')}
             for r in obj.get('lines',[]) if isinstance(r,dict)][:10], gaps=[str(r)[:120] for r in obj.get('gaps',[])][:8])
 
 

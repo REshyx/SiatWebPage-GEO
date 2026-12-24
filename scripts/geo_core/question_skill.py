@@ -89,6 +89,8 @@ def run(g,s,j,log):
     if j.get('mission'):
         context.update(focus=s['mission']['focus'])
     if kind=='qScope':
+        from . import business_case
+        if business_case.sectors(s):context.update(business_case.context(s))
         obj=ask(g,s,j,log,'scope',dict(context,brief=s['brief']),
                 '{"brief":"给出题者的独立业务简述，300字内","hypothesis":"客群、触发、条件组合和关联假设，300字内","test":"可观察的判断及反例","unknown":"证据不足处","plan":[{"target":"研究判断","weight":5,"why":"投入依据"}],"dimensions":{"people":["客群"],"triggers":["触发情境"],"criteria":["选择条件"]}}。每个维度列出至多五条短语，逐字摘自 hypothesis。plan 按研究目标建议 1 至 8 项观察任务与相对优先级（1 到 10 整数），勿估计人群比例。',2200,.3)
         result={k:string(obj,k,800) for k in ('brief','hypothesis','test','unknown')}

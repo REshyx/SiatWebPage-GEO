@@ -3,7 +3,7 @@ import os,re
 from . import vl_search as vl, inquiry as iq, research_agents as agents, study, standard, folio
 from .study import checked,digest,dump,now
 
-JOBS=vl.JOBS+('geoPlan','geoEditor','geoJudge','geoAnalyse','geoWrite','geoProof','geoArt','geoPrint','geoProbe')
+JOBS=vl.JOBS+('geoPlan','geoEditor','geoJudge','geoAnalyse','geoWrite','geoProof','geoArt','geoTaste','geoPrint','geoProbe')
 VOLUMES={'insight':'提问洞察报告','strategy':'GEO 总体策略报告'}
 BATCH=6
 
@@ -126,6 +126,10 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
                 jobs.append(w.make('geoProof',run=run,book=book))
             if full(s) and not d.get('art'):
                 jobs.append(w.make('geoArt',run=run,book=book))
+            if b.get('workbenchStudy') and b.get('visualReview') and not d.get('visualVerdict'):
+                from .visual_review import enabled
+                checked(enabled(w.G),'视觉模型配置变化，请重新核对')
+                jobs.append(w.make('geoTaste',run=run,book=book,model=w.G.VISION_MODEL))
     if books and b.get('delivery'):
         for job in jobs:
             if job['kind'] in ('geoEditor','geoWrite','geoProof','geoArt'):
@@ -162,7 +166,7 @@ def blocked(s,j):
         p=s.get('geoPending',{}).get(j['run'])
         return (not p or any(x['kind']=='geoJudge' and x['run']==j['run'] and x['state']!='done' for x in s['cells'])
                 or k=='geoAnalyse' and j['slot'] not in p['plans'])
-    if k in ('geoEditor','geoWrite','geoProof','geoArt','geoPrint'):
+    if k in ('geoEditor','geoWrite','geoProof','geoArt','geoTaste','geoPrint'):
         if not any(x['id']==j['run'] for x in s.get('researchRuns',[])):
             return True
         d=s.get('geoDrafts',{}).get(j['run']+j['book'],{})
@@ -170,6 +174,7 @@ def blocked(s,j):
             return False
         if k=='geoWrite':
             return not d.get('plan')
+        if k=='geoTaste':return not d.get('art') or not d.get('proof')
         if s.get('v6') and k in ('geoArt','geoPrint') and not d.get('proof'):
             return True
         return (not d.get('text') or k=='geoPrint' and full(s) and not d.get('art'))
@@ -238,7 +243,7 @@ def finish(s,j,p):
 def execute(g,s,j,log):
     from . import research_book as rb
     k=j['kind']
-    if k in ('geoEditor','geoWrite','geoProof','geoArt','geoPrint'):
+    if k in ('geoEditor','geoWrite','geoProof','geoArt','geoTaste','geoPrint'):
         checked(os.getenv('GEO_V3_REPORT','on')=='on','报告已暂停')
     if k=='geoJudge':
         return iq.judge(g,s,j,log)
@@ -271,6 +276,9 @@ def execute(g,s,j,log):
         return book_review.review(g,s,r,j,draft['text'],log)
     if k=='geoArt':
         return rb.design(g,s,r,j,draft['text'],log)
+    if k=='geoTaste':
+        from . import visual_review
+        return visual_review.inspect(g,s,r,j,draft,log)
     return rb.render(s,r,j['book'],draft)
 
 
@@ -288,12 +296,12 @@ def merge(w,c,s,j,result):
         p['plans' if k=='geoPlan' else 'finished'][j['slot']]=result
         if len(p['finished'])==len(units(p['keys'],p['depth'])):
             finish(s,j,p)
-    elif k in ('geoEditor','geoWrite','geoProof','geoArt'):
+    elif k in ('geoEditor','geoWrite','geoProof','geoArt','geoTaste'):
         d=s.setdefault('geoDrafts',{}).setdefault(j['run']+j['book'],{})
         if k=='geoProof':
             d.update(text=result['text'],proof=result['proof'])
             return
-        d[{'geoWrite':'text','geoArt':'art','geoEditor':'plan'}[k]]=result
+        d[{'geoWrite':'text','geoArt':'art','geoEditor':'plan','geoTaste':'visualVerdict'}[k]]=result
     else:
         snap,html,pdf=result
         if snap.get('quality'):

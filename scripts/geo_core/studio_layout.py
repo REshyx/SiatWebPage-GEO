@@ -487,6 +487,16 @@ def decisions(b,s,t,r):
     title='先做什么，什么情况下暂停' if d['plan'] else '哪些问法值得拿到现场验证'
     b.section_start('行动建议' if d['plan'] else '验证设计',title)
     b.lead(t['close'])
+    angles=t.get('rationale',{})
+    if d['plan'] and angles and any(angles.values()):
+        for k,head in [('reason','为何先做这一项'),('counter','另一种解释'),('check','开始前查什么')]:
+            if angles.get(k):
+                b.sub(head)
+                b.para(angles[k]+'。',11.6,19.5,after=9)
+        b.sub('单独记录选择结果')
+        b.para(t['pilot']['metric'],11.6,19.5,after=12)
+        b.note('此处为拟议试验。模型排序、点击与经营结果分别记录，未经核对的条件不得写成承诺。')
+        return
     facts=book_review.records(s)
     if facts['facts']:
         b.sub('可以核实到哪一步')
@@ -553,7 +563,7 @@ def appendix(b,d):
         b.y+=11
     b.cover_targets=[(box,positions[k]) for box,k in b.map_links]
 
-def render(s,r,book,draft):
+def render(s,r,book,draft,preview=None):
     text=draft['text']
     art=vg.composition(draft['art'],book=='strategy',(s.get('products') or '')+' '+(s.get('brief') or ''))
     cfg=draft.get('delivery') or {}
@@ -561,7 +571,7 @@ def render(s,r,book,draft):
     if proof:checked(proof['after']==digest(text),'审校后正文发生变化')
     stamp=now()
     title=research_flow.VOLUMES[book]
-    from . import field_layout,source_audit6
+    from . import field_layout,source_audit6,business_case as case
     audit=source_audit6.current(s)
     d=vg.scene(s,art,book=='strategy')
     checked(d['first'] and len(d['first'])==r['first'],'首答范围变化，请更新研究')
@@ -569,6 +579,11 @@ def render(s,r,book,draft):
     day=stamp[:10].replace('-','.')
     b=Issue(s['brand'],title,evidence_title(d,text),day,'GEO   /   '+day,title)
     b.d=d
+    b.proof_capture=preview
+    b.critic=draft.get('visualVerdict',{})
+    if b.critic.get('concern') in ('contrast','hierarchy'):
+        d['muted']=mix(d['muted'],'111827',.30)
+        d['ink']=mix(d['ink'],'090F19',.18)
     d['interpretations']=text.get('interpretations',{})
     rows=text['sections']
     focus=cfg.get('pages',22)
@@ -576,8 +591,10 @@ def render(s,r,book,draft):
         preflight.cover_candidates(b,d,art)
         opening(b,text,r)
         if d['plan']:roadmap(b,text)
+        case.field_notes(b,s,text,audit)
         comparison(b,text)
         field_layout.pair_page(b,s)
+        case.evidence_page(b,s,audit)
         field_layout.checks(b,audit)
         order=['strategy','evidence','recall','special','behavior','roles'] if d['plan'] else ['behavior','recall','roles','special','evidence','strategy']
         allowed=[k for k in order if k in r['keys'] and (k!='special' or d['pairs'])]
@@ -606,7 +623,8 @@ def render(s,r,book,draft):
     pins=[k for k in pins if k in s.get('blackboard',{}).get('versions',{})]
     issues=assurance.evaluate(s,r,text,book) if r.get('workbenchVersion') else []
     checked(not issues,'成品核对未通过，'+ '、'.join(issues))
-    quality=dict(editorial='6.1.2',coverTitle=b.subtitle,coverProofs=art.get('proofs',[]),regression=issues,pilot=text.get('pilot'),version=assurance.REV,visual=visual,evidence=evidence,checksHash=digest(audit['rows']),
+    from .visual_review import page_checks
+    quality=dict(aesthetics=page_checks(b,visual,b.critic,art.get('edition')),editorial=case.VERSION,industry=case.sectors(s),choice=draft.get('plan',{}).get('choice',{}),sourceDepth=case.evidence_summary(audit),coverTitle=b.subtitle,coverProofs=art.get('proofs',[]),regression=issues,pilot=text.get('pilot'),version=assurance.REV,visual=visual,evidence=evidence,checksHash=digest(audit['rows']),
                  chosen=art.get('edition',''),candidates=art.get('candidates',{}),checks=len(audit['rows']))
     return dict(quality=quality,pinned=pins,layout='research-v2',composition='feature-4',sourceAudit=audit,fieldDesign=s['manifests'][-1].get('fieldDesign'),delivery=cfg,title=title,at=stamp,research=r,article=text,
                 artwork=art,proof=proof,stats=dict(first=r['first'],valid=r['valid'],repeat=r['repeat']),

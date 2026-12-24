@@ -26,6 +26,9 @@ def research_basis(s):
     # Never change the scope seal used by the authorization layer. Ignore only its display alias.
     sel=s.get('_scope')
     fields={k:s.get(k) for k in ('brand','goal','brief','aliases','region','pool','answers','manifests','signals','sourceHash','geoExtras')}
+    if s.get('decisionContexts'):
+        from . import business_case
+        fields['decisionContexts']=business_case.sectors(s)
     if s.get('v6') and sel:
         identity={k:sel.get(k) for k in ('profile','businessKey','batches','groups','positions','annotations','protocols','since','until')}
         identity['platforms']=sorted(sel.get('platforms',[]))

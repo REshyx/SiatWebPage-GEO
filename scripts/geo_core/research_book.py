@@ -54,7 +54,8 @@ def write(g,s,r,j,log,plan):
 synthesis 使用至少两条不同证据（只有一条时除外），所有正文段落必须提供新信息。"""
     if s.get('v6'):
         from . import book_review
-        prompt+=book_review.context(s,r,j['book'])
+        from . import business_case as case
+        prompt+=book_review.context(s,r,j['book'])+case.editorial(s,plan,j['book'])
         if j['book']=='strategy':
             prompt+='封面和开篇点名最先试验的品类或服务、一个真实决策问题和暂缓的投入。避免泛称补证、建立信任。区分访客、咨询、下单和履约。分析对照、具体替代选择、证据缺陷和可执行的触点改动。给出可粘贴的用户问答示范，只说已经证实的事实或给核对步骤。'
         else:
@@ -69,11 +70,12 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
         cfg=j['delivery']
         data['editorialQuestion']=cfg['focus']
         target=max(len(r['keys']),min(12,cfg['pages']-5-len(r['keys'])))
+        if s.get('decisionContexts'):target=min(target,max(len(r['keys']),len(s['decisionContexts'])+4))
         prompt+='本册优先围绕editorialQuestion。按篇幅预算建议写%d章，证据不足时每个方向只写一章，不重复。'%target
     if s.get('v6'):
         prompt+='统一区分策略与洞察。所有正文段落必须使用中文逗号、句号和问号，短句之间完整断句。每小段均以句号或问号收尾。'
         if j['book']=='strategy':
-            prompt+='每个标题都是具体业务决策，正文重点交代为什么这样分配资源、先服务哪类客户、优先在哪种页面做何改动、最小方案如何交付和验收，不要全篇只讲核验风险。各章优先级要有区别。'
+            prompt+='每个标题聚焦具体业务决策，正文重点交代为什么这样分配资源、先服务哪类客户、先核对什么原件、如何用两版选择材料做单一条件对照。未确认业务渠道前先做现场测试，不得假设现有入口、系统或交易能力，不要全篇只讲核验风险。各章优先级要有区别。'
         else:
             prompt+='从找选择到验证再到下单，按客户决策的难点安排案例。每章最后围绕一句不同的访谈追问来验证需求，避免重复投放、停手、先核验等营销方案。'
     prompt+='每章的 body、contrast、next 各为三个连贯的小段落，每个小段落约七十个汉字。每个字段至少一百五十个汉字，各章合计至少四百五十字。'
