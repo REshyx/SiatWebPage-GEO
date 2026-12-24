@@ -283,6 +283,7 @@ def capture(c,s,b,begin):
         grant['actor']=s.get('_actor','system')
         grant['scope']=s.get('brand','')
         if s.get('_scope'):
+            checked(s.get('activeScope')==s['_scope']['id'],'未冻结本次样本')
             grant['selection']=s['executionScope']=s['_scope']['id']
             grant['evidence']=s['_scope']['groups']['primary']
         c.execute('INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)',
@@ -311,7 +312,7 @@ def reduce(w,c,p,s,b):
     track=a in ('deliveryResearch','researchTask','geoRun','geoResume')+w.board.ACTIONS+w.board.NATIVE or (a.startswith('lab') and a!='label')
     if scope.scoped(a):
         sel=scope.current(s)
-        if sel and not s.get('activeScope') and a not in ('review','demandHandoff'):
+        if sel and not s.get('activeScope'):
             scope.select(c,s,sel)
         scope.focus(s)
     if track:

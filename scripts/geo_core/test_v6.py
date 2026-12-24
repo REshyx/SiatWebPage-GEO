@@ -132,6 +132,16 @@ class Project(TestCase):
         self.assertEqual(len(self.read()['answers']),2)
 
 
+    def test_initial_review_pins_default_scope(self):
+        self.one()
+        self.cmd('review',calls=1)
+        s=self.read()
+        self.assertEqual(s['selections'][0]['id'],s['grants'][-1]['selection'])
+        with patch.object(w.f,'ask',return_value={'rows':[[0,'未提及','','原答未提及',[],'结束','']]}):
+            w.drain(self.p.name)
+        self.assertEqual(self.read()['status'],'done')
+        self.assertTrue(next(iter(self.read()['answers'].values()))['reviewed'])
+
     def test_scope(self):
         self.one()
         self.one()

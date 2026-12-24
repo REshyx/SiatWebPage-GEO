@@ -47,7 +47,17 @@ def request(s,key):
 
 def current(s):
     if s.get('activeScope'):
-        return next(x for x in s['selections'] if x['id']==s['activeScope'])
+        saved=next((x for x in s.get('selections',[]) if x['id']==s['activeScope']),None)
+        if saved:
+            return saved
+        grant=next((g for g in reversed(s['grants']) if g.get('selection')==s['activeScope']),{})
+        ids=grant.get('evidence',[])
+        if ids:
+            batches={s['answers'][k]['batchId']:'primary' for k in ids}
+            candidate=define(s,dict(batches=batches))
+            checked(candidate['id']==s['activeScope'] and candidate['groups']['primary']==ids,'需核对任务样本，不能自动扩大研究范围')
+            return candidate
+        raise ValueError('任务所用的证据范围不可用')
     last=next((m for m in reversed(s['manifests']) if m.get('started') and m.get('purpose')!='supplement'
                and any(a['batchId']==m['id'] for a in s['answers'].values())),None)
     if last:
