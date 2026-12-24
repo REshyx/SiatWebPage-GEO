@@ -8,9 +8,9 @@
     每次研究分别确定主样本、对照与补充，锁定所用证据和判读版本。
     扁平化指提问洞察、AI 召回、品牌与竞品、信源研究、优化策略、专项拓展研究共用项目事实，可单独开展或组合。
     图标旁的 V1、V2、V3 是各项研究的成果版本示例。各方向可单独刷新并保留历史版本。
-    单项研究和组合研究都可采用多 Agent 协同与迭代训练，利用反馈改进 Agent，并在后续任务中验证效果。
+    单项研究和组合研究都可采用多 Agent 协同与迭代训练，将缺陷记录为评测样例，用独立项目复验新版本。模型表现与经营反馈分别记录。
     专项拓展研究位于最右侧，虚线框和省略号表示能按需增设研究方向，排列不代表执行顺序。
-    共享黑板按适用范围采用成果，引用锁定具体版本。研究支撑面向平台的内容生产和面向客户的交付中心。
+    共享黑板按适用范围采用成果，引用锁定具体版本。研究支撑面向平台的内容生产和面向客户的交付中心。发布前核对事实与适用范围，签发前复核结论并逐页渲染检查。提问洞察和总体策略可分别委托，专项按需添加。
     橙色虚线表示反向驱动。监测缺对照、创作缺依据或报告缺证据时，回到研究，先查已有资料和原答。证据够用就复核判读或重算。
     仍缺企业证明时回到品牌与资料补原件，缺平台观测时回到提问与采集，经授权再定向补问、补采或同题复测。
     新证据入库后，复核受影响的结论，已签发报告保留原版本。图中箭头表示证据与需求的流向，各项工作可按需开始。
@@ -188,7 +188,7 @@
       <use xlink:href="#geo-monitor" transform="translate(630 279) scale(.48)"/>
       <text x="698" y="315" class="label">GEO 监测</text>
       <text x="726" y="345" class="center note">保存快照，对比同题表现</text>
-      <text x="726" y="367" class="center small">只读已有观测</text>
+      <text x="726" y="367" class="center small">只读观测，经营结果另计</text>
       <path class="line" d="M639 380v52" marker-end="url(#geo-tip)"/>
       <text x="628" y="412" text-anchor="end" class="blue">按需读取快照</text>
       <path class="back" d="M810 380v52" marker-end="url(#geo-back)"/>
@@ -199,8 +199,9 @@
     <g id="research">
       <rect x="40" y="434" width="800" height="226" rx="16" fill="#f0f7ff" stroke="#83b7e4" stroke-width="1.5"/>
       <text x="64" y="470" class="label blue" style="font-size:24px">GEO 研究</text>
-      <text x="210" y="469" class="blue" style="font-size:18px">各方向可独立开展，也可组合</text>
-      <text x="814" y="469" class="blue" style="font-size:18px" text-anchor="end">多 Agent 协同与迭代训练</text>
+      <text x="210" y="469" class="blue" style="font-size:18px">各方向独立研究，按需组合</text>
+      <text x="814" y="455" class="blue bold" style="font-size:16px" text-anchor="end">多 Agent 协同与迭代训练</text>
+      <text x="814" y="477" class="small blue" text-anchor="end">缺陷入样例，独立项目复验</text>
       <path d="M64 487H816M64 608H816" stroke="#c3dbf1"/>
 
       <g id="directions" class="center">
@@ -264,14 +265,14 @@
       <rect x="40" y="704" width="380" height="96" rx="13" class="card"/>
       <use xlink:href="#geo-media" transform="translate(60 722) scale(.68)"/>
       <text x="157" y="734" class="label">内容生产</text>
-      <text x="157" y="759" class="note">面向平台的图文与视频</text>
-      <text x="157" y="783" class="warm small">文案缺少品牌证明</text>
+      <text x="157" y="759" class="note">图文与视频 · 发布前核对事实</text>
+      <text x="157" y="783" class="warm small">缺品牌证明，回查原件</text>
 
       <rect x="460" y="704" width="380" height="96" rx="13" class="card"/>
       <use xlink:href="#geo-book" transform="translate(482 721) scale(.68)"/>
       <text x="577" y="734" class="label">交付中心</text>
-      <text x="577" y="759" class="note">面向客户的简报与报告</text>
-      <text x="577" y="783" class="warm small">报告缺少某平台的原答</text>
+      <text x="577" y="759" class="note">洞察、策略与按需添加的专项</text>
+      <text x="577" y="783" class="warm small">签发前核对结论与逐页版面</text>
     </g>
     <!-- 橙线自下而上。先用现有证据，仅将未解决的缺口送回相应入口。 -->
     <g id="evidence-review">

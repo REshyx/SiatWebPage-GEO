@@ -1,0 +1,143 @@
+"""Output quality checks on the actual report, independent of the copywriting model."""
+from . import folio
+from .study import checked
+
+def contrast(a,b):
+    def lum(c):
+        def channel(v):
+            x=v/255
+            return x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4
+        return .05+sum(channel(x)*m for x,m in zip(bytes.fromhex(c),(.2126,.7152,.0722)))
+    x,y=lum(a),lum(b)
+    return max(x,y)/min(x,y)
+
+# Editorial reference palettes. The profile functions, question count and marks are project specific.
+STYLES={
+    'nocturne':('dark','0B2343','FCFBF6','FFAB54','64D8EC',['15568C','C05920','197B91','3D5B97']),
+    'mineral':('light','F8F7EF','103D3E','B55221','1F706E',['135758','B55221','35757A','6C8874']),
+    'linen':('light','FBF6EF','262938','B34624','236A78',['176571','A84C28','B34E26','206879'])}
+
+def select_style(art,projection,plan,source,loop):
+    if not art.get('palette'):return dict(art,projection=projection,paper=art.get('paper','light'))
+    preferred=('nocturne' if plan else 'linen') if loop and not source else 'mineral' if source else ''
+    scores={}
+    for name,(paper,bg,ink,warm,cool,palette) in STYLES.items():
+        diff=sum(abs(x-y) for x,y in zip(bytes.fromhex(warm),bytes.fromhex(cool)))
+        score=min(contrast(bg,ink),12)/4+min(contrast(bg,warm),contrast(bg,cool),5)+min(2,diff/150)
+        score+=int(art.get('paper')==paper)+4*(name==preferred)+int(plan and paper=='dark')
+        score+=int(projection=='flow' and name=='mineral')+int(projection=='orbit' and name!='mineral')
+        scores[name]=round(score,2)
+    name=max(scores,key=scores.get)
+    style=STYLES[name]
+    colors=style[-1] if preferred else art['palette']
+    return dict(art,edition=name,paper=style[0],palette=colors,projection=projection,candidates=scores)
+
+def cover_candidates(b,d,art):
+    """Draw independent cover proofs with identical observations. Penalize collisions and cropped labels."""
+    from . import book_graphics as vg
+    if not art.get('candidates'):
+        return vg.cover(b,d,art)
+    proofs=[]
+    for name,score in art['candidates'].items():
+        layout=art['projection']
+        if name!=art['edition']:
+            layout='orbit' if layout=='flow' else 'flow'
+        proof=dict(art,projection=layout,paper=STYLES[name][0],edition=name,palette=STYLES[name][-1])
+        gallery=type(b)(b.brand,b.title,b.subtitle,b.date,b.edition,b.series)
+        vg.cover(gallery,d,proof)
+        ops=gallery.pages[0][1]
+        cuts=sum(x[0]=='text' and x[3].endswith('…') for x in ops)
+        cropped=sum(x[0]=='text' and (x[1]<3 or x[1]+folio.measure(x[3],x[4],x[6])>folio.W-3) for x in ops)
+        # Count actual silhouette spans at points along the data drawing.
+        shapes=[v[1] for v in ops if v[0]=='poly' and len(v[1])>375]
+        ys=[y for shape in shapes for x,y in shape]
+        span=(max(ys)-min(ys)) if ys else 0
+        penalty=20*cropped+cuts*2+max(0,200-span)*.006+max(0,span-440)*.02
+        proofs.append((score-penalty,proof,gallery))
+    _,win,gallery=max(proofs,key=lambda v:v[0])
+    art.update(edition=win['edition'],projection=win['projection'],paper=win['paper'],
+               proofs=[dict(style=a['edition'],projection=a['projection'],score=round(n,2)) for n,a,g in proofs])
+    b.pages=gallery.pages
+    b.operations=gallery.operations
+    b.y=gallery.y
+    b.map_links=gallery.map_links
+
+def audit_pages(book,pdf):
+    """Open the completed PDF, render every page and measure ink, margins and label geometry."""
+    from . import folio as f
+    try:
+        import pypdfium2 as engine
+    except ImportError:
+        engine=None
+    checked(pdf.startswith(b'%PDF') and pdf.rstrip().endswith(b'%%EOF'),'PDF 文件未完整生成')
+    doc=engine.PdfDocument(pdf) if engine else None
+    sparse=[]
+    issues=[]
+    densities=[]
+    try:
+        if doc is not None:checked(len(doc)==len(book.pages),'PDF 页数与排版不符')
+        for n,(title,ops) in enumerate(book.pages,1):
+            labels=[]
+            for i,op in enumerate(ops):
+                if op[0]=='link':checked(1<=op[-1]<=len(book.pages),'报告跳转页码错误')
+                if op[0]!='text':continue
+                _,x,y,t,size,color,bold=op
+                if not t.strip():continue
+                right=x+f.measure(t,size,bold)
+                if x<-.5 or right>f.W+.5 or y<0 or y+size>f.H:issues.append((n,i,'edge',0))
+                for left,top,r,sz,idx in labels:
+                    overlap=min(right,r)-max(left,x)
+                    vertical=min(y+size,top+sz)-max(top,y)
+                    if vertical>min(sz,size)*.52 and overlap>2.4:
+                        issues.append((n,i,'clash',idx))
+                labels.append((x,y,right,size,i))
+            checked(labels,'报告出现空白页')
+            if n>2 and max((top for x,top,r,sz,i in labels if 60<top<780),default=0)<315:sparse.append(n)
+            if doc is not None:
+                page=doc[n-1]
+                try:
+                    bitmap=page.render(scale=.48,grayscale=True)
+                    try:
+                        pixels=bytes(bitmap.buffer)
+                        dark=sum(pixels.count(i) for i in range(0,185))
+                        density=round(dark/len(pixels),4)
+                        checked(density>.0004,'成品渲染出现空白页')
+                        densities.append(density)
+                    finally:bitmap.close()
+                finally:page.close()
+    finally:
+        if doc is not None:doc.close()
+    return dict(renderer='PDFium' if engine else 'vector',pages=len(book.pages),rendered=len(densities),
+                sparse=sparse,ink=densities,issues=issues)
+
+def repair(book,issues):
+    for n,i,kind,j in issues:
+        ops=book.pages[n-1][1]
+        _,x,y,t,size,color,bold=ops[i]
+        if kind=='edge':
+            size=min(size,(folio.W-8)/max(1,folio.measure(t,1,bold)))
+            x=max(3,min(x,folio.W-3-folio.measure(t,size,bold)))
+            y=max(1,min(y,folio.H-size-1))
+            ops[i]=('text',x,y,t,size,color,bold)
+        else:
+            left,right=sorted((j,i),key=lambda k:ops[k][1])
+            _,xx,yy,tt,zz,cc,bb=ops[left]
+            available=ops[right][1]-xx-3
+            if available>=folio.measure(tt,8.4,bb):
+                ops[left]=('text',xx,yy,tt,min(zz,available/folio.measure(tt,1,bb)),cc,bb)
+            elif abs(yy-y)>3:
+                lower=max([i,j],key=lambda k:ops[k][2])
+                op=list(ops[lower]);op[2]+=4;ops[lower]=tuple(op)
+
+def publish(b,pdf,html):
+    with folio.LOCK:
+        first=audit_pages(b,pdf)
+        report=first
+        for _ in range(2):
+            if not report['issues']:break
+            repair(b,report['issues'])
+            html,pdf=folio.draw(b)
+            report=audit_pages(b,pdf)
+        report['repairs']=len(first['issues'])-len(report['issues'])
+        checked(not report['issues'],'排版出现冲突，需重新排版 '+str(report['issues'][:2]))
+        return html,pdf,report

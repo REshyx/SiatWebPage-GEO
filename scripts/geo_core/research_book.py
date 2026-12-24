@@ -55,6 +55,10 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
     if s.get('v6'):
         from . import book_review
         prompt+=book_review.context(s,r,j['book'])
+        if j['book']=='strategy':
+            prompt+='封面和开篇点名最先试验的品类或服务、一个真实决策问题和暂缓的投入。避免泛称补证、建立信任。区分访客、咨询、下单和履约。分析对照、具体替代选择、证据缺陷和可执行的触点改动。给出可粘贴的用户问答示范，只说已经证实的事实或给核对步骤。'
+        else:
+            prompt+='由原问中的具体限制切入。保留原问的生活情境。每章围绕不同的用户选择，呈现至少一组依据明确的对照。不可从模拟题推测心理、消费频率或需求规模。聚焦用户访谈和能推翻假设的回答。'
     allowed=dump(r['keys'])
     ids=sorted(seen)
     prompt=prompt.replace('["E01","E02"]',dump(ids[:2]))

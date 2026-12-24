@@ -60,12 +60,13 @@ def build(s):
     for x in brand.reader(s):
         seen[x['qid']][x['model']]=x['code']
     rows=[]
+    from .book_graphics import choice
     for q in s['pool']:
         text=q['text']
         named=bool(q.get('named',study.named(s,text)))
         task=q.get('task') or q.get('phase','待核')
         use='排除性对照' if re.search('除了|排除|不要推荐|不考虑',text) else '点名核实' if named else (
-            '开放选择' if task in ('求推荐','选店') else '比较' if task in ('比较','对比') else '其他')
+            '开放选择' if (choice(q) if s.get('v6') else task in ('求推荐','选店')) else '比较' if task in ('比较','对比') else '其他')
         rows.append(dict(id=q['id'],text=text,task=task,topic=q.get('intent') or '待核',origin=q.get('origin','未登记'),
                          named=named,use=use,selected=q['id'] in selected,answers=seen[q['id']]))
     public=[dict(source=v['channel'],text=t) for v in s.get('signals',[]) for t in v.get('items',[])]

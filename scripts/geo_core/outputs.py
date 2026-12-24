@@ -120,7 +120,10 @@ def register(c,s):
         if x['kind']=='报告':
             import json
             snap=json.loads(c.execute('SELECT snapshot FROM reports WHERE project_id=? AND id=?',(s['project'],x['id'])).fetchone()[0])
-            refs['research']=[k for k in versions if k in dump(snap)]
+            refs['research']=snap['pinned'] if 'pinned' in snap else [k for k in versions if k in dump(snap)]
+            if snap.get('quality'):
+                refs['researchBasis']=snap['research']['hash']
+                refs['checks']=snap['quality']['checksHash']
             sections=(snap.get('article') or {}).get('sections',[]) if isinstance(snap.get('article'),dict) else []
             sections=snap.get('chapters') or sections
             if isinstance(sections,dict):
@@ -265,6 +268,13 @@ def affected(s):
         for k,v in baseline.get('answers',{}).items():
             if k not in s['answers'] or digest(s['answers'][k]['answer'])!=v:
                 hard.append('原答校验失败 '+codes.get(k,k))
+        if baseline.get('checks') and s.get('answers'):
+            from .source_audit6 import current as audited
+            subset={k:a for k,a in s['answers'].items() if k in baseline['answers']}
+            rows=audited(dict(s,answers=subset,_codes=codes))['rows']
+            if digest(rows)!=baseline['checks']:
+                changes.append('原页核验已更新')
+                changed.extend(v['code'] for v in rows if v['code'] not in changed)
         if profile_changed(s,item,baseline):
             changes.append('品牌或授权资料有新版')
         board=s.get('blackboard',{})

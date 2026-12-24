@@ -43,6 +43,10 @@ def frame(s):
     journal=s.get('journal',[])
     ledger=s.get('ledger',[])
     pages={x['url']:x for x in ledger if x['op']=='page' and x.get('url') and x.get('excerpt')}
+    from . import book_graphics,source_audit6
+    verified=source_audit6.current(s)['rows'] if s.get('v6') and s.get('fieldChecks') else []
+    for v in verified:
+        pages.setdefault(v['url'],dict(excerpt=v['quote'],at=v.get('at','')))
     facts={x['name']:x['text'][:300] for x in journal if x['kind']=='fact'}
     for l in s.get('labs',[])+s.get('supplements',[]):
         for x in l.get('pages',{}).values():
@@ -84,7 +88,7 @@ def frame(s):
                     mismatch.append('truncated')
         role=a.get('label') if a.get('reviewed') and not a.get('truncated') and a.get('label') in study.LABELS[:5] else ''
         rows.append(dict(code=code,id=k,qid=a['qid'],question=a['question'],topic=q.get('intent') or '未分组',
-            named=bool(named),task=task,choice=not named and task in ('选店','求推荐'),provider=a.get('provider',''),
+            named=bool(named),task=task,choice=book_graphics.choice(dict(q,named=named,text=a['question'])) if s.get('v6') else not named and task in ('选店','求推荐'),provider=a.get('provider',''),
             model=a['model'],platform=study.short(a['model']),protocol=a.get('protocol',''),search=a.get('searchMode',''),mode=a.get('mode',''),
             at=a.get('at',''),kind=a['kind'],parent=codes.get(a.get('parent'),''),diff=mismatch,
             truncated=bool(a.get('truncated')),answer=text,sha=a['sha'],full=s['brand'] in text,
@@ -96,6 +100,11 @@ def frame(s):
                ('bank',('source','date','cluster','count')),('signal',('qid','source','priority')),('publish',('date','url','work'))]}
     from . import positions
     obs=[x for x in positions.jobs(s) if x['kind'] in ('collect','repeat')]
+    if s.get('v6'):
+        feedback['verification']=dict(Counter(x['level'] for x in verified))
+        feedback['trials']=[dict(report=x['report'],date=x['at'],event=x['review']['pilot']['event'],
+              scope=x['scope']) for x in s.get('qualityHistory',[]) if (x.get('review',{}).get('pilot') or {}).get('event')
+              and x.get('scope')==s.get('_scope',{}).get('id')][-8:]
     return dict(version=VERSION,brand=s['brand'],aliases=s.get('aliases') or [],region=s.get('region',''),
                 facts=facts,feedback=feedback,rows=rows,quality=dict(attempts=sum(bool(j.get('attempt')) for j in obs),
                 failed=sum(j['state']=='failed' for j in obs),expected=sum(m.get('calls',0) for m in s.get('manifests',[]) if m.get('started')),
@@ -301,7 +310,7 @@ def reference(c,s,fid):
     roles=Counter((marks.get(x['code'],{}).get('role',{}).get('label') or x['role'] or '待核') for x in choice)
     readings={k:dict(Counter(v[k]['label'] for v in marks.values() if k in v)) for k in TASKS}
     pairs=[x for x in f['rows'] if x['kind']=='repeat']
-    return dict(id=fid,title=f['title'],at=f['at'],seal=digest([f['rows'],f['marks']]),valid=len(first),
+    return dict(id=fid,title=f['title'],at=f['at'],feedback={k:f.get('feedback',{}).get(k,[]) for k in ('trials','verification','metric','site')},seal=digest([f['rows'],f['marks']]),valid=len(first),
                 choiceRoles=dict(roles),reviewGroups=readings,scopes=f['modes'],
                 matchedPairs=sum(not r['diff'] for r in pairs),repeats=len(pairs),
                 openChoice=len(choice),fullName=sum(x['full'] for x in choice),

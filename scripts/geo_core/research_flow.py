@@ -96,6 +96,9 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
             jobs.extend(w.make('geoJudge',ids=ids[i:i+BATCH],run=run,model=w.G.DEFAULT_PLATFORMS[0] if hasattr(w.G,'DEFAULT_PLATFORMS') else s['models'][0])
                         for i in range(0,len(ids),BATCH))
         p=dict(keys=keys,snapshot=snapshot,reference=ref,retrieval=retrieval,depth=b.get('depth','joint'),focus=focus,plans={},finished={})
+        if s.get('v6') and b.get('workbenchStudy') and b.get('delivery') and not ref and not snapshot:
+            from . import assurance
+            p['adopted']=assurance.prior(s)
         jobs.extend(research_jobs(w,run,p))
         books=volumes or []
     checked(live and isinstance(books,list) and all(isinstance(k,str) and k in VOLUMES for k in books)
@@ -174,6 +177,9 @@ def blocked(s,j):
 
 
 def units(keys,depth):
+    if depth=='contrast':
+        return [part for part in ([k for k in keys if k in ('behavior','recall','special')],
+                                  [k for k in keys if k not in ('behavior','recall','special')]) if part]
     checked(depth in ('joint','deep'),'请选择联合研判或分方向深研')
     return [keys] if depth=='joint' else [[k] for k in keys]
 
@@ -213,7 +219,13 @@ def finish(s,j,p):
             f['refs']=list(dict.fromkeys(n['refs']+f['refs']))
             n['passages']={k:result['examples'][k]['quote'] for k in n['refs']}
             r['notes'].append(n)
+    if 'adopted' in p:
+        from . import assurance,blackboard
+        r.update(workbenchVersion=assurance.REV,adopted=p['adopted'])
+        if 'blackboard' not in s:blackboard.setup(s)
     archive(s,r)
+    if 'adopted' in p:
+        assurance.register(s,r)
     for item in reversed(s.get('researchHistory',[])):
         if item.get('grant') and item['grant']==j.get('grant'):
             item['run']=r['id']
@@ -235,7 +247,8 @@ def execute(g,s,j,log):
         r=iq.build(s,j['keys'],j['run'],p['focus'])
         r['snapshot']=p.get('snapshot')
         project_reference(s,r,p.get('reference'))
-        checked(p['hash']==r['hash'],'研究依据已变化，请重新核算')
+        if 'adopted' in p:r['adopted']=p['adopted']
+        checked(p['hash']==iq.fingerprint(s,p['keys']),'研究依据已变化，请重新核算')
         if k=='geoPlan':
             return agents.make_plan(g,s,r,j,log)
         return agents.analyse(g,s,r,j,p['plans'][j['slot']],log)
@@ -283,9 +296,15 @@ def merge(w,c,s,j,result):
         d[{'geoWrite':'text','geoArt':'art','geoEditor':'plan'}[k]]=result
     else:
         snap,html,pdf=result
+        if snap.get('quality'):
+            from . import outputs
+            outputs.valid(s,snap)
         rid=w.uid('report')
         j['reportId']=rid
         c.execute('INSERT INTO reports VALUES(?,?,?,?,?)',(rid,s['id'],dump(snap),html,pdf))
+        if snap.get('quality'):
+            from . import assurance
+            assurance.record(s,rid,snap)
         s.setdefault('readings',[]).insert(0,dict(id=rid,name=s['brand']+' · '+snap['title'],standard=snap['title'],
             research=j['run'],coverage=snap['article'].get('coverage'),pdf=True,at=snap['at'],note='GEO 研究 · %d 个方向 · %d 页 · %d 幅正文图'%(
             len(snap['research']['keys']),snap['pages'],snap['figures'])))

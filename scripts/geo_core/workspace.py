@@ -144,7 +144,7 @@ def facts_source(p,name):
         return ''
     raw=G.source_text(p,name)
     if 'company_full_name' in raw and '填写内容' in raw:
-        allow=set('company_full_name company_short_name industry industry_detail region promo_subject_name promo_product_detail target_region_detail core_products qualifications customer_faq'.split())
+        allow=set('company_full_name company_short_name industry industry_detail region promo_subject_name promo_product_detail target_region_detail core_products qualifications customer_faq region_expansion promo_subject_type target_region_level key_entities official_urls client_goals content_inventory content_gap'.split())
         rows=[line.split('|') for line in raw.splitlines()]
         raw='\n'.join(r[1].strip()+' '+r[4].strip() for r in rows if len(r)>=6 and r[1].strip() in allow and r[4].strip())
     raw=re.sub(r'(?im)^.*(?:电话|联系|微信号|竞品|客户编号|竞争对手|competitor|contact).*$','',raw)
@@ -162,7 +162,8 @@ def documents(p,b):
         raw=checked(facts_source(p,name).strip(),'资料没有可用文字，请先检查解析结果或补充文本')
         # Share the context allowance equally. All downstream readers use this immutable excerpt.
         excerpt=raw[:min(9000,18000//len(selected))]
-        copies.append(dict(name=name,text=excerpt,sha=digest(excerpt)))
+        keys=[m.group(1) for m in re.finditer(r'(?m)^([a-z_]{3,})\s+\S',excerpt)]
+        copies.append(dict(name=name,text=excerpt,sha=digest(excerpt),fields=keys,truncated=len(raw)>len(excerpt)))
     material='\n\n'.join('材料 '+str(i+1)+'\n'+r['text'] for i,r in enumerate(copies))
     return dict(source=selected[0] if selected else '',sourceCopies=copies,material=material,sourceHash=digest(material))
 
@@ -1032,7 +1033,7 @@ def view(p,sid,after=0,selection=None):
             if reading.get('edition'):
                 row=c.execute("SELECT json_extract(snapshot,'$.layout') FROM reports WHERE id=? AND project_id=?",(reading['id'],sid)).fetchone()
                 reading['coverEligible']=bool(row and row[0]=='feature-v3')
-        s['attachments']=[dict(name=x['name'],chars=len(x['text']),hash=x['sha']) for x in s.pop('sourceCopies',[])]
+        s['attachments']=[dict(name=x['name'],chars=len(x['text']),hash=x['sha'],fields=x.get('fields',[]),truncated=x.get('truncated',False)) for x in s.pop('sourceCopies',[])]
         if not s['attachments'] and s.get('source'):
             s['attachments']=[dict(name=s['source'],chars=len(s['material']),hash=s['sourceHash'])]
         s.pop('material')

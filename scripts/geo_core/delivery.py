@@ -61,5 +61,5 @@ def change(w,c,s,b):
     checked(b.get('books'), '请选择至少一册')
     if s.get('v6') and b.get('autoResearch') and not b.get('run'):
         from . import inquiry
-        args.update(action='geoRun',mode='analyse',keys=list(inquiry.MODULES),depth='joint')
+        args.update(action='geoRun',mode='analyse',keys=list(inquiry.MODULES),depth='contrast' if b.get('crossCheck') else 'joint')
     return research_flow.schedule(w,s,args,c,volumes=b['books'])

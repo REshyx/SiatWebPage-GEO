@@ -159,4 +159,11 @@ def current(s):
     rows=[dict(x,code=look[x['aid']]) for group in s.get('fieldChecks',{}).values() for x in group
           if x['aid'] in ids and x['aid'] in look and x['claim'] in s['answers'][x['aid']]['answer']]
     pages=[p for group in s.get('fieldSources',{}).values() for p in group if p['aid'] in ids]
-    return dict(attempted=len(pages),read=sum(bool(x.get('text')) for x in pages),rows=rows)
+    # Count each source version once per answer and claim. Keep conflicting verdicts.
+    seen={}
+    for x in rows:
+        key=tuple(x.get(f) for f in ('aid','url','hash','claim','quote','level'))
+        seen[key]=x
+    order={'支持':0,'冲突':1,'部分支持':2,'不能证明':3,'待核':4,'无关':5}
+    return dict(attempted=len(pages),read=sum(bool(x.get('text')) for x in pages),
+                rows=sorted(seen.values(),key=lambda x:order.get(x['level'],6)))

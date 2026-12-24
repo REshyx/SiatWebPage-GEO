@@ -48,6 +48,7 @@ def intro(s):
     return [brand+' 官网 公司',brand+' '+s.get('region','')+' 产品 服务',brand+' 评价 媒体 报道']
 
 def reader(s):
+    from .book_graphics import choice
     codes=publication.codes(s)
     qs={q['id']:q for q in (s.get('manifests') or [{'rows':s.get('pool',[])}])[-1]['rows']}
     rows=[]
@@ -58,7 +59,7 @@ def reader(s):
         named=q.get('named')
         rows.append(dict(qid=a['qid'],code=codes[aid],sha=a['sha'],question=a['question'],
                          topic=q.get('intent','未分类'),model=study.short(a['model']),named=named,
-                         choice=named in (False,0) and q.get('task') in ('求推荐','选店'),
+                         choice=choice(q) if s.get('v6') and q else named in (False,0) and q.get('task') in ('求推荐','选店'),
                          task=q.get('task',''),full=s['brand'] in a['answer'],
                          label=a['label'] if a.get('reviewed') else '未判定',
                          others=a.get('other',[])[:6],

@@ -37,18 +37,18 @@ def brief(w,s,plan,selected):
         local.update(activeScope=selected['id'],selections=[selected])
     scope.focus(local)
     checked(local.get('_scope',{}).get('id')==selected['id'],'请重新选择研究范围')
-    matches=inquiry.matcher(local)
-    run=next((r for r in reversed(local.get('researchRuns',[])) if matches(r) and
-              set(r['keys'])==set(inquiry.MODULES) and len(r['notes'])==len(r['keys']) and
-              r.get('seal')==digest({k:v for k,v in r.items() if k!='seal'})),None)
+    from . import assurance
+    run=assurance.choose(local)
+    split=bool(not run and local.get('fieldChecks') and (plan.get('commission') or {}).get('cap',0)>=100)
     with w.db() as c:
         idx=vl.status(c,w.G,local) if vl.default(w.G,local)=='rerank' else {}
     mode='off' if idx.get('warning') or re.search('本地检索|不重排',plan['goal']) else idx.get('default','off')
     models=s['models']
     books=plan['books']
     rid=run['id'] if run else ''
-    jobs=0 if run else 2
-    extra=0 if run or mode=='off' else 2
+    units=2 if split else 1
+    jobs=0 if run else 2*units
+    extra=0 if run or mode=='off' else 2*units
     for key in books:
         d=local.get('geoDrafts',{}).get(rid+key,{})
         jobs+=flow.book_cost(local,rid,key)
@@ -56,7 +56,7 @@ def brief(w,s,plan,selected):
             extra+=len(vl.remaining(d.get('plan',{}),mode))
     price=jobs+extra+(idx.get('batches',0) if extra else 0)
     pages=re.search(r'(\d{1,2})\s*页',plan['goal'])
-    return dict(action='deliveryBuild',kind='volumes',books=books,autoResearch=not bool(run),run=rid,
+    return dict(action='deliveryBuild',kind='volumes',books=books,autoResearch=not bool(run),run=rid,workbenchStudy=True,crossCheck=split,
                 focus=plan['goal'][:300],pages=max(6,min(60,int(pages[1]))) if pages else 22,
                 confirmed=True,writer=models[0],judge=models[min(1,len(models)-1)],retrieval=mode,
                 evidenceSeal=selected['id'],basis=inquiry.fingerprint(local),calls=price,

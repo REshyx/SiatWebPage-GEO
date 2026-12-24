@@ -178,7 +178,17 @@ def repeats(s,plan):
     def key(q):
         hits=sum(s['brand'] in x['answer'] for x in candidates if x['qid']==q['id'])
         return (bool(q.get('pair')),0<hits<len(m['models']),bool(q['named']),q.get('score',0))
-    rows=sorted(m['rows'],key=key,reverse=True)[:target]
+    # Reassess the first wave before spending the repeat reserve. Preserve complete pairs.
+    grouped={q['id']:[a for a in candidates if a['qid']==q['id']] for q in m['rows']}
+    varying=[qid for qid,items in grouped.items() if len({s['brand'] in a['answer'] for a in items})>1]
+    risk={q['id'] for q in m['rows'] if q.get('pair') or q['id'] in varying or
+          any(a.get('truncated') for a in grouped[q['id']])}
+    limit=min(m['fieldDesign'].get('slots',len(grouped)+target)-len(grouped),target)
+    ranked=sorted(m['rows'],key=lambda q:(bool(q.get('pair')),q['id'] in risk,key(q)),reverse=True)
+    rows=ranked[:limit]
+    plan['postSample']=dict(platformDifferences=len(varying),missing=sum(len(m['models'])-len(x) for x in grouped.values()),
+       reserved=target,selected=[q['id'] for q in rows],remainingRisk=sorted(risk-{q['id'] for q in rows}),
+       reason='先完成单条件配对，再复查平台分歧和截断。未复测的差异只作为线索。')
     wanted={q['id'] for q in rows}
     return [a['id'] for a in candidates if a['qid'] in wanted]
 

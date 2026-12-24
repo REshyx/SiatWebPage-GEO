@@ -42,9 +42,8 @@ def composition(art,plan,business=''):
     source=bool(re.search('天然水源|水源地|地下水|泉水|山泉|地层|地质|山地|农产|梯田|茶园|牧场|流域|岩层',business))
     loop=bool(re.search('滚筒|洗衣|洗护|洗涤|干洗|纺织|循环设备|旋转|离心|织物|车轮|轮胎',business))
     if source!=loop:projection='flow' if source else 'orbit'
-    # Keep a shared geometry and distinguish each brief by paper and data encoding.
-    paper=('dark' if plan else 'light') if projection=='orbit' else ('light' if plan else 'dark')
-    return dict(art,projection=projection,paper=paper)
+    from .preflight import select_style
+    return select_style(art,projection,plan,source,loop)
 
 def scene(s,art,plan):
     qmap={q['id']:q for q in s['manifests'][-1]['rows']}
@@ -113,6 +112,12 @@ def cover(b,d,art):
     ink='FCF9F0' if night else d['ink']
     accent=tone(ac,.72,.86) if night else ac
     cool=tone(pc,.74,.52) if night else pc
+    if art.get('edition')=='nocturne':
+        paper,ink,accent,cool='0B2343','FCFBF6','FFAB54','64D8EC'
+    elif art.get('edition')=='mineral':
+        paper,ink,accent,cool='F8F7EF','103D3E','B55221','1F706E'
+    elif art.get('edition')=='linen':
+        paper,ink,accent,cool='FBF6EF','262938','B34624','236A78'
     rule=mix(paper,ink,.46)
     b.page('')
     b.rect(0,0,W,H,paper)
@@ -132,8 +137,9 @@ def cover(b,d,art):
     ratios=[sum(x['bound' if plan else 'hit'] for g in chunk for x in g)/sum(map(len,chunk)) for chunk in bins]
     if orbit:
         cx,cy=W/2,428
-        for k in range(117):
-            u=k/116
+        steps=102 if night else 112
+        for k in range(steps+1):
+            u=k/steps
             pts=[]
             outer=[]
             for j in range(241):
@@ -144,18 +150,23 @@ def cover(b,d,art):
                 h*=sin(t*math.pi)**2
                 bend=sin((3 if plan else 4)*a+u*(4.7 if plan else 3.2)+(.5 if plan else 0))
                 radius=(36+127*u if plan else 49+111*u)+(11+14*sin(math.pi*u))*bend+8*cos(5*a-u*6)+v*19+h*5
-                radius=min(190,radius)
+                if art.get('edition')=='nocturne':
+                    radius=52+115*u+(16+4*cos(math.pi*u))*sin(3*a-4.6*u+.6)+8*cos(2*a+6*u)+6*v+3*h
+                radius=max(22,min(190,radius))
                 x,y=cos(a),sin(a)
                 pts.append((cx+x*radius,cy+y*radius))
-                width=.67+.65*(.5+.5*cos(tau*5*t+9*u))
+                width=.54+.56*(.5+.5*cos(tau*5*t+9*u))
                 outer.append((cx+x*(radius+width),cy+y*(radius+width)))
             color=mix(tone(d['third'],.68,.71),tone(pc,.71,.65),u) if night else mix(tone(art['palette'][0],.38,.42),tone(ac,.38,.5),u)
-            b.polygon(pts+outer[::-1],mix(paper,color,.56+.43*u) if k%16 else mix(paper,ink,.70))
+            if art.get('edition')=='nocturne':
+                color=mix('478BFF','56EEEA',.5+.5*cos(7*u+.42))
+                color=mix(color,'C4F5FF',.24*u)
+            b.polygon(pts+outer[::-1],mix(paper,color,.54+.42*u) if k%18 else mix(paper,ink,.72))
     else:
         # Terrain is a non-quantitative scaffold. Every bar and dot below it has a shared scale.
         dot(b,97 if plan else 498,218,17,accent)
-        for k in range(99):
-            u=k/98
+        for k in range(91):
+            u=k/90
             pts=[]
             for j in range(193):
                 z=j/192
@@ -173,7 +184,9 @@ def cover(b,d,art):
                     y=395+130*u-(1-u)**1.7*peaks-25*trace*u**4+v*26+h*13+12*sin(34*t+8*u)+4*sin(103*t+5*u)
                 pts.append((z*W,y))
             color=mix(cool,ink,.68*u) if plan else mix(tone(art['palette'][2],.48,.35),ink,u)
-            b.polygon(pts+[(x,y+.65+1.2*u) for x,y in pts[::-1]],mix(paper,color,.38+.55*u))
+            if art.get('edition')=='mineral':
+                color=mix('489C91','103C44',u)
+            b.polygon(pts+[(x,y+.62+.72*u) for x,y in pts[::-1]],mix(paper,color,.45+.55*u))
     for i,chunk in enumerate(bins):
         a=i*tau/count-tau/4
         pct=ratios[i]
@@ -200,7 +213,10 @@ def cover(b,d,art):
         if i%max(1,math.ceil(count/9))==0:
             tx,ty=(cx+251*cos(a),cy+251*sin(a)-4) if orbit else (x,618)
             b.label(tx,ty,'%02d'%(i*step+1),8.8,ink,True,'center')
-    b.label(L,699,f.shorten(b.subtitle,SPAN,18,True),18,ink,True)
+    headline=art.get('headline') or b.subtitle
+    size=19
+    while size>14 and f.measure(headline,size,True)>SPAN:size-=.5
+    b.label(L,696,f.shorten(headline,SPAN,size,True),size,ink,True)
     guide=('外环厚度' if orbit else '短柱高度')+'表示'+('可定位引用' if plan else '写出全名')+'的首答占比。'+('每组最多 %d 题，点表示组内是否出现。'%step if step>1 else '每组对应一道原问，数字为附录顺序。')
     b.label(L,733,f.shorten(guide,SPAN,10),10,ink)
     b.rect(L,760,SPAN,.55,rule)

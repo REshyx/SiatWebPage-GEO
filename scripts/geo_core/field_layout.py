@@ -70,7 +70,8 @@ def checks(b,audit):
     d=b.d
     rows=sorted(audit['rows'],key=lambda x:(x['level'] in ('无关','待核'),not x.get('located'),
                                                x['level'] not in ('部分支持','冲突','不能证明')))
-    shown=rows[:8]
+    useful=[x for x in rows if x['level']!='无关']
+    shown=(useful or rows[:1])[:8]
     blocks=[shown[i:i+4] for i in range(0,len(shown),4)] or [[]]
     if len(shown)==5:blocks=[shown[:3],shown[3:]]
     if len(shown)==6:blocks=[shown[:3],shown[3:]]

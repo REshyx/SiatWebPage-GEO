@@ -36,7 +36,7 @@ def budgeted(g,j,log,prompt,stage,temp=.18):
 
 
 def outline(s,r,keys):
-    return dict(brand=s['brand'],goal=s['goal'][:500],focus=r['focus'],snapshot=r.get('snapshot'),reference=r.get('reference'),
+    return dict(adopted=r.get('adopted',{}),brand=s['brand'],goal=s['goal'][:500],focus=r['focus'],snapshot=r.get('snapshot'),reference=r.get('reference'),
                 business=dict(brief=(s.get('brief') or '')[:600],region=(s.get('region') or '')[:100]) if 'behavior' in keys else {},
                 summaries={f['key']:f['summary'] for f in r['findings'] if f['key'] in keys},
                 limits={f['key']:f['limit'] for f in r['findings'] if f['key'] in keys},
@@ -47,6 +47,10 @@ def make_plan(g,s,r,j,log,book=None):
     keys=r['keys'] if book else j['keys']
     duties={book:EDITORS[book]} if book else {k:ROLES[k] for k in keys}
     data=outline(s,r,keys)
+    if s.get('v6'):
+        from .assurance import learn
+        data['reviewHints']=learn(s)
+        data['queryRules']='search 的 term 与 terms 只能二选一。聚合角色字段写 label。重要结论须检索反例，明示缺证。'
     with Store(s) as db:
         data.update(inventory=db.index(),profile=db.profile(),duties=duties)
     if book:
@@ -77,6 +81,18 @@ def make_plan(g,s,r,j,log,book=None):
     pack(s,r,keys,result,book)
     return result
 
+
+def normalize_query(q):
+    spec=dict(q)
+    if spec.get('op')=='search' and spec.get('terms') and 'term' in spec:
+        terms=spec['terms']
+        if isinstance(terms,list) and all(isinstance(t,str) for t in terms):
+            term=spec.get('term')
+            if isinstance(term,str) and spec.get('match','any')=='any':
+                spec.pop('term')
+    if spec.get('op')=='aggregate' and isinstance(spec.get('group'),list):
+        spec['group']=['label' if k=='role' else k for k in spec['group']]
+    return spec
 
 def extract(db,r,keys,plan,book=None):
     """Balance across the complete base, then add independent checks and requested passages."""
@@ -164,18 +180,21 @@ def extract(db,r,keys,plan,book=None):
     remaining=max_read
     for key,p in plan['plans'].items():
         for q in p['queries']:
-            spec=dict(q)
+            spec=normalize_query(q)
+            repaired=spec!=q
             op=spec.get('op')
             if op in ('search','compare','filter','counterexamples','trace'):
                 spec['limit']=min(6,spec.get('limit',4)) if type(spec.get('limit',4))==int else 4
             quota=max(240,min(4300,remaining-320*(count-1)))
             count-=1
             event=dict(key=key,query=spec)
+            if repaired:event.update(original=q,repaired=True)
             try:
                 checked(op in ('search','read','filter','compare','aggregate','trace','material','counterexamples'),'工具越界')
                 reply=db.query(spec)
-            except (ValueError,TypeError,KeyError):
-                trace.append(dict(event,error='查询无效，未用于推断'))
+            except (ValueError,TypeError,KeyError) as exc:
+                trace.append(dict(event,error='查询无效，未用于推断',reason=str(exc)[:100]))
+                results.append(dict(key=key,error='查询未执行，不能据此推断不存在。换用其他证据或保留缺口。'))
                 continue
             rows=reply.pop('rows',[])
             ids=[]

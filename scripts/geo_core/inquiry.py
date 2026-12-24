@@ -22,13 +22,27 @@ def select(keys):
     return [k for k in MODULES if k in keys]
 
 
+def research_basis(s):
+    # Never change the scope seal used by the authorization layer. Ignore only its display alias.
+    sel=s.get('_scope')
+    fields={k:s.get(k) for k in ('brand','goal','brief','aliases','region','pool','answers','manifests','signals','sourceHash','geoExtras')}
+    if s.get('v6') and sel:
+        identity={k:sel.get(k) for k in ('profile','businessKey','batches','groups','positions','annotations','protocols','since','until')}
+        identity['platforms']=sorted(sel.get('platforms',[]))
+        fields['manifests']=[dict(m,id=digest(identity)) if m.get('id')==sel['id'] else m for m in fields['manifests']]
+    if s.get('v6') and s.get('fieldChecks'):
+        from .source_audit6 import current as audited
+        rows=audited(s)['rows']
+        if rows:fields['checks']=rows
+    return fields
+
+
 def fingerprint(s,keys=None):
     labs=s.get('labs',[])+s.get('supplements',[])
     if s.get('v6') and keys and 'special' not in keys:
         labs=[]
     # Exclude UI state, dispatch logs, report ids and derived research itself.
-    return digest([VERSION,{k:s.get(k) for k in ('brand','goal','brief','aliases','region','pool','answers',
-        'manifests','signals','sourceHash','geoExtras')},
+    return digest([VERSION,research_basis(s),
         [x for x in s.get('journal',[]) if x['kind'] in ('fact','audit','link','signal','metric','publish')],
         [x for x in s.get('ledger',[]) if x['op'] in ('entity','page','online','evidence')],
         [specialist.fingerprint(l) for l in labs]])
@@ -97,7 +111,8 @@ def build(s,keys,run_id,focus=''):
     repeats=[a for a in answers.values() if a['kind']=='repeat']
     uncovered=[a for a in first if not valid(a)]
     open_rows=[a for a in first if not named(a)]
-    choice=[a for a in open_rows if qs[a['qid']].get('task') in ('求推荐','选店')]
+    from .book_graphics import choice as opportunity
+    choice=[a for a in open_rows if (opportunity(qs[a['qid']]) if s.get('v6') else qs[a['qid']].get('task') in ('求推荐','选店'))]
     facts=research5.active_facts(s)
     current={v['code'] for v in facts.values()}
     journal=s.get('journal',[])
@@ -113,7 +128,7 @@ def build(s,keys,run_id,focus=''):
                              table=table or [],limit=limit))
     def gap(k,text,target,rows=()):
         if k in keys:
-            gaps.append(dict(key=k,text=text,target=target,refs=[code(a) for a in rows[:6]]))
+            gaps.append(dict(key=k,text=text,target=target,refs=list(dict.fromkeys(code(a) for a in rows))[:6]))
     if 'behavior' in keys:
         signals=[x for x in journal if x['kind']=='signal']
         counts=Counter(x['qid'] for x in signals if x['qid'] in scope)
@@ -142,7 +157,7 @@ def build(s,keys,run_id,focus=''):
             ('可判定首答 %d / %d，提及 %d 份，明确推荐 %d 份。'%(len(judged),len(first),
              sum(a['label']!='未提及' for a in judged),sum(a['label']=='明确推荐' for a in judged))
              if judged else '目前没有可判定的首答，提及率和推荐率均未知。')+
-            ('未点名求推荐组中，%d / %d 份写出全名。'%(sum(s['brand'] in a['answer'] for a in choice),len(choice)) if choice else ''),
+            ('未点名的开放选择组中，%d / %d 份写出全名。'%(sum(s['brand'] in a['answer'] for a in choice),len(choice)) if choice else ''),
             sorted(first,key=lambda a:(named(a),not valid(a),not hit(a))),[['模型','条件','首答','可判定','提及','推荐']]+tab,
             '提及与推荐只看可判定首答。待复核、主体待核与截断均排除。分母为零时没有率值。')
         if uncovered:
@@ -177,10 +192,14 @@ def build(s,keys,run_id,focus=''):
             if r.get('domain'):
                 domains[r['domain']].add(code(a))
         pages=[x for x in s.get('ledger',[]) if x['op']=='page']
+        manual=len(pages)
+        from .source_audit6 import current as audited
+        checks=audited(s)['rows'] if s.get('v6') and s.get('fieldChecks') else []
+        pages=pages+[dict(url=x['url'],match=x['level'],needle=x['claim'],excerpt=x['quote'],ref=x['code'],origin='自动核验') for x in checks]
         indexed=[a for a,r in refs if grounded(r)]
         add('evidence','随答链接能追溯到哪里？',
-            '首答附带 %d 条地址记录，去重 %d 条，%d 条有正式引用位置。已登记原页检查 %d 项，当前事实版本 %d 项。'%(
-             len(refs),len({r['url'] for _,r in refs}),len(indexed),len(pages),len(current)),
+            '首答附带 %d 条地址记录，去重 %d 条，%d 条有正式引用位置。人工登记 %d 项，自动核对原文 %d 组，其中支持原句 %d 组。当前企业事实 %d 项。'%(
+             len(refs),len({r['url'] for _,r in refs}),len(indexed),manual,len(checks),sum(x['level']=='支持' for x in checks),len(current)),
             indexed+[a for a,r in refs]+first,[['域名','覆盖首答','可定位首答']]+[[d,len(xs),len({code(a) for a,r in refs if r.get('domain')==d and grounded(r)})]
              for d,xs in sorted(domains.items(),key=lambda p:(-len(p[1]),p[0]))[:10]] if domains else [],
             '检索候选、模型自述和可定位引用分开计数。页面出现同一词不证明支持原答。')
@@ -235,7 +254,7 @@ def build(s,keys,run_id,focus=''):
         context['checks']=[dict(ref=code(answers[k]),fact=v,result=x['result'],text=x['text'][:150])
                            for (k,v),x in audits.items()][-16:]
     if 'evidence' in keys:
-        context['pages']=[{k:str(x[k])[:150] for k in ('url','match','needle','excerpt') if k in x} for x in pages[-10:]]
+        context['pages']=[{k:str(x[k])[:150] for k in ('url','match','needle','excerpt','ref','origin') if k in x} for x in pages]
         context['links']=[dict(ref=code(answers[x['answer']]),url=x['url'][:180],text=x.get('claim',x.get('text',''))[:120])
                           for x in journal+s.get('ledger',[]) if (x.get('op')=='evidence' or x.get('kind')=='link')
                           and x.get('answer') in answers][-12:]

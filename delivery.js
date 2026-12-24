@@ -119,15 +119,21 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     const select=source(),r=runs().find(x=>x.id===run);
     if(stage().v6){
       const history=(stage().readings||[]).filter(x=>x.standard===names[book]||(book==='insight'&&x.standard==='用户搜索洞察报告'));
+      function auditLabel(item){
+        const rec=(stage().qualityHistory||[]).find(q=>q.report===item.id);
+        if(!rec)return '';
+        const a=rec.review, e=a.evidence, n=e.open;
+        return note('研究 '+esc(rec.run.slice(-8))+'　·　'+a.visual.rendered+' 页渲染复核　·　'+a.checks+' 组引文核对　·　开放选择写出全名 '+n.named+' / '+n.first+'　·　'+e.gaps.length+' 项证据待回访');
+      }
       const restore=r?.briefs?.[book]?btn('dcResume','恢复未完成的编制参数',false,book):'';
       const more=book==='strategy'?btn('dcKind','按专题逐章深研',false,'strategy'):btn('dcKind','查看快速首报',false,'first');
       const pending=stage().cells.filter(x=>x.book===book&&x.run===run&&x.state==='failed'&&!x.replaced);
       return card(names[book],(r?select+note(r.keys.map(k=>stage().inquiry.modules[k][0]).join('、')+' · '+r.first+' 份首答 · '+r.repeat+' 份复测'):
         note('将先依据当前主样本完成六方向联合研究。'))+
         row(btn('dcVolumes','生成'+names[book],true)+restore)+
-        note('取证、撰写、逐章审校和视觉设计会自动完成。只生成本报告，不会补采。')+
+        note('按所选研究版本编制本报告。逐章审校、视觉设计和成品检查自动完成，缺证事项进入回访。')+
         (pending.length&&r?.briefs?.[book]?note('上次未完成　'+pending.at(-1).error):'')+
-        history.slice(0,4).map(x=>row(esc(x.at.slice(0,10))+'　'+esc(x.note||x.name)+links(x))).join('')+
+        history.slice(0,4).map(x=>row(esc(x.at.slice(0,10))+'　'+esc(x.note||x.name)+links(x))+auditLabel(x)).join('')+
         '<details><summary>其他编制方式</summary>'+row(more+btn('dcKind','自定义综合报告',false,'edition'))+'</details>');
     }
     if(!r)return card('研究分册',note('当前没有有效版本。展开上方「回到 GEO 研究」，复算后即可选用。')+btn('tab','查看研究组合',false,'inquiry'));

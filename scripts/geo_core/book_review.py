@@ -90,6 +90,7 @@ def check_chapters(out):
 
 def pilot_spec(x):
     if not isinstance(x,dict):return
+    if re.fullmatch('点击.{0,6}(详情|链接|按钮|页面)|浏览.{0,8}|曝光',str(x.get('event',''))):return
     if re.search('首个触点需先核实|八十字以内|十二字内|试验入口名称|单个用户可完成|具体日志或工单名称|具体业务风险|guard 字段',str(x)):return
     required={'deliverable':118,'entry':24,'event':28,'source':32,'guard':38}
     if not all(isinstance(x.get(k),str) and 2<=len(x[k])<=n and not re.search(r'[0-9%％<>]|https?://',x[k])
@@ -143,6 +144,10 @@ checks 每个元素含整数 index 以及对象 edits。edits 的键只允许从
 pairRows 标出插入限定语的问法，含多个条件时只比较场景。verified.pages 每行依次为原答编号、支持程度、回答原句、网页原句与边界。区别检索候选和引用。
 同时输出 fieldTest 为一段约一百二十字的现场验证办法，具体写出试问原句和判定标准，避开套话。另输出 interpretations 对象，键与 charts 相同，各值含 finding、counter、action 三个字符串，每项八十到一百一十字，使用相应 refs 支持。对照统计和原问重新写图解，读者要懂为什么有差别、什么证据能推翻这一解释、下一步什么最值得查。不要复述章节。洞察侧重用户为何改变问法，策略侧重业务决策。不得将某一题的结论推广到另一题。请用相应研究方向的真实证据，不能编造细节。opening 每行依次为原问题号、题面、首答数、出现全名数、明确推荐数。
 """+assignment(j["book"])+"必须保留中文标点。所有正文、引言和图解用中文逗号断句、句号收尾，疑问用问号。每句不超过五十个字。只改事实性错误与明显重复，不得把有标点的文本换成没有标点的长句。"+dump(packet)
+    prompt+=('独立复核本报告，不沿用前文的推断。不同版块不要复述同一结论。'
+             '策略首项的名称应明确要改的具体业务内容，主标题聚焦一个明确的业务决策。摘要写清暂缓投入什么及恢复条件。'
+             'pilot 的 event 只允许体现有业务价值的行动，不要只写点击详情、浏览或曝光。deliverable 含可直接试用的一句具体示范。'
+             '访谈问题必须中立，不能暗示顾客曾接触品牌。没有材料依据的地点、服务、年龄与身份不得出现。')
     log.update(phase='chapterReview',inputChars=len(prompt))
     reply=study.ask(g,j['model'],prompt,12000,.1,log)
     edits={}
@@ -193,7 +198,10 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
     if j['book']=='insight':
         qmap={q['id']:q for q in s['manifests'][-1]['rows']}
         for item in agenda:
-            if item['question'] in qmap:interview_label(item,qmap[item['question']])
+            if item['question'] in qmap:
+                interview_label(item,qmap[item['question']])
+                if s['brand'] in item['action'] or re.search('为什么没|为何没|放弃了|是因为|之所以',item['action']):
+                    item['action']='回想上次遇到类似情况，您最先查了什么？后来比较过哪些选择，最后哪条信息让您做了决定？'
     out['agenda']=agenda
     if j['book']=='strategy':
         pilot=pilot_spec(reply.get('pilot') or reply)
@@ -217,5 +225,9 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
         if value!=out['title']:
             out['title']=value
             edits[0].append('verifiedHeading')
+    if r.get('workbenchVersion'):
+        from .assurance import evaluate
+        issues=evaluate(s,r,out,j['book'])
+        checked(not issues,'请重新审校，'+'、'.join(issues))
     return dict(text=out,proof=dict(model=j['model'],before=digest(article),after=digest(out),
                 edits={str(i):v for i,v in edits.items()},refs=needed,sections=len(out['sections'])))

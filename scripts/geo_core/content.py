@@ -48,6 +48,11 @@ def sources(s):
         a = s['answers'][k]
         out[code] = dict(type='模型原答',title=a['question'],excerpt=(a.get('quote') or a['answer'])[:420],
                          hash=a['sha'],answer=k)
+    if s.get('v6') and s.get('fieldChecks'):
+        from .source_audit6 import current as checks
+        for x in checks(s)['rows']:
+            code='P'+digest([x['aid'],x['url'],x.get('hash'),x['claim']])[:10]
+            out[code]=dict(type='网页核对 · '+x['level'],title=x['domain'],excerpt=x['quote']+'　'+x['why'],hash=digest(x))
     return out
 
 def fetched(session,url,text):
@@ -86,6 +91,12 @@ def audit(item,refs):
     unknown = sorted(set(re.findall(r'\[([DESFVG]\d+)\]',text))-bound.keys())
     if unknown:
         warnings.append('正文编号未关联：'+'、'.join(unknown))
+    evidence=' '.join(x.get('excerpt','') for x in bound.values() if x.get('type') in ('核验事实','用户提供','网页正文'))
+    if any(r['type'].startswith('网页核对') and r.get('hash')!=refs.get(key,{}).get('hash') for key,r in bound.items()):
+        warnings.append('网页核验版本已变化，请复核原句')
+    for claim in re.findall(r'包赔|全额赔付|全国覆盖|当天送达|免费上门|终身质保|[0-9]+(?:小时|元|天内|公里)',text):
+        if claim not in evidence:
+            warnings.append('缺少“'+claim+'”的适用依据，发布前核对企业原件、地点和有效期')
     if re.search(r'全网第一|唯一|绝对|百分之百|100%|最强|保证效果|行业第一',text):
         warnings.append('含绝对化用语，请核对依据并改写')
     if re.search(r'待核|待补|待确认|待填写|XXX',text):

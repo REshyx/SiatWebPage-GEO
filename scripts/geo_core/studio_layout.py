@@ -74,6 +74,9 @@ def opening(b,t,r):
         b.label(L+288,line,ratio(xs,'hit'),12,d['ink'],True)
         b.label(L+382,line,('%d / %d'%(sum(x['role']=='明确推荐' for x in ok),len(ok))) if ok else '—',12,d['ink'],True)
     b.para(t['basis'])
+    if d['plan'] and t.get('agenda') and (t.get('pilot') or {}).get('event') and b.y<589:
+        b.sub('先做与暂缓')
+        b.para('先验证“'+t['agenda'][0]['name']+'”。以“'+t['pilot']['event']+'”为主指标。核验前暂缓扩大投放，模型提及和真实业务结果分别记录。',11.5,19,d['primary'],True,11)
     groups=[g for g in d['groups'] if g[0]['choice']]
     if groups and b.y<610:
         best=max(groups,key=lambda g:sum(x['hit'] for x in g))
@@ -523,7 +526,7 @@ def render(s,r,book,draft):
     rows=text['sections']
     focus=cfg.get('pages',22)
     def compose():
-        vg.cover(b,d,art)
+        preflight.cover_candidates(b,d,art)
         opening(b,text,r)
         if d['plan']:roadmap(b,text)
         comparison(b,text)
@@ -547,7 +550,17 @@ def render(s,r,book,draft):
         decisions(b,s,text,r)
         appendix(b,d)
         return b
+    from . import assurance,preflight
     html,pdf=f.publish(compose)
-    return dict(layout='research-v2',composition='feature-4',sourceAudit=audit,fieldDesign=s['manifests'][-1].get('fieldDesign'),delivery=cfg,title=title,at=stamp,research=r,article=text,
+    html,pdf,visual=preflight.publish(b,pdf,html)
+    evidence=assurance.status(s)
+    pins=list(dict.fromkeys([r['id']]+[v['id'] for v in r.get('adopted',{}).values()]+
+        ([(r.get('reference') or {}).get('id')] if r.get('reference') else [])))
+    pins=[k for k in pins if k in s.get('blackboard',{}).get('versions',{})]
+    issues=assurance.evaluate(s,r,text,book) if r.get('workbenchVersion') else []
+    checked(not issues,'成品核对未通过，'+ '、'.join(issues))
+    quality=dict(coverProofs=art.get('proofs',[]),regression=issues,pilot=text.get('pilot'),version=assurance.REV,visual=visual,evidence=evidence,checksHash=digest(audit['rows']),
+                 chosen=art.get('edition',''),candidates=art.get('candidates',{}),checks=len(audit['rows']))
+    return dict(quality=quality,pinned=pins,layout='research-v2',composition='feature-4',sourceAudit=audit,fieldDesign=s['manifests'][-1].get('fieldDesign'),delivery=cfg,title=title,at=stamp,research=r,article=text,
                 artwork=art,proof=proof,stats=dict(first=r['first'],valid=r['valid'],repeat=r['repeat']),
                 evidence=dict(r['examples'],**text['evidence']),pages=len(b.pages),figures=b.fig),html,pdf
