@@ -30,10 +30,16 @@ def goals(s):
                  why='按历史题池主意图归组，尚未交叉复核') for t in dict.fromkeys(x['intent'] for x in s['pool'])]
 
 
+def current_plan(s):
+    if not s.get('v6'):
+        return (s['manifests'] or [{}])[-1]
+    # Recollections inherit the recipe, even when they contain just one position.
+    return next((m for m in reversed(s['manifests']) if m.get('simulation')
+                 and not m.get('originManifest') and m.get('poolRevision')==s['working']),{})
+
+
 def initial(s):
-    m=(s['manifests'] or [{}])[-1]
-    if s.get('v6') and (not m.get('simulation') or m.get('poolRevision')!=s.get('working')):
-        m={}
+    m=current_plan(s)
     if m.get('simulation'):
         return deepcopy(m['simulation'])
     rows=m.get('rows',[])
@@ -311,7 +317,7 @@ def refresh(w,p,s,b):
     else:
         t['pool']=[x for x in t['pool'] if not (x['id'].startswith('R') and x.get('supplement'))]
     cfg=initial(s)
-    prev=(s['manifests'] or [{}])[-1]
+    prev=current_plan(s)
     t['simPrevious']=dict(rows=prev.get('rows',[]),coverage=prev.get('coverage',[]),simulation=cfg)
     t['simKeep']=[dict(x,locked=x['id'] in cfg['locked'],excluded=x['id'] in cfg['excluded'])
                   for x in s['pool'] if x['id'] in cfg['locked']+cfg['excluded'] or x['origin'] not in ('模拟','模拟补题')]

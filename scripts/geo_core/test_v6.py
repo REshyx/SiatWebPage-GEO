@@ -136,6 +136,28 @@ class Project(TestCase):
         self.assertEqual(len(self.read()['answers']),2)
 
 
+    def test_simulation_after_other_batches(self):
+        from .test_question_skill import QuestionStudy
+        self.sid=self.p.name
+        self.load=self.read
+        self.cmd('questions',count=5,calls=7)
+        cfg=w.simulation.initial(QuestionStudy.work(self))
+        cfg.update(base=2,diagnostic=1,seed=17,locked=['Q01'])
+        planned=self.cmd('simPreview',config=cfg)['plan']
+        self.cmd('simSave',config=cfg,expected=planned['simulationHash'])
+        first=self.read()['manifests'][-1]
+        self.cmd('matrix',manifest=first['id'],matrix={first['rows'][0]['id']:self.models})
+        self.assertEqual(w.simulation.current_plan(self.read())['id'],first['id'])
+        self.cmd('manual',texts=['无关的手动补题？'],models=self.models,purpose='supplement')
+        state=w.view(self.p,'')['workspace']
+        self.assertEqual(state['simDefaults'],first['simulation'])
+        self.assertEqual(self.cmd('simPreview',config=state['simDefaults'])['plan']['simulationHash'],first['simulationHash'])
+        self.assertEqual(state['estimate']['calls'],1)
+        self.cmd('simRefresh',part='audit',calls=2)
+        s=QuestionStudy.work(self)
+        self.assertEqual(s['simPrevious']['rows'],first['rows'])
+        self.assertFalse(w.simulation.current_plan(s))
+
     def test_initial_review_pins_default_scope(self):
         self.one()
         self.cmd('review',calls=1)

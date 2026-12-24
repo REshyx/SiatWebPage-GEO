@@ -490,3 +490,40 @@ test('Delivery owns authoring, reuses the brief, and separates paid follow-up',a
   assert.equal(find('lxPublish'),null);
   assert.equal(find('dcVolumes'),null);
 });
+
+test('V6 deduplication uses the matching simulation even after a partial recollection and a manual batch',async t=>{
+  const w=page(t),d=w.document,errors=[];
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  w.eval(read('simulation.js'));
+  w.eval(read('questions.js'));
+  const q={id:'D01',text:'当前题池的诊断题',members:['D01'],intent:'比较',origin:'模拟'};
+  const config={targets:[{target:'比较',weight:3,ids:[q.id]}],groups:[q],base:0,diagnostic:1,seed:17,
+    models:['m'],locked:[q.id],excluded:[],added:[]};
+  const origin={id:'sim',simulation:config,poolRevision:2,rows:[q],started:true};
+  const s={v6:true,id:'test',working:2,rev:1,mode:'live',models:['m'],brand:'甲',cells:[],
+    questionSkill:{review:{checks:config.targets}},simDefaults:config,raw:[{...q,model:'m'}],pool:[q],
+    answers:{a:{id:'a',batchId:'sim',qid:q.id,question:q.text,kind:'collect',model:'m',label:'本题原答'},
+             b:{id:'b',batchId:'extra',qid:q.id,question:'另一题',kind:'collect',model:'m',label:'其他批次原答'}},
+    manifests:[{...origin,id:'old',poolRevision:1},origin,{...origin,id:'partial',originManifest:'sim',rows:[]},
+               {id:'manual',rows:[{id:'M99',text:'手动补题'}]}]};
+  const desk=w.QuestionDesk({stage:()=>s,esc:x=>String(x??''),short:x=>x,error:x=>errors.push(x),
+    request:async()=>({plan:{rows:[q],calls:1,coverage:[{selected:[q.id]}]}}),btn:()=>'',opt:()=>'',thinkingOptions:()=>'',path:()=>'/'});
+  async function open(){
+    d.getElementById('study').innerHTML=desk.pool();
+    d.querySelector('[data-q52=step][data-key="2"]').click();
+    await flush();
+    assert.deepEqual(errors,[]);
+    assert.ok(d.querySelector('#sim-items [data-sim=lock]'));
+  }
+  await open();
+  assert.match(d.querySelector('.q-line').textContent,/当前题池的诊断题.*诊断/);
+  d.querySelector('.q-line').click();
+  assert.match(d.getElementById('q52-drawer').textContent,/本题原答/);
+  assert.doesNotMatch(d.getElementById('q52-drawer').textContent,/其他批次原答/);
+  w.document.getElementById('q52-drawer').close();
+  s.working=3;s.rev++;
+  await open();
+  assert.equal(d.querySelector('.q-plans'),null);
+  assert.match(d.querySelector('.q-line').textContent,/候选/);
+});

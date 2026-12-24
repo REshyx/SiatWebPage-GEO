@@ -295,6 +295,7 @@
 
   const questions=window.QuestionDesk?.({command:send,esc,short,btn,opt,thinkingOptions,request,path,stage:()=>s,
     error:message=>{if($('st-alert'))$('st-alert').textContent=message;},
+    openPlan(id){collectionDesk?.focus(id);return Geo5.go('sample');},
     async send(args){
       if(pending||$('btn-send').disabled||!studio.canLeave())throw Error('请先保存编辑或等待当前操作完成。');
       const before=stage;

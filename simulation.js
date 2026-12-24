@@ -1,5 +1,5 @@
 /* A recipe is local until confirmed. Preview and save share the server allocator. */
-window.Simulation53=function({stage,command,request,path,e,short,card,bar,note,label,btn,opt,box,dialog,redraw,openAnswer,thinkingOptions}){
+window.Simulation53=function({stage,simulations,openPlan,command,request,path,e,short,card,bar,note,label,btn,opt,box,dialog,redraw,openAnswer,thinkingOptions}){
   const $=id=>document.getElementById(id);
   const B=(a,t,v='',cls='')=>'<button type="button" data-sim="'+a+'" data-v="'+e(v)+'" class="'+cls+'">'+e(t)+'</button>';
   const tick=(t,on,attrs)=>'<label class="sim-check"><input type="checkbox" '+(on?'checked ':'')+attrs+'>'+e(t)+'</label>';
@@ -9,8 +9,8 @@ window.Simulation53=function({stage,command,request,path,e,short,card,bar,note,l
   const toggle=(a,k)=>a.includes(k)?a.filter(x=>x!==k):[...a,k];
   const cp=x=>JSON.parse(JSON.stringify(x));
   let s,c,plan,seq=0,timer,err='',key='',dirty=false,focus='',filter='',compare=-1,waiting=false;
-  const latest=()=>s.manifests.at(-1);
-  const versions=()=>[s.simPrevious,...s.manifests].filter(Boolean);
+  const latest=()=>simulations(s).at(-1);
+  const versions=()=>[s.simPrevious,...simulations(s)].filter(Boolean);
   const old=()=>versions().at(compare);
   const frozen=()=>!!latest()?.started||!!Object.keys(s.answers).length;
   const text=k=>{
@@ -187,7 +187,10 @@ window.Simulation53=function({stage,command,request,path,e,short,card,bar,note,l
     if(a==='parent')return openAnswer(null,s.originStage,'pool');
     if(a==='save'){
       checked(plan&&!waiting,'请等待预演完成');
-      if(!frozen()&&latest()?.simulationHash===plan.simulationHash)return Geo5.go(s.mission?.state==='sample'?'chat':'sample');
+      if(!frozen()&&latest()?.simulationHash===plan.simulationHash){
+        if(s.mission?.state==='sample')return Geo5.go('chat');
+        return s.v6&&openPlan?openPlan(latest().id):Geo5.go('sample');
+      }
       return command('simSave',{config:c,expected:plan.simulationHash},'sample');
     }
     if(a==='version')return version();

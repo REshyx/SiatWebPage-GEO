@@ -1,5 +1,5 @@
 /* Read-only exploration. Only a confirmed draft goes through the study command handler. */
-window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path,stage,send,openAnswer,error,command}){
+window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path,stage,send,openAnswer,error,command,openPlan}){
   const $=id=>document.getElementById(id);
   const button=(k,t,value='',cls='',selected)=>'<button type="button" data-read data-q52="'+k+'" data-key="'+e(value)+'" class="'+cls+'"'+(selected===undefined?'':' aria-pressed="'+selected+'"')+'>'+t+'</button>';
   const chip=(k,t,v,on)=>button(k,e(t),v,'q-chip',on);
@@ -31,13 +31,17 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
   const role=x=>{const r=m?.rows.find(t=>t.id===x.id);return !r?blocked().has(x.id)?'已排除':m?'未入选':'候选':r.base&&r.diagnostic?'基准 + 诊断':r.base?'基准':'诊断';};
   const row=(x,sub='')=>button('question','<span>'+e(x.id)+'</span><div>'+e(x.text)+(sub?note(sub):'')+'</div>'+label(role(x),role(x).includes('基准')||role(x)==='诊断'?'is-on':''),x.id,'q-line');
   const why=x=>q?.review?.reasons?.[x.id]||x.why||'未提供理由';
+  // A manual batch or a partial recollection cannot describe the simulation pool.
+  const simulations=t=>t.v6?t.manifests.filter(x=>x.simulation&&!x.originManifest&&x.poolRevision===t.working):t.manifests;
   function sync(){
     const t=stage();
     if(!t)return;
-    const changed=s?.id!==t.id || m?.id!==t.manifests.at(-1)?.id;
-    s=t;m=s.manifests.at(-1);q=s.questionSkill;
+    byId=new Map(t.pool.map(x=>[x.id,x]));
+    const saved=simulations(t).at(-1);
+    const plan=t.v6&&saved?.rows.some(r=>byId.get(r.id)?.text!==r.text)?undefined:saved;
+    const changed=s?.id!==t.id || s?.working!==t.working || m?.id!==plan?.id;
+    s=t;m=plan;q=s.questionSkill;
     targets=q?.review?.checks||[];
-    byId=new Map(s.pool.map(x=>[x.id,x]));
     const members=new Map(s.pool.flatMap(x=>(x.members||[x.id]).map(i=>[i,x])));
     raw=s.raw.map(x=>({...x,item:members.get(x.id)||byId.get(x.id),named:[s.brand,...s.aliases||[]].some(b=>b&&x.text.toLowerCase().includes(b.toLowerCase()))}));
     if(changed||!view){
@@ -150,7 +154,9 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
     const target=targets[view.goal]||targets[0],now=hits(all),then=hits(actual()),added=now.filter(x=>!then.includes(x)),lost=then.filter(x=>!now.includes(x));
     const detail=ids.map(id=>{
       const goals=goalIds(id).filter(x=>!seen.has(x));goals.forEach(x=>seen.add(x));
-      return row(byId.get(id),'新增 '+goals.length+' 项 · '+(goals.join('、')||'与已有目标重合或未标注'));
+      const candidate=byId.get(id);
+      if(!candidate)return note('该题已不在当前题池，请重新选题。');
+      return row(candidate,'新增 '+goals.length+' 项 · '+(goals.join('、')||'与已有目标重合或未标注'));
     }).join('');
     return card(bar('选题策略对照',button('sampling','分层依据')+button('swap','替换诊断题')+button('batch','用此题单建批次','plan','q-primary'))+
       note('固定 '+fixed.length+' 道基准，比较 '+ids.length+' 道独立诊断题。切换策略只在本页推演，原采集记录保持不变。')+
@@ -166,7 +172,7 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
   function question(id,rawId){
     const item=byId.get(id),rawOne=raw.find(x=>x.id===rawId);
     if(!item)return box('原问 '+(rawId||id),md(rawOne?.text||'暂无归类结果'));
-    const list=raw.filter(x=>x.item?.id===id),r=m?.rows.find(x=>x.id===id),rank=ranking().findIndex(x=>x.id===id),records=Object.values(s.answers).filter(x=>x.qid===id);
+    const list=raw.filter(x=>x.item?.id===id),r=m?.rows.find(x=>x.id===id),rank=ranking().findIndex(x=>x.id===id),records=Object.values(s.answers).filter(x=>x.qid===id&&(!s.v6||x.question===item.text));
     box('候选 '+id+' · '+role(item),'<h3>'+e(item.text)+'</h3>'+[item.origin,item.intent,item.phase,item.named?'点名品牌':'未点名'].filter(Boolean).map(x=>label(x)).join(' ')+
       bar('归类与复核')+md(why(item))+(r?.base?note('基准 · 层内入样概率 '+pct(r.prob,1)):'')+(r?.diagnostic?note('诊断 · '+r.why):'')+
       (rank>=0?note('模型顺位 #'+(rank+1)+' · '+ranking()[rank].why):'')+bar('相关观察目标')+(goalIds(id).map(x=>label(x)).join(' ')||note('无已标注的观察目标'))+
@@ -179,7 +185,7 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
     return bar('候选题池 · '+xs.length+' / '+s.pool.length,button('sampling','题池与抽样'))+
       '<div class="q-scroll">'+(xs.map(x=>row(x,[x.intent,x.phase,x.origin].filter(Boolean).join(' · '))).join('')||note('没有匹配的候选。'))+'</div>';
   }
-  const sim=window.Simulation53?.({stage,command,request,path,e,short,card,bar,note,label,btn,opt,box,dialog,redraw,openAnswer,thinkingOptions});
+  const sim=window.Simulation53?.({stage,simulations,openPlan,command,request,path,e,short,card,bar,note,label,btn,opt,box,dialog,redraw,openAnswer,thinkingOptions});
   function explore(){
     if(sim?.sync())return sim.paint(view.step,{scope,quotas,dist,audit,plans,candidates:()=>bar('已保存候选',tail('compare','历史记录'))+candidateList()});
     return stepper()+[scope,quotas,dist,audit,plans][view.step]()+
