@@ -322,3 +322,11 @@ class Verification(TestCase):
             self.assertIn('"keys":["roles","evidence"]',prompt)
             self.assertNotIn('"所选方向键"',prompt)
 
+
+    def test_volume_citations(self):
+        from .research_book import citations
+        seen={f'E{i:02}':{} for i in range(1,6)}
+        self.assertEqual(citations(dict(refs=list(seen)),seen,'总编',True),list(seen))
+        for refs in (list(seen),['E99'],['Q01'],[],['E01',{}]):
+            with self.assertRaises(ValueError):citations(dict(refs=refs),seen,'章节')
+

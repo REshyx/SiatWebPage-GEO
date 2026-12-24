@@ -13,6 +13,7 @@ def paragraph(row,key,where,passages,n=450):
     checked(isinstance(text,str) and text.strip(),field+' 缺少正文')
     checked(len(text.strip())<=n,field+' 超过 '+str(n)+' 字')
     refs=row.get('refs') or []
+    checked(isinstance(refs,list) and all(isinstance(x,str) for x in refs),field+' 引用格式无效')
     material=' '.join(passages[c].get(k,'') or '' for c in refs if c in passages for k in ('question','quote'))
     def mask(m):
         val=m.group()
@@ -24,6 +25,15 @@ def paragraph(row,key,where,passages,n=450):
     bad=re.search(r'https?://|\d+|[%％]|〔|〕|<|>',clean)
     checked(not bad,field+' 含无法核实的数值、编号或网址，请重新撰写该册')
     return ' '.join(text.split())
+
+
+def citations(row,seen,where,joint=False):
+    ids=row.get('refs')
+    checked(isinstance(ids,list) and all(isinstance(x,str) for x in ids),where+' 引用应为原答编号列表')
+    ids=list(dict.fromkeys(x.strip() for x in ids))
+    checked(ids and len(ids)<=(12 if joint else 4),where+' 请核对引用数量')
+    checked(set(ids)<=seen.keys(),where+' 引用了本轮没有读到的原答')
+    return ids
 
 
 def write(g,s,r,j,log,plan):
@@ -41,6 +51,9 @@ def write(g,s,r,j,log,plan):
 "next":"约二百字，可操作示例、验收与改向条件","refs":["E01","E02"]}],"close":"约一百六十字，判断优先级与下一轮验证条件"}。
 synthesis 使用至少两条不同证据（只有一条时除外），所有正文段落必须提供新信息。"""
     allowed=dump(r['keys'])
+    ids=sorted(seen)
+    prompt=prompt.replace('["E01","E02"]',dump(ids[:2]))
+    prompt+='仅允许引用这些原答 '+dump(ids)+'。每个 refs 是不重复的编号数组，禁止用题号或用顿号连接多项。综合分析 refs 最多十二项，各章节 refs 最多四项。'
     prompt=prompt.replace('["两个或更多所选方向键，单方向研究填一个"]',allowed).replace('"所选方向键"',dump(r['keys'][0]))
     prompt+='本次合法方向键为 '+allowed+'。synthesis.keys 原样填写这个数组。每个 sections 的 key 只能选一个数组成员，所有成员都必须至少有一章。不要填分册名、中文方向名或取证计划名。'
     if j.get('delivery'):
@@ -56,7 +69,7 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
     axes=x.get('keys')
     checked(isinstance(axes,list) and all(isinstance(a,str) for a in axes) and len(set(axes))>=1+int(cross)
             and set(axes)<=set(r['keys']),'总编未正确引用所选方向 '+allowed)
-    syn=dict(keys=axes,title=paragraph(x,'title','综合',seen,42),refs=agents.check_refs(x,seen),
+    syn=dict(keys=axes,title=paragraph(x,'title','综合',seen,42),refs=citations(x,seen,'综合分析',True),
              **{k:paragraph(x,k,'综合',seen) for k in ('argument','rival','test')})
     checked(len(syn['refs'])>=min(2,len(seen)) and sum(len(syn[k]) for k in ('argument','rival','test'))>=280,
             '综合分析缺少对照证据或论证不足')
@@ -66,7 +79,7 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
     for idx,row in enumerate(sections,1):
         where='第%d章'%idx
         checked(row.get('key') in r['keys'],where+' 未标明对应方向 '+allowed)
-        section=dict(key=row['key'],title=paragraph(row,'title',where,seen,42),refs=agents.check_refs(row,seen),
+        section=dict(key=row['key'],title=paragraph(row,'title',where,seen,42),refs=citations(row,seen,where),
                      **{k:paragraph(row,k,where,seen) for k in ('body','contrast','next')})
         lengths=[len(section[k]) for k in ('body','contrast','next')]
         checked(min(lengths)>=65 and sum(lengths)>=360,'章节缺少实质性对照或验证方案')

@@ -205,6 +205,10 @@ def extract(db,r,keys,plan,book=None):
             results.append(dict(key=key,query=spec,codes=ids,result=reply))
             trace.append(event)
     checked({e['key'] for e in trace if 'error' not in e}==set(plan['plans']),'部分方向没有有效查询，请检查计划')
+    if book and len(db.base)<=24:
+        for row in db.base:
+            if row['kind'] in ('collect','repeat') and row['code'] not in passages:
+                add(db.example(row['code'],180))
     cov=db.coverage(passages)
     cov.update(retrieval=retrieval,queries=trace,overview=plan['indexed'],inputPlan=plan['chars'],
                hypotheses={k:p['hypothesis'] for k,p in plan['plans'].items()})
