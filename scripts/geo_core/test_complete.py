@@ -125,3 +125,39 @@ class Complete(TestCase):
         self.assertTrue(self.read()['answers'][key]['reviewed'])
         self.assertIn('品牌或授权资料有新版',self.view()['affected'][0]['reasons'])
 
+
+    def test_drafts_filters_and_clone(self):
+        self.cmd('manual',texts=['可以上门吗？'],models=self.models)
+        first=self.start()
+        self.cmd('manual',texts=['怎么预约？'],models=self.models)
+        last=self.start()
+        self.cmd('start',**first)
+        w.drain(self.p.name)
+        self.cmd('profile',brand='甲',profileRev=1,files=[])
+        with self.assertRaises(ValueError):
+            self.cmd('start',**last)
+        old=self.read()['manifests'][0]
+        q=old['rows'][0]['id']
+        self.cmd('matrix',manifest=old['id'],matrix={q:self.g.DEFAULT_PLATFORMS[:2]},qwenSearch='light',purpose='recollect')
+        m=self.read()['manifests'][-1]
+        self.assertEqual((m['qwenSearch'],m['calls'],m['purpose']),('light',2,'recollect'))
+        self.cmd('start',**self.start())
+        w.drain(self.p.name)
+        self.assertEqual(len(self.read()['answers']),3)
+        ids=list(self.read()['answers'])[1:]
+        self.cmd('repeatSet',ids=ids,previous={k:0 for k in ids},calls=2,confirmed=True)
+        w.drain(self.p.name)
+        self.assertEqual(sum(x['kind']=='repeat' for x in self.read()['answers'].values()),2)
+
+    def test_pool_history(self):
+        a=self.wave(['甲区取件怎么预约？','哪家店比较近？'],origin='真实采集')
+        b=self.wave(['哪家店比较近？','怎样查看进度？'],purpose='supplement')
+        frame=self.cmd('framePreview',frames=[a,b])['frame']
+        self.assertEqual((frame['seen'],frame['unique'],frame['eligible']),(4,3,2))
+        self.cmd('frameSample',frames=[a,b],frameHash=frame['hash'],seed=9,models=self.models,base=2,diagnostic=1,repeat=1)
+        m=self.read()['manifests'][-1]
+        self.assertEqual(m['calls'],3)
+        self.assertEqual(len(m['repeatRows']),1)
+        self.assertFalse(any(q['base'] and q['supplement'] for q in m['rows']))
+        self.assertEqual(sum(len(x['sources']) for x in m['frame']['rows']),4)
+

@@ -141,10 +141,10 @@ window.GeoDemand=({stage,read,send,answer,prepare,openStage,offline=false})=>{
   }
   function links(){
     return v.links.map(x=>`<div class="dm-pane"><div class="dm-row"><h3>${e(x.name)}</h3>
-      ${offline?'':btn('stage',x.started?'进入补采证据':'查看并确认采集',x.stage)}</div>
+      ${offline?'':btn('stage',x.started?'进入补采证据':'查看并确认采集',x.batch||x.stage)}</div>
       ${hint(time(x.at)+' · 依据 '+x.version.slice(-6)+' · '+x.status+' · 有效首答 '+x.answers.length+' / '+x.calls)}
       ${x.questions.map(q=>`<p>${hint(q.sourceText?'原建议 / 原问　'+q.sourceText:'自拟补题')}<b>${e(q.id+'　'+q.text)}</b></p><p>${e(q.why)}</p>
-      ${x.answers.filter(a=>a.qid===q.id).map(a=>`<div class="dm-question">${evidence(a.code,a.model+' · '+a.code,x.stage)} ${hint('引用记录 '+a.refs+' 条 · 回答节选，未经企业核实')}<p>${e(a.preview)}…</p></div>`).join('')}`).join('')}</div>`).join('')||'<p>尚未移交诊断题单。移交后可在这里回看独立采集进度与原文。</p>';
+      ${x.answers.filter(a=>a.qid===q.id).map(a=>`<div class="dm-question">${evidence(a.code,a.model+' · '+a.code,x.batch||x.stage)} ${hint('引用记录 '+a.refs+' 条 · 回答节选，未经企业核实')}<p>${e(a.preview)}…</p></div>`).join('')}`).join('')}</div>`).join('')||'<p>尚未移交诊断题单。移交后可在这里回看独立采集进度与原文。</p>';
   }
   function draw(){
     root.innerHTML=metrics()+({map,sample:samples,plan,link:links})[section]();
@@ -215,7 +215,7 @@ window.GeoDemand=({stage,read,send,answer,prepare,openStage,offline=false})=>{
       draw();return;
     }
     if(offline)return;
-    if(a==='stage')return openStage(k,v.links.find(x=>x.stage===k).started?'answer':'sample');
+    if(a==='stage')return openStage(k,v.links.find(x=>(x.batch||x.stage)===k).started?'answer':'sample');
     if(a==='prepare'){
       const g=group(gid);
       return prepare(d.id,k,g.business+' · '+g.audience+'。请独立复核 '+g.ids.join('、')+'，重点看'+g.condition,gid);

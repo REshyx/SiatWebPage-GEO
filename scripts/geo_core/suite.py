@@ -372,12 +372,13 @@ def download(w,h,c,s,name,qs):
         out={k:s[k] for k in ('raw','pool','manifests')}
     elif name=='batches':
         ids=val('ids').split(',')
-        checked(1<=len(ids)<=40 and s['id'] in ids,'请选择含当前批次的 1–40 批')
+        checked(1<=len(ids)<=40 and (s.get('v6') or s['id'] in ids),'请选择含当前批次的 1–40 批')
         out=[]
-        for t in rows(c,s,ids):
+        from .positions import batches as waves
+        for t in ([x for x in waves(s) if x['id'] in ids] if s.get('v6') else rows(c,s,ids)):
             codes=publication.codes(t)
             out.append(dict(id=t['id'],name=label(t),brand=t['brand'],date=t.get('taskDate') or str(research5.day(t['at'])),
-                            pool=t['pool'],answers=[dict(a,code=codes[k]) for k,a in t['answers'].items()]))
+                            pool=t['pool'],positions=t['manifests'][-1].get('matrix') if t.get('manifests') else {},answers=[dict(a,code=codes[k]) for k,a in t['answers'].items()]))
         checked(len(out)==len(ids),'样本超出本项目范围')
     else:
         raise FileNotFoundError

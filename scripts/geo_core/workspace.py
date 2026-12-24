@@ -271,7 +271,7 @@ def change(c,p,s,b):
         return
     if a=='prioritize':
         checked(s['status']=='paused','请先暂停')
-        queue=[x for x in s['cells'] if x['state']=='queued' and x.get('qid')==b['qid'] and x['kind']=='collect']
+        queue=[x for x in s['cells'] if x['state']=='queued' and x.get('qid')==b['qid'] and x['kind']=='collect' and (not b.get('manifest') or x.get('manifest')==b['manifest'])]
         checked(queue,'没有可调整的待采题目')
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
@@ -502,8 +502,8 @@ def change(c,p,s,b):
             item['retryOf']=j['id']
             if j.get('alternate') or b.get('arkFallback') is True:
                 checked((j['kind']=='collect' or (j['kind']=='repeat' and j.get('alternate'))) and j['model'].startswith('ark/') and
-                        s['manifests'][-1].get('standard') and s['manifests'][-1].get('arkSearch')=='ai_search'
-                        and (j.get('alternate') or 'HTTP 5' in j.get('error','')),'仅可补采标准研究中豆包助手服务端失败项')
+                        (s.get('v6') or s['manifests'][-1].get('standard')) and (ps.collection.plan(s,j.get('manifest')) if s.get('v6') else s['manifests'][-1]).get('arkSearch')=='ai_search'
+                        and (j.get('alternate') or 'HTTP 5' in j.get('error','')),'仅可切换豆包助手服务端失败项')
                 item['alternate']='web_search'
             j['replaced']=item['id']
             jobs.append(item)
@@ -958,6 +958,7 @@ def view(p,sid,after=0,selection=None):
             ps.scope.request(s,selection)
             ps.planner.show(sys.modules[__name__],s)
             ps.present(s)
+            s['frameSources']=ps.collection.sources(c,s)
             s['outputCatalog']=ps.outputs.list_for(sys.modules[__name__],c,p,s)
             s['affected']=ps.outputs.affected(s)
             ps.scope.focus(s)

@@ -39,7 +39,7 @@ window.addEventListener('hashchange',event=>{
 const box=document.createElement('dialog');box.id='suite';document.body.append(box);
 let api,s,project,chosen=[],batches=[],works=[],pickDate='',pickTask='',creative='library',owner='',busy=false;
 const selected=()=>batches.filter(t=>chosen.includes(t.id)),obs=()=>selected().flatMap(t=>t.answers),go=k=>{box.close();return Geo5.go(k);},
-load=async()=>{const sid=s.id,r=await api.get('suite');if(s?.id!==sid)throw Error('项目已切换');batches=r.batches;},
+load=async()=>{const sid=s.id,r=await api.get('suite');if(s?.id!==sid)throw Error('项目已切换');batches=r.batches;if(s.v6&&chosen.includes(s.id))chosen=batches.filter(x=>x.answers.length).map(x=>x.id).slice(0,40);},
 media=async()=>{const sid=s.id,r=await api.get('content');if(s?.id!==sid)throw Error('项目已切换');works=r.items;},
 getRaw=async key=>{const [sid,id]=key.split('/');return (await api.get('observations/'+encodeURIComponent(id),sid)).item;},
 save=async(op,v={},target='',next='')=>{if(owner!==s.id+'@'+s.rev)throw Error('数据已变化，请重新打开');await api.save({op,...v},target);box.close();if(next)await run(next);},
@@ -128,11 +128,15 @@ async function run(k,id=''){
  if(['budget','review','audit','bind','part','impact','online','stats','revise'].includes(k))await media();
  if(k==='history'){
   const f=form('选择样本与历史回放',field('day','按任务日期查找','','date')+note('当前批次始终保留。回放只读取历史快照，不发起模型请求。')+b('batch','＋ 同项目新批次')+b('fork','＋ 修订范围')+b('export','导出已选')+b('summary','汇总已选')+batches.map(t=>'<section class="s-row" data-day="'+E(t.date)+'">'+check('ids',t.name,t.id,chosen.includes(t.id))+E(' '+t.date+' · '+t.answers.length+' 答 · '+(t.group===s.engagement?'本项目':'其他项目'))+note(t.goal)+b('replay','只读回放',t.id)+(s.id===t.id?'当前 · 正式':b('switch','切为当前',t.id))+'</section>').join(''),(v,fd)=>{chosen=unique([s.id,...fd.getAll('ids')]);box.close();api.redraw();},'应用于研究与简报');
-  f.onchange=()=>{chosen=unique([s.id,...new FormData(f).getAll('ids')]);api.redraw();};
+  f.onchange=()=>{chosen=unique([...(s.v6?[]:[s.id]),...new FormData(f).getAll('ids')]);api.redraw();};
   f.elements.day.onchange=e=>f.querySelectorAll('[data-day]').forEach(el=>el.hidden=!!e.target.value&&el.dataset.day!==e.target.value);return;
  }
  if(k==='summary')return show('选中样本 · '+obs().length+' 答',selected().map(t=>block(t.name,note(t.date+' · '+t.pool.length+' 题 · 首答 '+t.answers.filter(a=>a.kind==='collect').length+' / 应采 '+t.expected)+b('replay','历史回放',t.id))).join('')+b('compare','两期对照')+b('trend','趋势')+b('brief','出简报'));
  if(k==='replay'){
+  if(s.v6){
+   const t=find(batches,id);
+   return show('批次回放 · '+t.name,note(t.date+' · '+t.expected+' 个位置')+t.answers.map(x=>row(full(x))).join('')+b('history','返回样本范围'));
+  }
   const t=(await api.get('workspace',id)).stage;
   return show('只读回放 · '+(t.taskName||t.brand),note(t.goal)+md(t.brief)+block('资料快照',t.attachments.map(x=>note(x.name+' · '+x.chars+' 字 · '+x.hash.slice(0,10))).join(''))+block('仿真原问与题单',t.raw.map(x=>note(model(x.model)+' · '+x.id+' '+x.text)).join('')+t.manifests.map(x=>row(E(time(x.at)+' · '+x.rows.map(q=>q.id).join('、')))).join(''))+block('原始记录',Object.values(t.answers).map(x=>row(full({...x,stage:id}))).join(''))+block('操作记录',t.events.map(x=>note(time(x.at)+' · '+x.text)).join(''))+b('history','返回样本范围'));
  }

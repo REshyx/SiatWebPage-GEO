@@ -75,7 +75,14 @@
     if($('st-iqGroup')&&group)$('st-iqGroup').value=group;
     $('st-iqReference').scrollIntoView({block:'center'});
   }
+  const collectionDesk=window.CollectionDesk?.({state:()=>s,request,path,btn,card,esc,short,stamp:t=>shortStampQ(t),note,opt,thinking:thinkingOptions,send,redraw:()=>render(true)});
   function demandStage(id,target){
+    if(s.v6){
+      collectionDesk.focus(id);
+      switchTab('sample');
+      requestAnimationFrame(()=>document.getElementById('co-wave'+id)?.scrollIntoView({block:'start'}));
+      return;
+    }
     const picker=$('st-switch');
     picker.value=id;
     if(!picker.value){picker.value=stage;throw Error('请刷新批次列表');}
@@ -163,12 +170,13 @@
     clearTimeout(timer);
     const pid=project;
     const key=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-    const body={action,key,selection,rev:s?.rev,...args};
+    const body={action,key,selection,rev:s?.rev,profileRev:s?.profileRev,...args};
     try{
       let r;
       try{r=await request('/geo/api/'+addr()+'commands',body);}
       catch(e){if(!(e instanceof TypeError)||pid!==project)throw e;r=await request('/geo/api/'+addr()+'commands',body);}
       if(pid!==project)return;
+      if(r.manifest)collectionDesk?.focus(r.manifest);
       if(r.selection)useScope(r.selection);
       stage=r.project||r.stage;lastError='';detail=null;current='';
       if(target)tab=target;
@@ -373,7 +381,7 @@
       standardList(m,!m.started));
   }
   function pool(){
-    if(s.v6)return specified()+simPool();
+    if(s.v6)return specified()+(collectionDesk?.pool()||'')+simPool();
     return simPool();
   }
   function simPool(){
@@ -445,7 +453,7 @@
       (m&&!m.started?matrix(m):'')+s.manifests.filter(x=>x.started).reverse().map(matrix).join('')+specified()+card('采集批次',s.batches.slice().reverse().map(b=>'<p>'+esc(b.name)+' · '+b.count+' 题 · '+b.calls+' 次 · '+esc(shortStampQ(b.at))+'</p>').join('')+btn('tab','核对原答与引用',false,'answer'));
   }
   function sample(){
-    if(s.v6)return collection();
+    if(s.v6)return collectionDesk?collectionDesk.panel()+specified():collection();
     if(manifest()?.standard)return standardSample(manifest());
     const manager=s.fromDemand?'':(questions?.sample()||'');
     const history=s.fromDemand?'':(questions?.batches()||'');
@@ -712,6 +720,9 @@
   async function act(a,k){
     if(s?.v6&&a==='open'&&k==='create')k='scope';
     if(s?.v6&&a==='open'&&k==='standard')k='editions';
+    if(s?.v6&&collectionDesk&&(a==='v6Start'&&k||a.startsWith('co')&&/^co[A-Z]/.test(a))){
+      try{return await collectionDesk.action(a,k);}catch(e){alert(e.message);return;}
+    }
     if(a==='recheckOutput')return send(a,{id:k,seal:s.affected.find(x=>x.id===k).seal,reason:val('recheck-'+k)});
     if(a==='requestGap')return send(a,{source:val('result'),reason:val('gapReason'),text:val('gapText'),keyword:val('gapKeyword')});
     if(a==='resolveGap')return send(a,{id:k,reason:val('res-'+k)});
@@ -929,7 +940,7 @@
   window.Study={chatKey:id=>{chatKey=id||'';},selection:()=>chatScopes.get(chatKey)||'',canLeave:studio.canLeave,mission,refresh,takeCreative:studio.take,progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
     await act('open','create');$('st-brand').value=name;$('st-goal').value=goal;
   },project:()=>project,home:()=>GeoHome.home(s,project),openProject(id){
-    studio.reset();addon.reset();editions.reset();delivery.reset();methods.reset();++sequence;clearTimeout(timer);leave();parkFiles();dialog.innerHTML='';files=[];selected.clear();selectionOwner=intent=tab=lastStage=stage='';project=id;selection='';choices.clear();chatScopes.clear();detail=null;data={stages:[]};$('st-switch').hidden=true;draft={};s=null;
+    studio.reset();addon.reset();editions.reset();delivery.reset();methods.reset();++sequence;clearTimeout(timer);leave();parkFiles();dialog.innerHTML='';files=[];selected.clear();selectionOwner=intent=tab=lastStage=stage='';project=id;selection='';collectionDesk?.reset();choices.clear();chatScopes.clear();detail=null;data={stages:[]};$('st-switch').hidden=true;draft={};s=null;
     document.body.classList.remove('st-managed');lastError='';side.innerHTML='';return refresh(false);
   }};
 })();

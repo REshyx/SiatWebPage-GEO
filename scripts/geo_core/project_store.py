@@ -6,7 +6,7 @@ import sqlite3
 import time
 import uuid
 from copy import deepcopy
-from . import evidence_scope as scope, outputs, planner, positions
+from . import evidence_scope as scope, outputs, planner, positions, collection
 from .study import checked, digest, dump, now, named, plan_hash
 
 SCHEMA = """
@@ -206,13 +206,13 @@ def freeze(w,s,b,rows,design):
             and set(models)<=set(s['models']),'至少选一个可用平台')
     m=w.freeze_plan(s,b,deepcopy(rows),rows,[],b.get('seed',0),dict(design=design))
     m.pop('stage',None)
-    m.update(name=str(b.get('name') or design)[:70],purpose=b.get('purpose','initial'))
+    m.update(**collection.options(w,b),name=str(b.get('name') or design)[:70],purpose=b.get('purpose','initial'))
     checked(m['purpose'] in ('initial','supplement','resample'),'采集用途无效')
     return m
 
 
 def plan_spec(m):
-    return {k:m.get(k) for k in ('rows','models','arkSearch','qwenSearch','mode','purpose','design','name','matrix','seed','repeatRows','originManifest','simulationHash')}
+    return {k:m.get(k) for k in ('rows','models','arkSearch','qwenSearch','mode','purpose','design','name','matrix','profileRev','taskGroup','taskDate','seed','repeatRows','originManifest','simulationHash')}
 
 
 def collection_preview(s,m):
@@ -220,11 +220,11 @@ def collection_preview(s,m):
     jobs=[(r['id'],model) for r in m['rows'] for model in m.get('matrix',{}).get(r['id'],m['models'])]
     checked(0<len(jobs)<=BUDGET,'本次请求超出限制')
     return dict(manifest=m['id'],calls=len(jobs),scope=m['scope'],positions=jobs,
-                seal=digest([s['project'],m['id'],plan_spec(m),jobs]))
+                profile=s['profileRev'],seal=digest([s['project'],m['id'],s['profileRev'],plan_spec(m),jobs]))
 
 
 def start(w,s,b):
-    m=s['manifests'][-1]
+    m=collection.plan(s,b.get('manifest'))
     x=collection_preview(s,m)
     checked(x['manifest']==b.get('manifest') and x['seal']==b.get('seal') and x['calls']==b.get('calls')
             and b.get('confirmed') is True,'题单或授权有变化，请重新预演')
@@ -264,22 +264,16 @@ def command(w,c,p,s,b):
         m=manual(w,s,b)
         s['manifests'].append(m)
     elif a=='matrix':
-        old=next((m for m in s['manifests'] if m['id']==b.get('manifest')),None)
-        checked(old,'题单已变化')
-        matrix=b.get('matrix')
-        allq={r['id'] for r in old['rows']}
-        checked(isinstance(matrix,dict) and set(matrix)<=allq and matrix,'请选择范围内的题目')
-        for models in matrix.values():
-            checked(isinstance(models,list) and models and len(set(models))==len(models)
-                    and set(models)<=set(old['models']),'平台不在原题单中')
-        m=deepcopy(old)
-        m.pop('started',None)
-        m.update(id=new_id('plan'),at=now(),matrix=matrix,originManifest=old['id'],
-                 name=w.suite.line(b,'name',70) or '定向补采',purpose='supplement' if old.get('started') else old.get('purpose','initial'),
-                 rows=[r for r in m['rows'] if r['id'] in matrix],calls=sum(map(len,matrix.values())))
-        m['batches']=[kept for group in old['batches'] if (kept:=[q for q in group if q in matrix])]
-        m['hash']=plan_hash(m)
-        s['manifests'].append(m)
+        s['manifests'].append(collection.clone(w,s,b))
+    elif a=='frameSample':
+        s['manifests'].append(collection.sample(w,c,s,b))
+    elif a=='savePreset':
+        title=w.suite.line(b,'name',70,True)
+        checked(b.get('models') and set(b['models'])<=set(s['models']),'请选择平台')
+        checked(all(type(b.get(x))==int and 0<=b[x]<=180 for x in ('base','diagnostic','repeat')),'请核对预设题数')
+        s.setdefault('presets6',{})[title]={k:b[k] for k in ('base','diagnostic','repeat','models','qwenSearch','arkSearch')}
+    elif a=='repeatSet':
+        collection.repeat(w,s,b)
     elif a=='start':
         w.guard_wave(s)
         start(w,s,b)
@@ -300,7 +294,7 @@ def preview(w,s,b):
         m=manual(w,s,b)
         return dict(ok=True,calls=m['calls'],scope=m['scope'],plan=plan_spec(m),seal=digest(plan_spec(m)))
     if b['action']=='start':
-        return dict(ok=True,**collection_preview(s,s['manifests'][-1]))
+        return dict(ok=True,**collection_preview(s,collection.plan(s,b.get('manifest'))))
     raise ValueError('未知预演动作')
 
 
@@ -325,6 +319,7 @@ def present(s):
                                                sel['groups']['control']) if sel['groups']['control'] else []
     s['historyInputs']=[dict(id=v['id'],module=v['module'],at=v['at'],summary=v['summary'],**v.get('inputs',{}))
                         for v in s.get('blackboard',{}).get('versions',{}).values()]
+    s['estimates']={m['id']:collection_preview(s,m) for m in s['manifests'] if not m.get('started')}
     if s.get('manifests') and not s['manifests'][-1].get('started'):
         s['estimate']=collection_preview(s,s['manifests'][-1])
     s['batches']=[dict(id=m['id'],at=m['started'],name=m.get('name') or m.get('design') or '问题仿真',
@@ -395,12 +390,17 @@ def execute(w,p,b,actor):
             if old:
                 return json.loads(old[0])
         s=load(c,pid)
-        if b.get('rev')!=s['rev'] and b['action'] not in ('profile','start','countEvidence'):
+        if b.get('rev')!=s['rev'] and b['action'] not in ('profile','start','countEvidence','matrix','framePreview','frameSample','manual'):
             raise w.Conflict('项目已更新，请刷新后核对差异')
+        if b['action'] in ('manual','matrix','frameSample') and b.get('profileRev',s['profileRev'])!=s['profileRev']:
+            raise w.Conflict('品牌资料有更新，请核对')
         if scope.scoped(b['action']):
             scope.request(s,b.get('selection'))
         s['_actor']=actor
         n=len(s['grants'])
+        if b['action']=='framePreview':
+            return dict(ok=True,frame=collection.frame(w,c,s,b))
+        before=len(s['manifests'])
         s=reduce(w,c,p,s,b)
         if b['action']=='simPreview':
             return s
@@ -408,6 +408,8 @@ def execute(w,p,b,actor):
         s['rev']+=1
         w.save(c,s,'操作 · '+b['action']+' · '+actor)
         result=dict(ok=True,project=pid,rev=s['rev'],taskId=s['taskId'] if len(s['grants'])>n else None)
+        if len(s['manifests'])>before:
+            result['manifest']=s['manifests'][-1]['id']
         if b['action']=='selectEvidence':
             result['selection']=s['activeScope']
         c.execute('INSERT INTO commands VALUES(?,?,?,?)',(pid,key,fingerprint,dump(result)))
