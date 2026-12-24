@@ -622,8 +622,9 @@
       if(el.type==='checkbox')el.checked=v;else el.value=v;
     }
     if($('src-slot')){
-      $('src-slot').append(filesPanel);filesPanel.hidden=false;choose();
+      $('src-slot').append(filesPanel);filesPanel.hidden=false;
     }
+    if($('file-options'))choose();
     if($('bb12'))blackboard.mount($('bb12'),tab);
     if($('sr10'))sourcesUI.mount($('sr10'));
     if($('co9'))competitionUI.mount($('co9'));
