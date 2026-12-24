@@ -330,6 +330,9 @@ def guides(d,text):
     return result
 
 def evidence_title(d,text):
+    if any(x.get('pair') for x in d['first']):
+        group=[x for x in d['first'] if x['choice']]
+        return book_review.verified_heading(text['title'],'strategy' if d['plan'] else 'insight',len(group),sum(x['hit'] for x in group))
     if d['plan']:return text['title']
     xs=[x for x in d['first'] if x['choice']]
     if len(xs)<6:return text['title']
@@ -383,8 +386,9 @@ def roadmap(b,t):
             b.rect(L,y+3,SPAN,.75,d['line'])
             c=[d['primary'],d['secondary'],d['third']][i]
             b.label(L,y+12,'0'+str(i+1),24,c,True)
-            b.label(L+56,y+15,f.shorten(item['name'],295,14,True),14,d['ink'],True)
-            b.label(R,y+18,f.shorten(item['owner'],110,10.3,True),10.3,c,True,'right')
+            ownerWidth=min(192,max(104,f.measure(item['owner'],10.3,True)+2))
+            b.label(L+56,y+15,f.shorten(item['name'],SPAN-ownerWidth-75,14,True),14,d['ink'],True)
+            b.label(R,y+18,f.shorten(item['owner'],ownerWidth,10.3,True),10.3,c,True,'right')
             b.y+=48
             b.para('“'+qmap[item['question']]+'”',11.3*z,18*z,c,True,7)
             b.para(item['action'],11.8*z,19.8*z,after=6)

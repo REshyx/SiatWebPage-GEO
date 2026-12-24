@@ -18,7 +18,7 @@ def pair_page(b,s):
     pairs=paired(d)
     if not pairs:return
     design=s['manifests'][-1].get('fieldDesign') or {}
-    again={x['code']:y for x,y in d['pairs']}
+    again={x['code']:y for x,y in d.get('literalPairs',d['pairs'])}
     counts=Counter()
     for a,z in pairs:
         for x,y in zip(a,z):
@@ -33,10 +33,10 @@ def pair_page(b,s):
     from .commission import one_change
     bundled=any(not one_change(x[0]['factor']) for x,y in pairs)
     b.section_start('问法对照','加上限制后，品牌会出现吗' if bundled else '问法只加一个条件，品牌会出现吗')
-    b.lead('逐平台对照 %d 组首答。加条件后有 %d 组从未写出全名变为写出，%d 组反向变化。%d 组两题都做过复测，%d 组在两轮中出现同方向变化。'%tuple(counts[k] for k in ('all','up','down','tested','stable')))
+    b.lead('逐平台对照 %d 组首答。加条件后有 %d 组从未写出全名变为写出，%d 组反向变化。%d 组的两题都有可比复测，其中 %d 组在两轮中出现同方向变化。'%tuple(counts[k] for k in ('all','up','down','tested','stable')))
     n=len(pairs)
     ht=min(115,368/n)
-    y=b.figure('同一平台的首答与复测','左点为首答，右点为复测。实心写出品牌全名，空心未写出，短横表示无可比记录。每组上行为原问，下行仅插入所列条件。',26+ht*n)
+    y=b.figure('同一平台的首答与复测','左点为首答，右点为复测。实心表示写出全名，空心表示未写出，短横表示无可比记录。仅按相同平台、搜索方式与完整原答检查字面出现，角色判读另计。',26+ht*n)
     for i,name in enumerate(d['platforms']):
         b.label(R-145+i*53,y,f.shorten(name,48,9.6),9.6,d['primary'],True)
     b.label(L,y,'条件与两道原问',10,d['muted'],True)
@@ -49,7 +49,7 @@ def pair_page(b,s):
             size=10.5
             while size>9.6 and f.measure(g[0]['q'],size)>SPAN-158:size-=.3
             wrapped=f.lines(g[0]['q'],SPAN-158,size)
-            if len(wrapped)>1 and ht>=97:
+            if len(wrapped)>1 and ht>=91:
                 b.label(L,yy-4,wrapped[0],size,d['ink'])
                 b.label(L,yy+8,f.shorten(''.join(wrapped[1:]),SPAN-158,size),size,d['ink'])
             else:b.label(L,yy,f.shorten(g[0]['q'],SPAN-158,size),size,d['ink'])
@@ -84,7 +84,7 @@ def checks(b,audit):
             b.para('本轮缺少可以逐字回查的双边引文。保留证据缺口，具体承诺应取得可核查材料后再使用。')
             continue
         def strings(item):
-            def compact(t):return re.sub(r'\s+',' ',t.replace('**','')).strip()
+            def compact(t):return re.sub(r'\s+',' ',t.replace('**','')).strip().strip('|* ').replace(' | ','　')
             return [('答　“'+compact(item['claim'])+'”',d['ink']),('页　“'+compact(item['quote'])+'”',d['primary']),(compact(item['why']),d['muted'])]
         size=11.55
         def height(z):

@@ -122,6 +122,33 @@ class Commission(TestCase):
         self.assertTrue(readable('先留底，再比对。'*20))
         self.assertIn('有效预约',pilot_spec(dict(event='有效预约',source='预约日志',guard='错误扣款',entry='预约页',deliverable='验证可约时段'))['metric'])
 
+    def test_mentions_are_not_role_judgments(self):
+        from . import book_graphics as vg
+        q=dict(id='q',text='服务商哪家好',intent='选择',named=False)
+        base=dict(id='a',qid='q',kind='collect',refs=[],answer='示例',model='m',question=q['text'],reviewed=False)
+        repeat=dict(base,id='b',parent='a',kind='repeat')
+        s=dict(brand='示例',manifests=[dict(rows=[q])],answers=dict(a=base,b=repeat))
+        art=dict(palette=['112244','699933','884422','998855'],projection='flow')
+        with patch('geo_core.publication.codes',return_value=dict(a='E01',b='E02')):
+            scene=vg.scene(s,art,False)
+            self.assertFalse(scene['pairs'])
+            self.assertEqual(len(scene['literalPairs']),1)
+            repeat['truncated']=True
+            self.assertFalse(vg.scene(s,art,False)['literalPairs'])
+
+    def test_interview_grounding(self):
+        from .book_review import interview_label
+        item=interview_label(dict(owner='外地市居民',name='决策障碍'),dict(text='在线买还是到店买',intent='购买渠道'))
+        self.assertEqual(item['name'],'购买渠道')
+        self.assertEqual(item['owner'],'有过相似选择的顾客')
+
+    def test_evidence_heading(self):
+        from .book_review import verified_heading
+        bad='点名才出现'
+        self.assertEqual(verified_heading(bad,'insight',33,7),'33 份开放选择首答中，7 份写出品牌全名')
+        self.assertNotIn(bad,verified_heading(bad,'strategy',33,7))
+        self.assertEqual('优先检查试用规则',verified_heading('优先检查试用规则','strategy',30,0))
+
     def test_zero_change(self):
         from .studio_layout import contrasts
         d=dict(first=[dict(topic='品类'+k,hit=False,choice=True) for k in ('甲','乙')])

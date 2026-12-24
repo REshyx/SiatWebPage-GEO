@@ -52,6 +52,7 @@ def scene(s,art,plan):
     ids=publication.codes(s)
     records={}
     pairs=[]
+    literalPairs=[]
     for k,a in s['answers'].items():
         if a['kind'] not in ('collect','repeat'):
             continue
@@ -66,8 +67,11 @@ def scene(s,art,plan):
             rows[a['qid']].append(x)
     for a in s['answers'].values():
         p=s['answers'].get(a.get('parent'))
-        if a['kind']=='repeat' and p and research5.comparable(p,a) and all(p.get(k)==a.get(k) for k in ('protocol','alternate')):
-            pairs.append((records[ids[p['id']]],records[ids[a['id']]]))
+        if a['kind']=='repeat' and p and p['kind']=='collect' and all(p.get(k)==a.get(k) for k in
+                ('question','qid','provider','model','mode','searchMode','protocol','alternate')):
+            pair=(records[ids[p['id']]],records[ids[a['id']]])
+            if not a.get('truncated') and not p.get('truncated'):literalPairs.append(pair)
+            if research5.comparable(p,a):pairs.append(pair)
     groups=[rows[k] for k in qmap if rows[k]]
     allrows=[x for g in groups for x in g]
     platforms=list(dict.fromkeys([short(m) for m in s.get('models',[]) if any(x['model']==m for x in allrows)]+[x['name'] for x in allrows]))
@@ -85,7 +89,7 @@ def scene(s,art,plan):
     ink=mix(primary,'16161F',.68)
     return dict(first=allrows,records=records,groups=groups,platforms=platforms,primary=primary,secondary=second,
                 third=tone(colors[2],.38,.38),fourth=tone(colors[3],.42,.46),ink=ink,muted=mix(primary,'66646B',.78),
-                line=mix(primary,'FFFFFF',.8),pale=mix(primary,'FFFFFF',.94),plan=plan,pairs=pairs)
+                line=mix(primary,'FFFFFF',.8),pale=mix(primary,'FFFFFF',.94),plan=plan,pairs=pairs,literalPairs=literalPairs)
 
 def wave(art,z,u):
     env=dict(z=z,u=u)

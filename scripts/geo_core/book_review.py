@@ -15,6 +15,22 @@ def records(s):
     return dict(pages=[[x['code'],x['level'],x['claim'],x['quote'],x['why']] for x in pages['rows'][:10]],facts=[[x['code'],x['name'],x['text'][:200]] for x in facts[-12:]],
                 checks=[[codes[k],f,x['result'],x.get('text','')[:150]] for (k,f),x in list(audits.items())[-24:]])
 
+def interview_label(item,question):
+    owner=item['owner']
+    if re.search(r'居民|市民|当地|本地|所在城市',owner) and re.sub(r'(?:市?居民|市民)$','',owner) not in question['text']:
+        item['owner']='有过相似选择的顾客'
+    if item['name'] in ('决策障碍','问题','障碍','待验证','访谈问题','访谈追问'):
+        item['name']=question.get('intent') or question['text']
+    return item
+
+def verified_heading(title,book,n,hits):
+    """Use the observed count for discovery. Promotional or exclusive claims need more evidence."""
+    if not n:return title
+    unsafe=bool(re.search('才|只在|必要条件|只能|均未|全部|都不|从未|从不|从没|必然|唯一|一定|全无|零提及|零出现|不点名|点名后|无一|没有出现|缺席|劝退',title))
+    if book=='insight' or unsafe:
+        return '%d 份开放选择首答中，%d 份写出品牌全名'%(n,hits)
+    return title
+
 def breakdown(s):
     qmap={x['id']:x for x in s['manifests'][-1]['rows']}
     result=[]
@@ -74,6 +90,7 @@ def check_chapters(out):
 
 def pilot_spec(x):
     if not isinstance(x,dict):return
+    if re.search('首个触点需先核实|八十字以内|十二字内|试验入口名称|单个用户可完成|具体日志或工单名称|具体业务风险|guard 字段',str(x)):return
     required={'deliverable':118,'entry':24,'event':28,'source':32,'guard':38}
     if not all(isinstance(x.get(k),str) and 2<=len(x[k])<=n and not re.search(r'[0-9%％<>]|https?://',x[k])
                and readable(x[k]) for k,n in required.items()):return
@@ -86,8 +103,8 @@ def pilot_spec(x):
 
 def assignment(book):
     if book=='insight':
-        return """这是提问洞察。agenda 只写面向真实顾客的访谈。给三条不同的原问题号。每条 name 是决策障碍，owner 是受访人群，action 直接写第二人称访谈追问，用中文问号收尾，具体到顾客上次做选择的实际行为。decision 描述哪种相反回答会推翻当前解释。禁止客服任务、门店走访、运营建议、虚构受访结果。"""
-    return """这是总体策略。agenda 只写三项有先后的经营试点，每项明确岗位、可直接使用的文案和改变决定的条件。三项对应不同原问题号。另写 pilot 对象，围绕第一项设计一个可逆的试验。只返回这五个键 {"deliverable":"首个触点需先核实的依据及改动示例，八十字以内，不得假设已有页面、问题或承诺","entry":"试验入口名称，十二字内","event":"单个用户可完成的一个具体动作，十五字内，例如提交有效预约","source":"记录该动作的具体日志或工单名称","guard":"需要立即撤回试验的具体业务风险，二十字内"}。不要擅自设定改善百分比或限额。"""
+        return """这是提问洞察。agenda 只写面向真实顾客的访谈。给三条不同的原问题号。每条 name 是决策障碍，owner 是受访人群，action 直接写第二人称访谈追问，用中文问号收尾，具体到顾客上次做选择的实际行为。decision 描述哪种相反回答会推翻当前解释。每条 name 只写具体障碍，不可写“决策障碍”这个字段解释。受访地点必须有题面依据，未给地点按消费行为招募。问题保持中立，不得预设顾客知道品牌或为什么放弃。禁止客服任务、门店走访、运营建议、虚构受访结果。"""
+    return """这是总体策略。agenda 只写三项有先后的经营试点，每项明确岗位、可直接使用的文案和改变决定的条件。三项对应不同原问题号。另写 pilot 对象，围绕第一项设计一个可逆的试验。必须与第一项原问、交付动作及决策中的业务目标相符。咨询、下单、履约是不同结果，不能互换，不以点击或曝光直接推断业务改善。不得自行推断产品适用人群或承诺，涉及标签先核对具体商品的真实标示。必须写成嵌套在 pilot 里的对象，填写具体内容，不得复制以下格式描述。返回格式为 {"pilot":{"deliverable":"首个触点需先核实的依据及改动示例，八十字以内，不得假设已有页面、问题或承诺","entry":"试验入口名称，十二字内","event":"单个用户可完成的一个具体动作，十五字内，例如提交有效预约","source":"记录该动作的具体日志或工单名称","guard":"需要立即撤回试验的具体业务风险，二十字内"}}。不要擅自设定改善百分比或限额。"""
 
 def review(g,s,r,j,article,log):
     from .research_book import paragraph
@@ -173,16 +190,32 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
             agenda.append({f:x[f] for f in ('name','owner','question','action','decision')})
     if pairRows:
         checked(len(agenda)>=2,'agenda 需用不同原问题号和中文标点，洞察的 action 必须含访谈问号')
+    if j['book']=='insight':
+        qmap={q['id']:q for q in s['manifests'][-1]['rows']}
+        for item in agenda:
+            if item['question'] in qmap:interview_label(item,qmap[item['question']])
     out['agenda']=agenda
     if j['book']=='strategy':
-        pilot=pilot_spec(reply.get('pilot'))
+        pilot=pilot_spec(reply.get('pilot') or reply)
         if pairRows:checked(pilot,'pilot 需含简洁的 deliverable、entry、event、source、guard 字段并保留中文标点')
-        if pilot:out['pilot']=pilot
+        if pilot:
+            out['pilot']=pilot
+            if agenda:
+                # The roadmap and the test sheet share the same business endpoint, never two model guesses.
+                agenda[0]['decision']='以“'+pilot['event']+'”的完成率为主指标。若发生“'+pilot['guard']+'”，立即撤回核查。达到预先约定的改善标准后再扩大试点。'
     out['interpretations']={}
     for k in notes:
         new=(reply.get('interpretations') or {}).get(k)
         if isinstance(new,dict) and all(valid_para(new.get(f)) for f in ('finding','counter','action')):
             out['interpretations'][k]={f:new[f] for f in ('finding','counter','action')}
     if valid_para(reply.get('fieldTest')):out['fieldTest']=reply['fieldTest']
+    if pairRows:
+        groups=breakdown(s)
+        n=sum(x[2] for x in groups)
+        hits=sum(x[3] for x in groups)
+        value=verified_heading(out['title'],j['book'],n,hits)
+        if value!=out['title']:
+            out['title']=value
+            edits[0].append('verifiedHeading')
     return dict(text=out,proof=dict(model=j['model'],before=digest(article),after=digest(out),
                 edits={str(i):v for i,v in edits.items()},refs=needed,sections=len(out['sections'])))
