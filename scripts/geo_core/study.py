@@ -324,9 +324,15 @@ def review(g,s,ids,log):
     a=s['answers']
     inputs=[[i,a[k]['question'],a[k]['answer'][:6000]] for i,k in enumerate(ids)]
     prompt='''辨别答复是否真正涉及目标对象。每个答案一行，依次填入序号、标签、原答连续原文摘录、理由、其他同类品牌名数组、作为这位用户的下一步、自然追问。照此 JSON 类型输出 {"rows":[[0,"标签","摘录","理由",["名称"],"下一步","追问"]]}。第五项无品牌时填空数组 []，其他五个文字字段都必须用英文双引号包住。标签仅限 未提及、提及、候选、明确推荐、劝退、主体待核。能够获取、如何下单或如何操作均为提及，质疑宣传并不等于劝退。明确劝阻选择才是劝退。只复述提问或介绍品牌为提及，列为可选对象为候选，只有明确正向建议选择目标才算明确推荐。否定或无法确认不构成推荐。地理、品类、主体可能混淆时优先主体待核。摘录限原答内连续原文一百字内，包含目标名和判断措辞，未提及留空。其他同类品牌必须在原文出现。模拟用户根据实际答复决定 继续问、另查、结束，只有仍有明确缺口且有必要时才继续问一句。目标及企业自述仅用于辨别主体。'''
-    obj=ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump([s['brand'],s['brief'],inputs,dict(aliases=s.get('aliases',[]),region=s.get('region',''))]),4000,.1,log)
-    rows={int(x[0]):x for x in obj['rows']}
-    checked(set(rows)==set(range(len(ids))),'评审漏答，请重试')
+    order=list(range(len(ids)))
+    require='本批共 %d 条。rows 必须恰有 %d 行，逐行对应序号 %s。未提及、同题、复测、无法判断的答复都必须各占一行。不得合并、遗漏、重复或重新编号。'%(len(ids),len(ids),dump(order))
+    prompt+=require+'\n'+dump([s['brand'],s['brief'],inputs,dict(aliases=s.get('aliases',[]),region=s.get('region',''))])
+    obj=ask(g,g.DEFAULT_PLATFORMS[0],prompt+'\n'+require,4000,.1,log)
+    batch=obj.get('rows')
+    checked(isinstance(batch,list) and len(batch)==len(ids) and all(isinstance(x,list) and len(x)==7 and
+            (type(x[0]) is int or (isinstance(x[0],str) and x[0] in map(str,order))) for x in batch),'评审漏答，请重试')
+    rows={int(x[0]):x for x in batch}
+    checked(set(rows)==set(order),'评审漏答，请重试')
     out={}
     for i,k in enumerate(ids):
         _,label,quote,reason,other,action,nextq=rows[i]

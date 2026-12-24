@@ -277,6 +277,8 @@ def recovery(s,plan):
     missing=[j for j in s['cells'] if j.get('grant') in step['grants'] and not j.get('replaced') and j['state']!='done']
     def transient(j):
         error=j.get('error','')
+        if kind=='review' and error in ('ValueError 评审漏答，请重试','JSONDecodeError'):
+            return bool(j.get('ids')) and all(k in s['answers'] and not s['answers'][k].get('reviewed') for k in j['ids'])
         return (kind=='discover' and error=='JSONDecodeError') or re.search(
             r'HTTP (?:5\d\d|429|408)\b|TimeoutError|timed out|ConnectionResetError',error)
     if not missing or any(j['kind']!=kind or j['state']!='failed' or not transient(j) for j in missing):return

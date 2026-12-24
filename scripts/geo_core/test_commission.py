@@ -58,6 +58,9 @@ class Commission(TestCase):
             if recover=='discover' and k=='discover' and not j.get('retryOf'):
                 if not bad:bad.append(j['id'])
                 raise json.JSONDecodeError('invalid','',0)
+            if recover=='review' and k=='review':
+                if not bad:bad.append(j['id'])
+                if j['id']==bad[0]:raise ValueError('评审漏答，请重试')
             if recover is True and k=='collect':
                 if not bad:bad.append(j['id'])
                 if j['id']==bad[0]:raise RuntimeError('HTTP 500')
@@ -95,6 +98,21 @@ class Commission(TestCase):
         self.assertEqual(len(s['grants'][-1]['evidence']),len(s['answers']))
         self.assertLessEqual(co.pending(s,p)+1,p['commission']['cap'])
         self.assertEqual(self.view()['plans'][-1]['state'],'执行中')
+
+    def test_recover_incomplete_review_only(self):
+        self.run_commission('review')
+
+    def test_review_identifiers(self):
+        g=self.g
+        ids=['a','b']
+        s=dict(answers={k:dict(question='哪个好',answer='需进一步了解') for k in ids},brand='测试甲',brief='配件')
+        first=[0,'未提及','','',[],'结束','']
+        other=[1]+first[1:]
+        for batch in ([first],[first,first],[first,other,first],[[False]+first[1:],other],[first,other[:-1]]):
+            with patch.object(study,'ask',return_value=dict(rows=batch)), self.assertRaises(ValueError):
+                study.review(g,s,ids,{})
+        with patch.object(study,'ask',return_value=dict(rows=[other,first])):
+            self.assertEqual(set(study.review(g,s,ids,{})),set(ids))
 
     def test_one_factor(self):
         self.assertTrue(co.one_change('限定预算三百元，'))
