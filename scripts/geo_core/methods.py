@@ -185,7 +185,7 @@ def role_pack(c,s,m,trial):
     family=''
     if not trial:
         used=set()
-        for body, in ([(dump(s),)] if s.get('v6') else c.execute('SELECT body FROM stages WHERE project=?',(s['project'],))):
+        for body, in ([(dump(dict(methods=s.get('methods',{}))),)] if s.get('v6') else c.execute('SELECT body FROM stages WHERE project=?',(s['project'],))):
             used.update(r.get('family') for r in json.loads(body).get('methods',{}).get('runs',[]))
         bank=[x for x in FAMILIES if x[0] not in used]
         checked(bank,'本项目未见题组已用完，等待补充独立验收样本')
@@ -473,7 +473,7 @@ def failed(s,j,error):
 def view(c,s):
     m=ledger(s)
     m['candidates']=candidates(s)
-    m['remaining']=len(FAMILIES)-len({r.get('family') for body, in ([(dump(s),)] if s.get('v6') else c.execute('SELECT body FROM stages WHERE project=?',(s['project'],))) for r in json.loads(body).get('methods',{}).get('runs',[]) if r.get('family')})
+    m['remaining']=len(FAMILIES)-len({r.get('family') for body, in ([(dump(dict(methods=s.get('methods',{}))),)] if s.get('v6') else c.execute('SELECT body FROM stages WHERE project=?',(s['project'],))) for r in json.loads(body).get('methods',{}).get('runs',[]) if r.get('family')})
     m['scope']=SCHEMA+SPEC
     m['options']=OPTIONS
     m['reads']=[dict(at=t,hits=json.loads(h)) for t,h in c.execute('SELECT at,hits FROM method_reads WHERE project_id=? ORDER BY rowid DESC LIMIT 30',(s['id'],))]

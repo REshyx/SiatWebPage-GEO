@@ -12,7 +12,7 @@ window.GeoBoard=({stage,read,send,go,answer,esc:e,short,tasks,selectNative})=>{
   const pick=(name,title,opts,val)=>'<label>'+e(title)+'<select name="'+name+'">'+opts.map(([value,t])=>'<option value="'+e(value)+'" '+(val===value?'selected':'')+'>'+e(t)+'</option>').join('')+'</select></label>';
   const field=(name,title,val='',type='area')=>'<label>'+e(title)+(type==='area'?'<textarea rows="2" maxlength="500" name="'+name+'">'+e(val)+'</textarea>':'<input name="'+name+'" type="'+type+'" value="'+e(val)+'">')+'</label>';
   const get=name=>root.querySelector('[name="'+name+'"]')?.value.trim()||'';
-  const all=m=>data.versions.filter(x=>x.module===m), ver=key=>data.versions.find(x=>x.id===key);
+  const all=m=>data.versions.filter(x=>x.module===m&&(!x.inputs?.business||!data.business||x.inputs.business===data.business)), ver=key=>data.versions.find(x=>x.id===key);
   const fmt=x=>x?'V'+(all(x.module).length-all(x.module).findIndex(y=>y.id===x.id))+' · '+id(x.id):'未建立';
   const head=m=>ver(data.heads[m]);
   const state=x=>x.stale?'依据变化':x.rejected?'已退回':x.state!=='已完成'?x.state:x.id===data.heads[x.module]?(x.legacy?'历史基版':'采用中'):x.legacy?'历史版':'候选';
@@ -240,7 +240,7 @@ window.GeoBoard=({stage,read,send,go,answer,esc:e,short,tasks,selectNative})=>{
     if(Object.hasOwn(stages,a)){
       if(!get('reason'))throw Error('请填写复核理由');
       if(a==='adopt'&&!confirm('将 '+fmt(ver(v.id))+' 设为采用版？关联研究仅提示复核，历史报告保持原样。'))return;
-      return submit('boardDecide',{...base,op:a,reason:get('reason')});
+      return submit('boardDecide',{...base,expectedHead:data.heads[k]||'',op:a,reason:get('reason')});
     }
     if(a==='refresh'){
       const {calls,info}=data.recipe;

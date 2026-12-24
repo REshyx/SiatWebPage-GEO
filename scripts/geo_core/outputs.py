@@ -47,7 +47,8 @@ def register(c,s):
         if x['id'] in ledger:
             continue
         sel=s.get('_scope') or {}
-        refs=dict(scope=sel.get('id',''),profile=s['profileRev'],answers={k:r['sha'] for k,r in s['answers'].items()},
+        refs=dict(scope=sel.get('id',''),profile=s['profileRev'],business=sel.get('businessKey'),
+                  annotations=sel.get('annotations',{}),sources={x['name']:x['sha'] for x in s.get('sourceCopies',[])},answers={k:r['sha'] for k,r in s['answers'].items()},
                   marks={k:digest([r.get('label'),r.get('quote')]) for k,r in s['answers'].items()})
         if x['kind']=='报告':
             import json
@@ -165,17 +166,54 @@ def affected(s):
     by={d.get('report'):d for d in s.get('pressDrafts',{}).values() if d.get('report')}
     results=[]
     for item in s['outputCatalog']:
-        if item['kind']!='报告':
-            continue
         key=item['id']
         baseline=s.get('outputRefs',{}).get(key,{})
+        changes=[]
+        hard=[]
         changed=[codes[k] for k,v in baseline.get('marks',{}).items() if k in codes and
                  digest([s['answers'][k].get('label'),s['answers'][k].get('quote')])!=v]
-        if not changed:
+        for k,v in baseline.get('answers',{}).items():
+            if k not in s['answers'] or digest(s['answers'][k]['answer'])!=v:
+                hard.append('原答校验失败 '+codes.get(k,k))
+        if baseline.get('profile') and baseline['profile']!=s['profileRev']:
+            changes.append('品牌或授权资料有新版')
+        board=s.get('blackboard',{})
+        heads=board.get('branches',{}).get(baseline.get('business'),board).get('heads',{})
+        for vid in baseline.get('research',[]):
+            rec=board.get('versions',{}).get(vid)
+            if not rec or rec.get('withdrawn') or rec.get('rejected'):
+                hard.append('引用已撤回 '+vid[-8:])
+            elif heads.get(rec['module'],vid)!=vid:
+                changes.append('采用版有更新 '+rec['summary'][:30])
+        if changed:
+            changes.append('判读变化')
+        if not (changes or hard):
             continue
         topics=baseline.get('chapters') or [dict(title=row['title'],codes=row['refs']) for row in by.get(key,{}).get('chapters',{}).values()]
-        seal=digest([(codes[k],a.get('quote'),a.get('label')) for k,a in s['answers'].items() if codes[k] in changed])
-        if any(r['id']==key and r['seal']==seal for r in s.get('rechecks',[])):
+        seal=digest([key,changes,hard,s['profileRev'],[(codes[k],a.get('quote'),a.get('label')) for k,a in s['answers'].items() if codes[k] in changed]])
+        if not hard and any(r['id']==key and r['seal']==seal for r in s.get('rechecks',[])):
             continue
-        results.append(dict(item,codes=changed,seal=seal,chapters=[row['title'] for row in topics if set(row['codes'])&set(changed)]))
+        results.append(dict(item,reasons=hard+changes,blocked=bool(hard),codes=changed,seal=seal,chapters=[row['title'] for row in topics if set(row['codes'])&set(changed)]))
     return results
+
+def valid(s,inputs):
+    """New issuance must not use a withdrawn upstream version or corrupt original."""
+    for a in s['answers'].values():
+        checked(digest(a['answer'])==a['sha'] and (not a.get('quote') or a['quote'] in a['answer']),
+                '原答或引句校验失败，请回查后再签发')
+    versions=s.get('blackboard',{}).get('versions',{})
+    seen=set()
+    def check(vid):
+        if vid not in versions or vid in seen:
+            return
+        seen.add(vid)
+        rec=versions[vid]
+        checked(not rec.get('withdrawn') and not rec.get('rejected'),'引用已撤回，请更换研究版本')
+        for other in rec.get('refs',{}).values():
+            if isinstance(other,str):
+                check(other)
+    payload=dump(inputs)
+    for key in versions:
+        if key in payload:
+            check(key)
+

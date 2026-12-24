@@ -456,7 +456,11 @@ def change(w,c,p,s,b):
             return native_refresh(w,c,p,s,b,v)
         return cross_read(w,s,b,v)
     checked(a=='boardDecide' and op in ('adopt','reject','lock','unlock','restore'),'版本操作无效')
+    branch=v.get('inputs',{}).get('business')
+    checked(not branch or branch==s.get('_business'),'请切回该版本的适用范围后再操作')
     current=board['heads'].get(k)
+    if 'expectedHead' in b:
+        checked((b['expectedHead'] or None)==current,'本范围采用版已更新，请比较后再确认')
     reason=br.line(b.get('reason'),300)
     if op in ('lock','unlock'):
         checked(current==v['id'],'只能锁定或解锁采用版')
@@ -468,7 +472,7 @@ def change(w,c,p,s,b):
         checked(not board['locks'].get(k),'当前版本已锁定，请先解锁')
         pins(s,{k:v['id']})
         board['heads'][k]=v['id']
-    board['events'].append(dict(module=k,version=v['id'],previous=current,op=op,reason=reason,at=now()))
+    board['events'].append(dict(module=k,business=s.get('_business'),version=v['id'],previous=current,op=op,reason=reason,actor=s.get('_actor'),at=now()))
 
 
 def capture(s,b,start):
@@ -540,7 +544,7 @@ def view(s,k,key='',compare=''):
         row.update(stale=bool(invalid(v,hashes)),impact=impact(b,v))
         rows.append(row)
     rows.sort(key=lambda x:(x['at'],b['versions'][x['id']]['serial']),reverse=True)
-    result=dict(names=NAMES,versions=rows,heads=b['heads'],locks=b['locks'],gates=b['gates'],posts=b['posts'],
+    result=dict(names=NAMES,business=s.get('_business'),versions=rows,heads=b['heads'],locks=b['locks'],gates=b['gates'],posts=b['posts'],
                 events=b['events'],decisions=br.latest(s))
     result['groups']={}
     for d in s.get('demandRuns',[]):

@@ -1043,7 +1043,12 @@ def view(p,sid,after=0,selection=None):
             r.pop('trace')
         if six():
             response.pop('stages')
+            s.pop('sourceCopies',None)
+            s.pop('material',None)
             s.pop('engagement',None)
+            for field in list(s):
+                if field.startswith('_'):
+                    del s[field]
             response['workspace']=s
         else:
             response['stage']=s

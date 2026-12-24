@@ -482,7 +482,7 @@
       start.className='g-start';
       start.innerHTML=Study.home();
       box.appendChild(start);
-      Study.mission.draw(false,state.chatId);
+      Study.chatKey?.(state.chatId);Study.mission.draw(false,state.chatId);
       follow = true;
       return;
     }
@@ -522,7 +522,7 @@
         paintReply(pane, row.content || "");
       });
     }
-    Study.mission.draw(false,state.chatId);
+    Study.chatKey?.(state.chatId);Study.mission.draw(false,state.chatId);
     if (keep) {
       // 等 Markdown 画完再回到原来的位置，不然会被短页面夹到顶部。
       requestAnimationFrame(function () { box.scrollTop = restoreTop; });

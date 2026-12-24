@@ -15,7 +15,13 @@
   const num=id=>Number(val(id));
   const meter=(a,b)=>'<div class="st-meter"><i style="width:'+100*a/Math.max(1,b)+'%"></i></div>';
   const addr=()=> 'v6/projects/'+encodeURIComponent(project)+'/';
-  let selection='';
+  let selection='',chatKey='';
+  const choices=new Map(), chatScopes=new Map();
+  const sectionKey=key=>['editions','books','versions','report','press'].includes(key)?'books':
+    ['monitor','compare'].includes(key)?'monitor':key;
+  function useScope(id){
+    selection=id;choices.set(sectionKey(tab),id);blackboard.reset();
+  }
   const path=(op)=>'/geo/api/'+addr()+op+'?v=6&selection='+encodeURIComponent(selection);
   const mode=v=>({native:'原问',cite:'索引提问'})[v]||v;
   const search=v=>({ai_search:'豆包助手 · 有检索轨迹',ai_search_unconfirmed:'豆包助手 · 未确认检索',native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
@@ -163,7 +169,7 @@
       try{r=await request('/geo/api/'+addr()+'commands',body);}
       catch(e){if(!(e instanceof TypeError)||pid!==project)throw e;r=await request('/geo/api/'+addr()+'commands',body);}
       if(pid!==project)return;
-      if(r.selection){selection=r.selection;blackboard.reset();}
+      if(r.selection)useScope(r.selection);
       stage=r.project||r.stage;lastError='';detail=null;current='';
       if(target)tab=target;
       if(newStage){studio.reset();draft={};intent=selectionOwner='';addon.reset();editions.reset();methods.reset();}
@@ -217,7 +223,7 @@
   }
   function scope(){
     if(s.v6)return card('品牌资料 · 第 '+s.profileRev+' 版',
-      field('brand','品牌或业务对象',s.brand)+field('region','适用地域',s.region)+field('aliases','别名，用顿号分开',(s.aliases||[]).join('、'))+
+      field('brand','品牌或业务对象',s.brand)+field('region','适用地域',s.region)+field('store','门店或渠道',s.store)+field('matter','研究事项',s.matter)+field('products','产品与服务',s.products)+field('competitors','竞品',s.competitors)+field('counter','已知反例',s.counter)+field('aliases','别名，用顿号分开',(s.aliases||[]).join('、'))+
       area('goal','希望解决的问题',s.goal)+field('exclude','排除范围',s.exclude)+area('brief','用于问题仿真的简述',s.brief,4)+
       attachments()+note('勾选后保存本次可供研究读取的资料快照。已执行的题单保留当时的依据。')+
       btn('profile','保存新版本',true)+btn('tab','管理资料',false,'docs')+btn('tab','前往问题仿真',false,'pool'))+
@@ -406,12 +412,15 @@
     const cur=s.evidenceScope,c=cur?.counts;
     const stats=c?'主样本 '+c.primary.first+' 份首答 / 计划 '+(c.primary.planned??c.primary.first)+' · 缺 '+(c.primary.missing||0)+' · 对照 '+c.control.first+' 份 · 补充 '+c.supplement.first+' 份':'暂无观测';
     return '<details class="st-card v6-scope"><summary>研究范围　'+esc(cur?.name||'可先使用资料')+'　'+stats+'</summary>'+
-      note('统计使用主样本首答。对照和补充单列，追问与复测另计。保存只在当前窗口选用，已签发成果保留原范围。')+
+      note('统计使用主样本首答。对照和补充单列，追问与复测另计。仅本页使用。需要协作时，在对应页面选用同一份范围。日期按批次启动日筛选。')+
+      (cur?note(esc((cur.business||'按批次范围分别采用')+' · 品牌第 '+(cur.profile||s.profileRev)+' 版 · '+(cur.changes?.marks.length||0)+' 条判读有新版 · '+(cur.changes?.additions.length||0)+' 条新增记录'+(cur.changes?.profile?' · 品牌资料已更新':''))):'')+
+      (s.comparison||[]).slice(0,60).map(x=>note(esc([s.answers[x.left]?.code,s.answers[x.right]?.code,x.diff.join('、')||'采集条件一致 · '+x.dates.map(shortStampQ).join(' / ')].filter(Boolean).join(' ↔ ')))).join('')+
       s.batches.map(m=>'<label>'+esc(shortStampQ(m.at)+' · '+m.name+' · '+m.calls+' 个位置')+'<select data-batch-role="'+esc(m.id)+'">'+
       [['','不使用'],['primary','主样本'],['control','对照'],['supplement','补充']].map(([k,v])=>opt(k,v,cur?.batches[m.id]===k)).join('')+'</select></label>').join('')+
-      '<div class="st-row">'+field('rangeName','名称')+field('since','起始日期',cur?.since,'date')+field('until','截止日期',cur?.until,'date')+
+      '<div class="st-row">'+field('rangeName','快照名称',cur?.name||'')+field('business','适用范围 · 如郑州东区',cur?.business||'')+field('since','起始日期',cur?.since,'date')+field('until','截止日期',cur?.until,'date')+
       s.models.map(m=>'<label><input type="checkbox" data-range-model="'+esc(m)+'" '+(!cur||cur.platforms.includes(m)?'checked':'')+'> '+esc(short(m))+'</label>').join('')+'</div>'+
-      btn('selectEvidence','保存并使用',true)+(s.selections||[]).map(x=>btn('selectEvidence',x.name+' · '+x.groups.primary.length+' 条 · '+x.id.slice(-5),false,x.id)).join('')+
+      note('同一品牌与适用范围共享采用版。留空按所选批次、平台、日期区分。保存新快照会使用当前品牌和最新判读。')+
+      btn('selectEvidence','保存并使用',true)+btn('clearScope','恢复最近完整主批次')+(selection?btn('chatScope','用于当前会话'):'')+(s.selections||[]).map(x=>btn('selectEvidence',x.name+' · '+x.groups.primary.length+' 条 · '+x.id.slice(-5),false,x.id)).join('')+
       btn('tab','查看原答',false,'answer')+'</details>';
   }
   function specified(){
@@ -566,7 +575,7 @@
       h+=note('有 '+s.unavailableEditions.length+' 份报告未通过当前版本校验，暂时无法显示。原稿已保留，其他批次可继续使用。');
     if(s?.v6&&['answer','blackboard','behavior','brand','roles','evidence','inquiry','special','strategy','recall','monitor','compare','editions','report'].includes(tab))h+=scopePicker();
     if(tab==='blackboard'&&s?.v6)h+='<div class="st-row">'+btn('tab','组合研究与版本历史',false,'inquiry')+'</div>';
-    if(s?.v6&&['books','versions'].includes(tab)&&s.affected?.length)h+=card('判读变化与复核范围',s.affected.map(x=>'<div class="st-line">'+esc(x.title)+' · '+esc(x.codes.join('、'))+note(x.chapters.length?'受影响章节 · '+x.chapters.join('、'):'建议复核引用这些原答的段落')+btn('tab','回查原答',false,'answer')+field('recheck-'+x.id,'复核说明，保留原文件')+btn('recheckOutput','记录复核',false,x.id)+'</div>').join(''));
+    if(s?.v6&&['books','versions'].includes(tab)&&s.affected?.length)h+=card('依据变化与复核范围',s.affected.map(x=>'<div class="st-line">'+esc(x.kind+' · '+x.title)+' · '+esc((x.reasons||[]).join('、'))+' · '+esc(x.codes.join('、'))+note(x.chapters.length?'受影响章节 · '+x.chapters.join('、'):'建议复核引用这些原答的段落')+btn('tab','回查原答',false,'answer')+field('recheck-'+x.id,'复核说明，保留原文件')+btn('recheckOutput','记录复核',false,x.id)+'</div>').join(''));
     if(s?.rechecks?.length&&tab==='versions')h+=card('已复核的变化',s.rechecks.map(x=>note(x.title+' · '+x.codes.join('、')+' · '+x.reason)).join(''));
     if(s?.v6&&['content','monitor','compare','books','editions','versions','report','blackboard','plan'].includes(tab))h+=feedback();
     const snapshotPage=s&&['monitor','compare'].includes(tab);
@@ -639,7 +648,15 @@
   function switchTab(key){
     if(key==='report'&&s?.v6){delivery.choose('first');key='editions';}
     if(key==='press'&&s){delivery.choose('strategy');key='editions';}
-    if(dialog.open&&tab)remember();tab=key;detail=null;current='';lastError='';render(true);
+    if(dialog.open&&tab)remember();
+    tab=key;detail=null;current='';lastError='';
+    const wanted=choices.get(sectionKey(key))||'';
+    if(s?.v6&&selection!==wanted){
+      selection=wanted;blackboard.reset();
+      dialog.innerHTML=note('正在核对本页证据范围…');
+      return refresh(false);
+    }
+    render(true);
   }
   function pressPanel(combination){
     const count=answers().filter(x=>x.kind==='collect').length;
@@ -698,12 +715,14 @@
     if(a==='recheckOutput')return send(a,{id:k,seal:s.affected.find(x=>x.id===k).seal,reason:val('recheck-'+k)});
     if(a==='requestGap')return send(a,{source:val('result'),reason:val('gapReason'),text:val('gapText'),keyword:val('gapKeyword')});
     if(a==='resolveGap')return send(a,{id:k,reason:val('res-'+k)});
+    if(a==='clearScope'){useScope('');return refresh(false);}
+    if(a==='chatScope'){chatScopes.set(chatKey,selection);return alert('已为当前会话选用此范围。');}
     if(a==='selectEvidence'){
       if(k)return send(a,{use:k});
       const batches=Object.fromEntries([...dialog.querySelectorAll('[data-batch-role]')].filter(x=>x.value).map(x=>[x.dataset.batchRole,x.value]));
-      return send(a,{batches,name:val('rangeName'),since:val('since'),until:val('until'),platforms:[...dialog.querySelectorAll('[data-range-model]:checked')].map(x=>x.dataset.rangeModel)});
+      return send(a,{batches,business:val('business'),name:val('rangeName'),since:val('since'),until:val('until'),platforms:[...dialog.querySelectorAll('[data-range-model]:checked')].map(x=>x.dataset.rangeModel)});
     }
-    if(a==='profile')return send(a,{profileRev:s.profileRev,brand:val('brand'),goal:val('goal'),brief:val('brief'),region:val('region'),exclude:val('exclude'),aliases:val('aliases'),files:[...selected]});
+    if(a==='profile')return send(a,{profileRev:s.profileRev,store:val('store'),products:val('products'),competitors:val('competitors'),matter:val('matter'),counter:val('counter'),brand:val('brand'),goal:val('goal'),brief:val('brief'),region:val('region'),exclude:val('exclude'),aliases:val('aliases'),files:[...selected]});
     if(a==='manual')return send(a,{texts:val('texts').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),origin:val('origin'),use:val('use'),purpose:val('purpose'),name:val('batchName'),models:[...dialog.querySelectorAll('[data-v6-model]:checked')].map(x=>x.dataset.v6Model),arkSearch:val('manualA'),qwenSearch:val('manualQ')},'sample');
     if(a==='matrix'){
       const matrix={};
@@ -907,10 +926,10 @@
     async record(args){if(pending)return '有请求正在处理';await send('record5',args);return lastError;},
     studio(k){if(!s)return Suite.empty(k);if(studio.navigate(k)){creative=k;return act('open','content');}}
   });
-  window.Study={selection:()=>selection,canLeave:studio.canLeave,mission,refresh,takeCreative:studio.take,progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
+  window.Study={chatKey:id=>{chatKey=id||'';},selection:()=>chatScopes.get(chatKey)||'',canLeave:studio.canLeave,mission,refresh,takeCreative:studio.take,progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
     await act('open','create');$('st-brand').value=name;$('st-goal').value=goal;
   },project:()=>project,home:()=>GeoHome.home(s,project),openProject(id){
-    studio.reset();addon.reset();editions.reset();delivery.reset();methods.reset();++sequence;clearTimeout(timer);leave();parkFiles();dialog.innerHTML='';files=[];selected.clear();selectionOwner=intent=tab=lastStage=stage='';project=id;selection='';detail=null;data={stages:[]};$('st-switch').hidden=true;draft={};s=null;
+    studio.reset();addon.reset();editions.reset();delivery.reset();methods.reset();++sequence;clearTimeout(timer);leave();parkFiles();dialog.innerHTML='';files=[];selected.clear();selectionOwner=intent=tab=lastStage=stage='';project=id;selection='';choices.clear();chatScopes.clear();detail=null;data={stages:[]};$('st-switch').hidden=true;draft={};s=null;
     document.body.classList.remove('st-managed');lastError='';side.innerHTML='';return refresh(false);
   }};
 })();

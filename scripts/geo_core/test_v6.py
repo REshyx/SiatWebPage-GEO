@@ -206,6 +206,10 @@ class Project(TestCase):
         hit=w.view(self.p,'')['workspace']['affected'][0]
         self.assertEqual(hit['codes'],['E01'])
         self.cmd('recheckOutput',id=hit['id'],seal=hit['seal'],reason='原文复查，报告保留')
+        pending=w.view(self.p,'')['workspace']['affected']
+        self.assertEqual(len(pending),1)
+        self.assertNotEqual(hit['kind'],pending[0]['kind'])
+        self.cmd('recheckOutput',id=pending[0]['id'],seal=pending[0]['seal'],reason='独立核对')
         self.assertFalse(w.view(self.p,'')['workspace']['affected'])
         self.assertIn('scope',view['outputRefs'][view['reports'][0]['id']])
 

@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS method_reads(project_id TEXT,at TEXT,queryhash TEXT,h
 """
 MARKS = {'label','quote','other','reviewed','suggested','reason','previous','next',
          'action','offset','judgedAt','judge','geo','override'}
-PROFILE = ('brand','aliases','counter','goal','region','exclude','matter','store','brief','sourceHash','sourceCopies')
+PROFILE = ('brand','aliases','counter','goal','region','exclude','matter','store','products','competitors','brief','sourceHash','sourceCopies')
 TRANSIENT = {'activeScope','id','project','engagement','cells','answers','rev','status'}
 BUDGET = 180
 
@@ -92,10 +92,19 @@ def load(c,pid,project=None):
     s['activeScope']=s.get('executionScope','')
     s['cells']=[json.loads(body) for body, in c.execute('SELECT body FROM jobs WHERE project_id=? ORDER BY position',(pid,))]
     s['answers']={aid:json.loads(body) for aid,body in c.execute('SELECT id,body FROM observations WHERE project_id=? ORDER BY rowid',(pid,))}
-    for k,v in c.execute("""SELECT object_id,body FROM revisions WHERE project_id=? AND kind='judgment'
+    s['_annotationIndex']={}
+    s['_annotations']={}
+    s['_profiles']={version:json.loads(body) for version,body in c.execute(
+        "SELECT version,body FROM revisions WHERE project_id=? AND kind='profile'",(pid,))}
+    for k,n,v in c.execute("""SELECT object_id,version,body FROM revisions WHERE project_id=? AND kind='judgment'
                             AND version=(SELECT max(r.version) FROM revisions r WHERE r.project_id=revisions.project_id
                             AND r.kind='judgment' AND r.object_id=revisions.object_id)""",(pid,)):
         s['answers'][k].update(json.loads(v))
+        s['_annotationIndex'][k]=n
+        s['_annotations'][k+'/'+str(n)]=json.loads(v)
+    if any(x.get('annotations') for x in s.get('selections',[])):
+        for k,n,v in c.execute("SELECT object_id,version,body FROM revisions WHERE project_id=? AND kind='judgment'",(pid,)):
+            s['_annotations'][k+'/'+str(n)]=json.loads(v)
     positions.annotate(s)
     return s
 
@@ -125,7 +134,10 @@ def save(c,s,msg):
     c.execute('UPDATE projects SET rev=?,status=? WHERE id=?',(s['rev'],s['status'],pid))
     if msg:
         c.execute('INSERT INTO events(project_id,at,data) VALUES(?,?,?)',(pid,now(),msg))
-    revision(c,pid,'profile',pid,{k:s.get(k) for k in PROFILE},actor)
+    profile={k:s.get(k,[] if k in ('aliases','sourceCopies') else '') for k in PROFILE}
+    profile['profileRev']=s['profileRev']
+    c.execute('INSERT OR IGNORE INTO revisions VALUES(?,?,?,?,?,?,?,?)',
+              (pid,'profile',pid,s['profileRev'],now(),actor,digest(profile),dump(profile)))
     if s['pool'] and (not s.get('questionSkill') or s['questionSkill'].get('review')):
         revision(c,pid,'pool',str(s['working']),{k:s.get(k) for k in ('raw','pool','questionSkill','profileRev')},actor)
     for i,j in enumerate(s['cells']):
@@ -232,6 +244,7 @@ def command(w,c,p,s,b):
     if a=='recheckOutput':
         changes=outputs.affected(dict(s,outputCatalog=outputs.catalog(c,s)))
         item=checked(next((x for x in changes if x['id']==b.get('id') and x['seal']==b.get('seal')),None),'依据有变化，请重新核对')
+        checked(not item.get('blocked'),'依据失效，需移除或更换依据并生成新版')
         s.setdefault('rechecks',[]).append(dict(item,at=now(),actor=s['_actor'],reason=w.suite.line(b,'reason',400,True)))
     elif a in ('runStep','takeOver','continuePlan'):
         planner.run(w,c,p,s,b)
@@ -242,7 +255,7 @@ def command(w,c,p,s,b):
     elif a=='profile':
         checked(b.get('profileRev')==s['profileRev'],'品牌资料已更新')
         s.update(w.documents(p,b))
-        for k in ('brand','goal','region','exclude','brief'):
+        for k in ('brand','goal','region','exclude','brief','store','matter','counter','products','competitors'):
             s[k]=w.suite.line(b,k,50 if k=='brand' else 800,k=='brand')
         s['brief']=s['brief'] or s['brand']
         s['aliases']=list(dict.fromkeys(x.strip() for x in re.split('[、，,]',w.suite.line(b,'aliases',300)) if x.strip()))
@@ -307,7 +320,9 @@ def capture(c,s,b,begin):
 def present(s):
     sel=scope.current(s)
     if sel:
-        s['evidenceScope']=dict(sel,counts=scope.counts(s,sel))
+        s['evidenceScope']=dict(sel,counts=scope.counts(s,sel),changes=scope.changes(s,sel))
+        s['comparison']=positions.compare(s,[k for k in sel['groups']['primary'] if s['answers'][k]['kind']=='collect'],
+                                               sel['groups']['control']) if sel['groups']['control'] else []
     s['historyInputs']=[dict(id=v['id'],module=v['module'],at=v['at'],summary=v['summary'],**v.get('inputs',{}))
                         for v in s.get('blackboard',{}).get('versions',{}).values()]
     if s.get('manifests') and not s['manifests'][-1].get('started'):
@@ -330,6 +345,10 @@ def reduce(w,c,p,s,b):
         if sel and not s.get('activeScope'):
             scope.select(c,s,sel)
         scope.focus(s)
+        if sel and a=='review':
+            checked(not set(scope.changes(s,sel)['marks']).intersection(s['answers']),'已有新判读，请另存最新范围')
+        if a in ('deliveryBuild','pressPublish','edPublish','report','labPublish'):
+            outputs.valid(s,b)
     if track:
         w.board.setup(s)
     begin=len(s['cells'])

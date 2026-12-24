@@ -87,3 +87,41 @@ class Complete(TestCase):
                     self.assertTrue(pdf.startswith(b'%PDF'))
                     self.assertIn('原问与平台记录',html)
 
+
+    def test_annotations_and_heads(self):
+        a=self.wave(['同名品牌怎么样？'])
+        b=self.wave()
+        def select(mid,**kw):
+            self.cmd('selectEvidence',batches={mid:'primary'},**kw)
+            return self.selection
+        def adopt():
+            self.cmd('demandStudy',calls=0)
+            version=self.read()['demandRuns'][-1]['id']
+            self.cmd('boardDecide',version=version,op='adopt',reason='测试复核')
+            return version
+        first=select(a,business='城东')
+        x=adopt()
+        self.cmd('boardDecide',op='lock',version=x,reason='保留')
+        other=select(b,business='全市')
+        y=adopt()
+        self.cmd('selectEvidence',use=first)
+        self.assertEqual(self.visible()['blackboard']['heads']['behavior'],x)
+        key=next(iter(self.visible()['answers']))
+        self.cmd('label',id=key,quote='同名品牌',label='提及')
+        self.assertFalse(self.visible()['answers'][key]['reviewed'])
+        self.assertTrue(self.view()['evidenceScope']['changes']['marks'])
+        latest=select(a,business='城东')
+        self.assertNotEqual(first,latest)
+        self.assertTrue(self.visible()['answers'][key]['reviewed'])
+        self.assertTrue(self.visible()['blackboard']['locks']['behavior'])
+        self.assertNotEqual(latest,select(a,business='城东',platforms=self.models))
+        self.cmd('selectEvidence',use=other)
+        self.assertEqual(self.visible()['blackboard']['heads']['behavior'],y)
+        self.cmd('profile',profileRev=1,brand='新品牌',files=[])
+        self.cmd('selectEvidence',use=first)
+        self.assertEqual(self.visible()['brand'],'同名')
+        self.cmd('report',offline=True,calls=0)
+        self.assertEqual(self.read()['brand'],'新品牌')
+        self.assertTrue(self.read()['answers'][key]['reviewed'])
+        self.assertIn('品牌或授权资料有新版',self.view()['affected'][0]['reasons'])
+
