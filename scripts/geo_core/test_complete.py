@@ -359,3 +359,18 @@ class Verification(TestCase):
         self.assertEqual(s['outputRefs'][s['readings'][0]['id']]['scope'],original)
         with w.db() as c:self.assertEqual(c.execute('SELECT pdf FROM reports WHERE id=?',(key,)).fetchone()[0],b'OLD')
 
+
+    def test_material_impact(self):
+        from .study import digest
+        old=dict(brand='甲',sourceHash='v1')
+        s=dict(brand='甲',profileRev=2,_profiles={1:old},sourceCopies=[dict(name='A',text='same'),dict(name='B',text='updated')])
+        frozen=dict(profile=1)
+        affected=lambda name:outputs.profile_changed(s,dict(kind='作品',materials={name:digest('same')}),frozen)
+        self.assertFalse(affected('A'))
+        self.assertTrue(affected('B'))
+        self.assertTrue(affected('missing'))
+        self.assertFalse(outputs.profile_changed(s,dict(kind='监测'),frozen))
+        s['brand']='乙'
+        self.assertTrue(outputs.profile_changed(s,dict(kind='监测'),frozen))
+        self.assertTrue(affected('A'))
+

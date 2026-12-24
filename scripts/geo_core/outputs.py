@@ -24,7 +24,9 @@ def catalog(c,s):
 def list_for(w,c,p,s):
     items=catalog(c,s)
     if hasattr(w.G,'media_load'):
-        items.extend(dict(id=x['id'],title=x.get('title') or x['id'],kind='作品',version=x.get('version'),scope=x.get('scopeId',''),profile=x.get('profileRev'),judgments=x.get('judgments',{}))
+        items.extend(dict(id=x['id'],title=x.get('title') or x['id'],kind='作品',version=x.get('version'),scope=x.get('scopeId',''),profile=x.get('profileRev'),judgments=x.get('judgments',{}),
+                          materials={r['title']:r.get('hash') for r in x.get('refs',[]) if r.get('type')=='用户提供'},
+                          indirect=any(r.get('type') not in ('模型原答','用户提供') for r in x.get('refs',[])))
                      for x in w.G.media_load(p)['items'] if x.get('stage')==s['id'])
     return items
 
@@ -227,6 +229,23 @@ def front(b,art,rows,panels):
     b.page('阅读目录')
 
 
+def profile_changed(s,item,baseline):
+    number=baseline.get('profile')
+    if not number or number==s.get('profileRev'):
+        return False
+    old=s.get('_profiles',{}).get(number)
+    if not old:return True
+    if item['kind']=='监测':
+        # The monitor reads brand identity and registered claims, never the entire folder.
+        return any(old.get(k)!=s.get(k) for k in ('brand','aliases','region'))
+    if item['kind']=='作品' and not item.get('indirect') and 'materials' in item:
+        if any(old.get(k)!=s.get(k) for k in old if k not in ('sourceHash','sourceCopies')):
+            return True
+        current={x['name']:digest(x['text']) for x in s.get('sourceCopies',[])}
+        return any(current.get(name)!=sha for name,sha in item['materials'].items())
+    return True
+
+
 def affected(s):
     codes=publication.codes(s)
     by={d.get('report'):d for d in s.get('pressDrafts',{}).values() if d.get('report')}
@@ -246,7 +265,7 @@ def affected(s):
         for k,v in baseline.get('answers',{}).items():
             if k not in s['answers'] or digest(s['answers'][k]['answer'])!=v:
                 hard.append('原答校验失败 '+codes.get(k,k))
-        if baseline.get('profile') and baseline['profile']!=s['profileRev']:
+        if profile_changed(s,item,baseline):
             changes.append('品牌或授权资料有新版')
         board=s.get('blackboard',{})
         heads=board.get('branches',{}).get(baseline.get('business'),board).get('heads',{})
@@ -261,6 +280,9 @@ def affected(s):
         if not (changes or hard):
             continue
         topics=baseline.get('chapters') or [dict(title=row['title'],codes=row['refs']) for row in by.get(key,{}).get('chapters',{}).values()]
+        edition=next((e for e in s.get('editions',[]) if (e.get('report') or {}).get('id')==key),None)
+        if edition:
+            topics=[dict(title=x['title'],codes=edition['pack']['charts'][x['key']].get('ids',[])) for x in edition['chapters']]
         seal=digest([key,changes,hard,s['profileRev'],[(codes[k],a.get('quote'),a.get('label')) for k,a in s['answers'].items() if codes[k] in changed]])
         if not hard and any(r['id']==key and r['seal']==seal for r in s.get('rechecks',[])):
             continue
