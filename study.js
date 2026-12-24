@@ -15,7 +15,8 @@
   const num=id=>Number(val(id));
   const meter=(a,b)=>'<div class="st-meter"><i style="width:'+100*a/Math.max(1,b)+'%"></i></div>';
   const addr=()=> 'v6/projects/'+encodeURIComponent(project)+'/';
-  const path=(op)=>'/geo/api/'+addr()+op+'?v=6';
+  let selection='';
+  const path=(op)=>'/geo/api/'+addr()+op+'?v=6&selection='+encodeURIComponent(selection);
   const mode=v=>({native:'原问',cite:'索引提问'})[v]||v;
   const search=v=>({ai_search:'豆包助手 · 有检索轨迹',ai_search_unconfirmed:'豆包助手 · 未确认检索',native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
   const channel=a=>a.provider==='doubao_app.ai_search'?'豆包助手联网':a.provider==='ark_web_search_options'?'豆包原搜索':short(a.model);
@@ -156,12 +157,13 @@
     clearTimeout(timer);
     const pid=project;
     const key=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-    const body={action,key,rev:s?.rev,...args};
+    const body={action,key,selection,rev:s?.rev,...args};
     try{
       let r;
       try{r=await request('/geo/api/'+addr()+'commands',body);}
       catch(e){if(!(e instanceof TypeError)||pid!==project)throw e;r=await request('/geo/api/'+addr()+'commands',body);}
       if(pid!==project)return;
+      if(r.selection){selection=r.selection;blackboard.reset();}
       stage=r.project||r.stage;lastError='';detail=null;current='';
       if(target)tab=target;
       if(newStage){studio.reset();draft={};intent=selectionOwner='';addon.reset();editions.reset();methods.reset();}
@@ -383,6 +385,18 @@
     return h;
   }
 
+  function scopePicker(){
+    const cur=s.evidenceScope,c=cur?.counts;
+    const stats=c?'主样本 '+c.primary.first+' 份首答 · 对照 '+c.control.first+' 份 · 补充 '+c.supplement.first+' 份':'暂无观测';
+    return '<details class="st-card v6-scope"><summary>研究范围　'+esc(cur?.name||'可先使用资料')+'　'+stats+'</summary>'+
+      note('统计使用主样本首答。对照和补充单列，追问与复测另计。保存只在当前窗口选用，已签发成果保留原范围。')+
+      s.batches.map(m=>'<label>'+esc(shortStampQ(m.at)+' · '+m.name+' · '+m.calls+' 个位置')+'<select data-batch-role="'+esc(m.id)+'">'+
+      [['','不使用'],['primary','主样本'],['control','对照'],['supplement','补充']].map(([k,v])=>opt(k,v,cur?.batches[m.id]===k)).join('')+'</select></label>').join('')+
+      '<div class="st-row">'+field('rangeName','名称')+field('since','起始日期',cur?.since,'date')+field('until','截止日期',cur?.until,'date')+
+      s.models.map(m=>'<label><input type="checkbox" data-range-model="'+esc(m)+'" '+(!cur||cur.platforms.includes(m)?'checked':'')+'> '+esc(short(m))+'</label>').join('')+'</div>'+
+      btn('selectEvidence','保存并使用',true)+(s.selections||[]).map(x=>btn('selectEvidence',x.name+' · '+x.groups.primary.length+' 条 · '+x.id.slice(-5),false,x.id)).join('')+
+      btn('tab','查看原答',false,'answer')+'</details>';
+  }
   function specified(){
     const m=manifest(),last=m?.design==='指定题'?m:null;
     return card('指定问题',area('texts','每行一道，最多 60 道',last?.rows.map(x=>x.text).join('\n')||'',3)+
@@ -531,6 +545,8 @@
     const renderer=({create,scope,plan,content,pool,sample,answer,report,standard:standardCard,special:addon.body,editions:delivery.body,methods:methods.body,log})[tab];
     if(s?.unavailableEditions?.length&&['books','versions','report','editions','press','standard'].includes(tab))
       h+=note('有 '+s.unavailableEditions.length+' 份报告未通过当前版本校验，暂时无法显示。原稿已保留，其他批次可继续使用。');
+    if(s?.v6&&['blackboard','behavior','brand','roles','evidence','inquiry','special','strategy','recall','monitor','compare','editions','report'].includes(tab))h+=scopePicker();
+    if(tab==='blackboard'&&s?.v6)h+='<div class="st-row">'+btn('tab','组合研究与版本历史',false,'inquiry')+'</div>';
     const snapshotPage=s&&['monitor','compare'].includes(tab);
     if(s&&(tab==='blackboard'||research))h+='<div id="bb12"></div>';
     if(!snapshotPage&&tab!=='blackboard')h+=Suite.header(tab,detail);
@@ -654,6 +670,11 @@
     if(confirm(s.brand+' · '+scope+'\n允许总编查阅选定资料和原始记录并逐章编校？最多 '+calls+' 次外部请求，含最多 2 次按需修复及'+(rank?'检索重排和':'')+'写作。不会新增采集或修改监测。'))return r?send(a,{...opts,calls,repair:true,confirmed:true}):delivery.build({...opts,calls,repair:true});
   }
   async function act(a,k){
+    if(a==='selectEvidence'){
+      if(k)return send(a,{use:k});
+      const batches=Object.fromEntries([...dialog.querySelectorAll('[data-batch-role]')].filter(x=>x.value).map(x=>[x.dataset.batchRole,x.value]));
+      return send(a,{batches,name:val('rangeName'),since:val('since'),until:val('until'),platforms:[...dialog.querySelectorAll('[data-range-model]:checked')].map(x=>x.dataset.rangeModel)});
+    }
     if(a==='profile')return send(a,{profileRev:s.profileRev,brand:val('brand'),goal:val('goal'),brief:val('brief'),region:val('region'),exclude:val('exclude'),aliases:val('aliases'),files:[...selected]});
     if(a==='manual')return send(a,{texts:val('texts').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),origin:val('origin'),name:val('batchName'),models:[...dialog.querySelectorAll('[data-v6-model]:checked')].map(x=>x.dataset.v6Model),arkSearch:val('manualA'),qwenSearch:val('manualQ')},'sample');
     if(a==='matrix'){
@@ -861,7 +882,7 @@
   window.Study={canLeave:studio.canLeave,mission,refresh,takeCreative:studio.take,progress:()=>s&&({brief:!!s.brief,pool:s.pool.length,answers:answers().length,running:live(),delivered:!!(s.reports.length||s.editions.some(e=>e.report))}),open:k=>act('open',k),leave,files(rows){files=rows;choose();},references,stageId:()=>stage,async prefill(name,goal){
     await act('open','create');$('st-brand').value=name;$('st-goal').value=goal;
   },project:()=>project,home:()=>GeoHome.home(s,project),openProject(id){
-    studio.reset();addon.reset();editions.reset();delivery.reset();methods.reset();++sequence;clearTimeout(timer);leave();parkFiles();dialog.innerHTML='';files=[];selected.clear();selectionOwner=intent=tab=lastStage=stage='';project=id;detail=null;data={stages:[]};$('st-switch').hidden=true;draft={};s=null;
+    studio.reset();addon.reset();editions.reset();delivery.reset();methods.reset();++sequence;clearTimeout(timer);leave();parkFiles();dialog.innerHTML='';files=[];selected.clear();selectionOwner=intent=tab=lastStage=stage='';project=id;selection='';detail=null;data={stages:[]};$('st-switch').hidden=true;draft={};s=null;
     document.body.classList.remove('st-managed');lastError='';side.innerHTML='';return refresh(false);
   }};
 })();

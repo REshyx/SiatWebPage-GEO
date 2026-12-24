@@ -6,6 +6,7 @@ import sqlite3
 import time
 import uuid
 from copy import deepcopy
+from . import evidence_scope as scope
 from .study import checked, digest, dump, now, named, plan_hash
 
 SCHEMA = """
@@ -42,7 +43,7 @@ CREATE TABLE IF NOT EXISTS method_reads(project_id TEXT,at TEXT,queryhash TEXT,h
 MARKS = {'label','quote','other','reviewed','suggested','reason','previous','next',
          'action','offset','judgedAt','judge','geo','override'}
 PROFILE = ('brand','aliases','counter','goal','region','exclude','matter','store','brief','sourceHash','sourceCopies')
-TRANSIENT = {'id','project','engagement','cells','answers','rev','status'}
+TRANSIENT = {'activeScope','id','project','engagement','cells','answers','rev','status'}
 BUDGET = 180
 
 
@@ -88,6 +89,7 @@ def load(c,pid,project=None):
         raise FileNotFoundError
     s={field:json.loads(data) for field,data in c.execute('SELECT field,data FROM components WHERE project_id=?',(pid,))}
     s.update(id=pid,project=pid,rev=row[0],status=row[1],engagement=pid)
+    s['activeScope']=s.get('executionScope','')
     s['cells']=[json.loads(body) for body, in c.execute('SELECT body FROM jobs WHERE project_id=? ORDER BY position',(pid,))]
     s['answers']={aid:json.loads(body) for aid,body in c.execute('SELECT id,body FROM observations WHERE project_id=? ORDER BY rowid',(pid,))}
     for k,v in c.execute("""SELECT object_id,body FROM revisions WHERE project_id=? AND kind='judgment'
@@ -110,6 +112,10 @@ def revision(c,pid,kind,oid,obj,actor=''):
 
 def save(c,s,msg):
     pid=s['project']
+    scope.register(s)
+    scope.restore(s)
+    if s.get('status') not in ('queued','running','paused','unknown'):
+        s.pop('executionScope',None)
     actor=s.pop('_actor','system')
     c.execute('UPDATE projects SET rev=?,status=? WHERE id=?',(s['rev'],s['status'],pid))
     if msg:
@@ -210,7 +216,9 @@ def start(w,s,b):
 
 def command(w,c,p,s,b):
     a=b['action']
-    if a=='profile':
+    if a=='selectEvidence':
+        scope.select(c,s,b)
+    elif a=='profile':
         checked(b.get('profileRev')==s['profileRev'],'品牌资料已更新')
         s.update(w.documents(p,b))
         for k in ('brand','goal','region','exclude','brief'):
@@ -266,12 +274,20 @@ def capture(c,s,b,begin):
     for grant in s['grants'][begin:]:
         grant['actor']=s.get('_actor','system')
         grant['scope']=s.get('brand','')
+        if s.get('_scope'):
+            grant['selection']=s['executionScope']=s['_scope']['id']
+            grant['evidence']=s['_scope']['groups']['primary']
         c.execute('INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)',
                   (s['project'],grant['id'],b['action'],grant['actor'],grant['at'],grant['cap'],
-                   dump(b.get('scopeIds',[])),dump(grant)))
+                   dump(s.get('_scope',{}).get('groups',{})),dump(grant)))
 
 
 def present(s):
+    sel=scope.current(s)
+    if sel:
+        s['evidenceScope']=dict(sel,counts=scope.counts(s,sel))
+    s['historyInputs']=[dict(id=v['id'],module=v['module'],at=v['at'],summary=v['summary'],**v.get('inputs',{}))
+                        for v in s.get('blackboard',{}).get('versions',{}).values()]
     if s.get('manifests') and not s['manifests'][-1].get('started'):
         s['estimate']=collection_preview(s,s['manifests'][-1])
     s['batches']=[dict(id=m['id'],at=m['started'],name=m.get('name') or m.get('design') or '问题仿真',
@@ -285,6 +301,11 @@ def reduce(w,c,p,s,b):
             a not in ('create','geoReport','labPublish','strategyBook','edNew','edit','documents','collect')
             and not (a=='geoRun' and b.get('books')),'请使用项目工作区的对应入口')
     track=a in ('deliveryResearch','researchTask','geoRun','geoResume')+w.board.ACTIONS+w.board.NATIVE or (a.startswith('lab') and a!='label')
+    if scope.scoped(a):
+        sel=scope.current(s)
+        if sel and not s.get('activeScope') and a not in ('review','demandHandoff'):
+            scope.select(c,s,sel)
+        scope.focus(s)
     if track:
         w.board.setup(s)
     begin=len(s['cells'])
@@ -331,6 +352,8 @@ def execute(w,p,b,actor):
         s=load(c,pid)
         if b.get('rev')!=s['rev'] and b['action'] not in ('profile','start','countEvidence'):
             raise w.Conflict('项目已更新，请刷新后核对差异')
+        if scope.scoped(b['action']):
+            scope.request(s,b.get('selection'))
         s['_actor']=actor
         n=len(s['grants'])
         s=reduce(w,c,p,s,b)
@@ -340,6 +363,8 @@ def execute(w,p,b,actor):
         s['rev']+=1
         w.save(c,s,'操作 · '+b['action']+' · '+actor)
         result=dict(ok=True,project=pid,rev=s['rev'],taskId=s['taskId'] if len(s['grants'])>n else None)
+        if b['action']=='selectEvidence':
+            result['selection']=s['activeScope']
         c.execute('INSERT INTO commands VALUES(?,?,?,?)',(pid,key,fingerprint,dump(result)))
         if approval:
             c.execute('INSERT INTO approvals VALUES(?,?,?)',(pid,approval,dump(result)))

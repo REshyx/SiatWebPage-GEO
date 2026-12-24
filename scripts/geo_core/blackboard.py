@@ -536,7 +536,7 @@ def view(s,k,key='',compare=''):
     checked(k in NAMES or k=='blackboard','未知研究模块')
     rows=[]
     for v in b['versions'].values():
-        row={z:v.get(z) for z in ('id','native','module','state','method','summary','at','parent','rejected','refs','legacy')}
+        row={z:v.get(z) for z in ('id','native','module','state','method','summary','at','parent','rejected','refs','legacy','inputs')}
         row.update(stale=bool(invalid(v,hashes)),impact=impact(b,v))
         rows.append(row)
     rows.sort(key=lambda x:(x['at'],b['versions'][x['id']]['serial']),reverse=True)

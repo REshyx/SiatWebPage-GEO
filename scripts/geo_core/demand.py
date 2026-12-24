@@ -389,8 +389,8 @@ def view(w,c,s,version):
     links=[]
     for x in s.get('demandLinks',[]):
         if s.get('v6'):
-            m=next(y for y in s['manifests'] if y['id']==x['batch'])
-            t=dict(s,manifests=[m],answers={k:a for k,a in s['answers'].items() if a.get('batchId')==x['batch']})
+            m=next(y for y in s.get('_original',s)['manifests'] if y['id']==x['batch'])
+            t=dict(s,manifests=[m],answers={k:a for k,a in s.get('_original',s)['answers'].items() if a.get('batchId')==x['batch']})
         else:
             t=w.get(c,x['stage'],s['project'])
             m=t['manifests'][-1]

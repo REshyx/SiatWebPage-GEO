@@ -746,6 +746,9 @@ def settle(sid,s,j):
     error=''
     result=None
     try:
+        if s.get('v6') and any(x['id']==j.get('grant') and x.get('selection') for x in s['grants']):
+            s=dict(s)
+            ps.scope.focus(s)
         result=execute(s,j,log)
     except Exception as exc:
         error=type(exc).__name__
@@ -756,6 +759,8 @@ def settle(sid,s,j):
         G.log.warning('research %s %s %s',j['kind'],j['attempt'],error)
     with db(True) as c:
         live=get(c,sid)
+        if live.get('v6') and any(x['id']==j.get('grant') and x.get('selection') for x in live['grants']):
+            ps.scope.focus(live)
         job=next(x for x in live['cells'] if x['id']==j['id'])
         if job['state']!='running' or job['attempt']!=j['attempt']:
             return
@@ -939,7 +944,7 @@ def present_editions(s):
         ed.view(s)
 
 
-def view(p,sid,after=0):
+def view(p,sid,after=0,selection=None):
     project=marker(p)
     response=dict(ok=True,project=project,stages=[],models=G.DEFAULT_PLATFORMS,
         files=[x['name'] for x in G.list_sources(p)],canRun=os.getenv('GEO_V3_EXEC','on')=='on')
@@ -949,7 +954,9 @@ def view(p,sid,after=0):
         if six():
             sid=project
             s=get(c,project)
+            ps.scope.request(s,selection)
             ps.present(s)
+            ps.scope.focus(s)
         else:
             for i,brand,at,goal,name in c.execute("SELECT id,json_extract(body,'$.brand'),json_extract(body,'$.at'),json_extract(body,'$.goal'),json_extract(body,'$.taskName') FROM stages WHERE project=? ORDER BY rowid DESC",(project,)):
                 response['stages'].append(dict(id=i,brand=brand,at=at,goal=goal,name=name))
@@ -992,6 +999,7 @@ def view(p,sid,after=0):
         if not s['attachments'] and s.get('source'):
             s['attachments']=[dict(name=s['source'],chars=len(s['material']),hash=s['sourceHash'])]
         s.pop('material')
+        ps.scope.restore(s)
         if s['pool'] and not s.get('fromDemand') and not any(m.get('standard') for m in s['manifests']):
             s['simDefaults']=simulation.initial(s)
             s['simPrefix']=simulation.prefix(s)
@@ -1042,6 +1050,7 @@ def chat(p,stage_id='',question=''):
     with db() as c:
         if six():
             s=get(c,marker(p))
+            ps.scope.focus(s)
         else:
             row=c.execute('SELECT body FROM stages WHERE project=? ORDER BY rowid DESC LIMIT 1',(marker(p),)).fetchone()
             if not row:
@@ -1091,9 +1100,14 @@ def http(h,parts,qs,body=None):
         sid=qs.get('stage',[''])[0]
         after=int(qs.get('after',['0'])[0])
         if op=='workspace':
-            return h._json(200,view(p,sid,after))
+            return h._json(200,view(p,sid,after,qs.get('selection',[''])[0]))
         with db() as c:
             s=get(c,sid,marker(p) or 'missing')
+            if six():
+                ps.scope.request(s,qs.get('selection',[''])[0])
+            if op in ('blackboard','source-study','competition','competition-plan','recall','demand','research-desk','snapshots','special','editions','evidence-query'):
+                if not (op=='research-desk' and 'answer' in qs):
+                    ps.scope.focus(s)
             if op=='blackboard':
                 return h._json(200,dict(ok=True,board=board.view(s,qs.get('module',['blackboard'])[0],
                     qs.get('version',[''])[0],qs.get('compare',[''])[0])))
@@ -1159,8 +1173,17 @@ def http(h,parts,qs,body=None):
                     args=json.loads(spec)
                     checked(isinstance(args,dict) and args.get('op')=='aggregate','跨委托仅返回分组统计')
                     comparisons=[]
-                    for row in c.execute('SELECT id FROM stages WHERE project=? ORDER BY rowid DESC LIMIT 12',(s['project'],)):
-                        item=get(c,row[0],s['project'])
+                    for row in (s.get('_original',s)['manifests'] if six() else c.execute('SELECT id FROM stages WHERE project=? ORDER BY rowid DESC LIMIT 12',(s['project'],))):
+                        if six():
+                            if not row.get('started'):
+                                continue
+                            item=get(c,sid)
+                            item.update(taskName=row.get('name',''),at=row['at'])
+                            if not any(a['batchId']==row['id'] for a in item['answers'].values()):
+                                continue
+                            ps.scope.select_for_comparison(item,row)
+                        else:
+                            item=get(c,row[0],s['project'])
                         with Store(item) as store:
                             comparisons.append(dict(stage=item['id'],name=item.get('taskName') or item['brand'],
                                                     at=item.get('at'),**store.query(args)))

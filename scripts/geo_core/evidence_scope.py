@@ -1,0 +1,119 @@
+"""Freeze observation IDs for each analysis. A selection never edits its underlying evidence."""
+from .study import dump, digest, checked, now
+from . import publication
+
+ROLES=('primary','control','supplement')
+SCOPED=('researchTask','strategyRun','snapshotCreate','geoRun','geoProbe','geoResume','geoIndex','geoSearch',
+        'report','brandStudy','researchDecision','review','demandHandoff')
+
+
+def scoped(action):
+    return action in SCOPED or action.startswith(('board','delivery','lab','ed','demand','recall','source','compete','strategy','press','feature')) and action!='label'
+
+
+def define(s,b):
+    selected=b.get('batches',{})
+    valid={m['id'] for m in s['manifests'] if m.get('started')}
+    checked(isinstance(selected,dict) and set(selected)<=valid and set(selected.values())<=set(ROLES),'请核对所选批次')
+    models=b.get('platforms',s['models'])
+    checked(isinstance(models,list) and set(models)<=set(s['models']),'请选择项目平台')
+    start,end=b.get('since',''),b.get('until','')
+    checked(all(isinstance(x,str) and len(x)<=10 for x in (start,end)),'核对起止时间')
+    groups={k:[] for k in ROLES}
+    for k,a in s['answers'].items():
+        day=a['at'][:10]
+        role=selected.get(a.get('batchId'))
+        if role and a['model'] in models and (not start or day>=start) and (not end or day<=end):
+            groups[role].append(k)
+    checked(any(s['answers'][k]['kind']=='collect' for k in groups['primary']),'主样本至少需一份首答')
+    return dict(id='scope-'+digest([selected,groups])[:24],at=now(),name=str(b.get('name') or '研究范围')[:80],
+                groups=groups,batches=selected,platforms=models,since=start,until=end)
+
+
+def select(c,s,b):
+    row=define(s,b) if not b.get('use') else next((x for x in s.get('selections',[]) if x['id']==b['use']),None)
+    checked(row,'范围不存在')
+    if not any(x['id']==row['id'] for x in s.setdefault('selections',[])):
+        s['selections'].append(row)
+        c.execute('INSERT INTO selections VALUES(?,?,?,?)',(s['id'],row['id'],row['at'],dump(row)))
+    s['activeScope']=row['id']
+
+
+def request(s,key):
+    if key:
+        checked(any(x['id']==key for x in s.get('selections',[])),'证据范围不属于本项目')
+    s['activeScope']=key or ''
+
+
+def current(s):
+    if s.get('activeScope'):
+        return next(x for x in s['selections'] if x['id']==s['activeScope'])
+    last=next((m for m in reversed(s['manifests']) if m.get('started') and m.get('purpose')!='supplement'
+               and any(a['batchId']==m['id'] for a in s['answers'].values())),None)
+    if last:
+        return define(s,dict(name='最近一次主采集',batches={last['id']:'primary'}))
+
+
+def counts(s,sel):
+    result={}
+    for role,ids in sel['groups'].items():
+        rows=[s['answers'][k] for k in ids]
+        first=[a for a in rows if a['kind']=='collect']
+        result[role]=dict(first=len(first),cited=sum(bool(a['refs']) for a in first),
+                          reviewed=sum(a['reviewed'] for a in first),other=len(rows)-len(first))
+    return result
+
+
+def focus(s):
+    if not s.get('v6') or '_original' in s:
+        return
+    sel=current(s)
+    if not sel:
+        return
+    s['_original']={k:s[k] for k in ('answers','manifests','pool')}
+    s['_codes']=publication.codes(s)
+    s['_scope']=sel
+    s['answers']={k:s['answers'][k] for k in sel['groups']['primary']}
+    batches=[m for m in s['manifests'] if sel['batches'].get(m['id'])=='primary']
+    rows=[]
+    by={}
+    for m in batches:
+        for q in m['rows']:
+            # A new simulation can reuse a short label. Keep each wave distinct.
+            key=q['id'] if len(batches)==1 else m['id'][-8:]+'-'+q['id']
+            by[(m['id'],q['id'])]=key
+            rows.append(dict(q,id=key))
+    if len(batches)>1:
+        s['answers']={k:dict(a,qid=by[(a['batchId'],a['qid'])]) for k,a in s['answers'].items()}
+    s['manifests']=[dict(batches[-1],id=sel['id'],rows=rows,models=list(dict.fromkeys(a['model'] for a in s['answers'].values())),
+                         calls=sum(m['calls'] for m in batches),inputs=list(sel['groups']['primary']))]
+    s['pool']=rows
+
+
+def restore(s):
+    if '_original' not in s:
+        return
+    old=s.pop('_original')
+    for k,a in s['answers'].items():
+        old['answers'][k].update({f:v for f,v in a.items() if f!='qid'})
+    old['manifests'].extend(s['manifests'][1:])
+    s.update(old)
+    s.pop('_codes',None)
+    s.pop('_scope',None)
+
+
+def register(s):
+    if not s.get('v6'):
+        return
+    sel=s.get('_scope')
+    for v in s.get('blackboard',{}).get('versions',{}).values():
+        if 'inputs' not in v:
+            v['inputs']=dict(profile=s['profileRev'],scope=sel['id'] if sel else '',method=v['method'],
+                             answers={k:a['sha'] for k,a in s['answers'].items()},dependencies=v.get('refs',{}))
+
+
+def select_for_comparison(item,m):
+    sel=define(item,dict(batches={m['id']:'primary'}))
+    item.update(activeScope=sel['id'],selections=[sel])
+    focus(item)
+

@@ -38,7 +38,10 @@ class Project(TestCase):
             return w.get(c,self.p.name)
 
     def cmd(self,action,**kw):
-        return w.command(self.p,dict(dict(action=action,rev=self.read()['rev'],key=w.uid('key')),**kw))
+        result=w.command(self.p,dict(dict(action=action,rev=self.read()['rev'],key=w.uid('key'),selection=getattr(self,'selection','')),**kw))
+        if action=='selectEvidence':
+            self.selection=result['selection']
+        return result
 
     def start(self):
         e=w.view(self.p,'')['workspace']['estimate']
@@ -126,4 +129,38 @@ class Project(TestCase):
         QuestionStudy.work(self)
         self.assertEqual(self.read()['working'],2)
         self.assertEqual(len(self.read()['answers']),2)
+
+
+    def test_scope(self):
+        self.one()
+        self.one()
+        self.one()
+        a,b,c=[m['id'] for m in self.read()['manifests']]
+        self.cmd('selectEvidence',batches={a:'primary',b:'control',c:'supplement'})
+        self.cmd('demandStudy',calls=0)
+        s=self.read()
+        version=s['demandRuns'][0]['id']
+        self.cmd('boardDecide',version=version,op='adopt',reason='初步采用')
+        self.cmd('demandRefresh',version=version)
+        other=self.read()['demandRuns'][-1]['id']
+        self.cmd('boardDecide',version=other,op='adopt',reason='更新频数')
+        self.cmd('boardDecide',version=version,op='adopt',reason='回到第一版')
+        self.assertEqual(self.read()['blackboard']['heads']['behavior'],version)
+        self.cmd('selectEvidence',batches={a:'primary',b:'primary'})
+        self.cmd('demandStudy',calls=0)
+        s=self.read()
+        inputs=s['blackboard']['versions'][version]['inputs']
+        self.assertEqual(len(inputs['answers']),1)
+        self.assertEqual(len(s['demandRuns'][-1]['rows']),2)
+        self.assertEqual(len(s['answers']),3)
+        view=w.view(self.p,'',selection=self.selection)['workspace']
+        self.assertEqual(view['evidenceScope']['counts']['primary']['first'],2)
+        with self.assertRaises(ValueError):
+            self.cmd('selectEvidence',batches={'foreign':'primary'})
+        self.cmd('selectEvidence',use=inputs['scope'])
+        s=self.read()
+        w.ps.scope.request(s,self.selection)
+        w.ps.scope.focus(s)
+        self.assertEqual(len(s['answers']),1)
+        self.assertEqual(len(w.board.view(s,'blackboard')['heads']),1)
 

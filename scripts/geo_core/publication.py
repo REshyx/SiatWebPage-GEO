@@ -5,6 +5,8 @@ from . import papers
 from .study import SEARCH,ask,digest,dump,short,now,named
 
 def codes(s):
+    if '_codes' in s:
+        return {k:s['_codes'][k] for k in s['answers']}
     # Append-only attempt IDs preserve report references after a follow-up or a retry.
     keys=[j['id'] for j in s['cells'] if j['id'] in s['answers']]
     keys.extend(sorted(set(s['answers'])-set(keys)))
