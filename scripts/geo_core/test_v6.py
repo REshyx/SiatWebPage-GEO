@@ -199,7 +199,13 @@ class Project(TestCase):
                 self.cmd('requestGap',source=item['id'],reason=reason,text='附近哪家店',keyword='附近')
                 gap=self.read()['requests'][-1]
                 self.assertTrue(gap['codes'])
-                self.cmd('resolveGap',id=gap['id'],reason='原文已核')
+                with self.assertRaises(ValueError):
+                    self.cmd('resolveGap',id=gap['id'],reason='没有依据')
+                if reason=='观测':
+                    hit=gap['hits'][0]
+                    self.cmd('resolveGap',id=gap['id'],reason='已核对原文',decision='verified',proof=hit['id'],seal=w.digest(hit))
+                else:
+                    self.cmd('resolveGap',id=gap['id'],reason='样本不能证明该结论，保留限制',decision='limit')
         self.assertEqual(len(self.sent),1)
         self.assertEqual(len(self.read()['outputRefs']),2)
         self.cmd('label',id=next(iter(self.read()['answers'])),quote='',label='未提及')

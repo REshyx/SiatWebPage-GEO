@@ -242,14 +242,22 @@ def start(w,s,b):
 def command(w,c,p,s,b):
     a=b['action']
     if a=='recheckOutput':
-        changes=outputs.affected(dict(s,outputCatalog=outputs.catalog(c,s)))
+        changes=outputs.affected(dict(s,outputCatalog=outputs.list_for(w,c,p,s)))
         item=checked(next((x for x in changes if x['id']==b.get('id') and x['seal']==b.get('seal')),None),'依据有变化，请重新核对')
         checked(not item.get('blocked'),'依据失效，需移除或更换依据并生成新版')
         s.setdefault('rechecks',[]).append(dict(item,at=now(),actor=s['_actor'],reason=w.suite.line(b,'reason',400,True)))
     elif a in ('runStep','takeOver','continuePlan'):
         planner.run(w,c,p,s,b)
-    elif a in ('requestGap','resolveGap'):
+    elif a in ('requestGap','refreshGap','resolveGap'):
         outputs.feedback(w,c,p,s,b)
+    elif a=='planCopy':
+        checked(s.get('_plan'),'请从已确认的计划卡发起')
+        codes=w.ps.scope.publication.codes(s)
+        refs=list(codes.values())[:6]
+        questions=list(dict.fromkeys(r['question'] for r in s['answers'].values()))[:5]
+        prompt=b['title']+'\n\n'+'\n'.join('• '+q for q in questions)
+        w.content.mutate(w.G,p,s,dict(action='save',kind='copy',title=b['title'],prompt=prompt,refs=refs,
+                         note='选题草稿，发布前核验企业事实与适用范围。'))
     elif a=='selectEvidence':
         scope.select(c,s,b)
     elif a=='profile':
@@ -312,6 +320,9 @@ def capture(c,s,b,begin):
 
 
 def present(s):
+    for gap in s.get('requests',[]):
+        for hit in gap.get('hits',[]):
+            hit['seal']=digest(hit)
     sel=scope.current(s)
     if sel:
         s['evidenceScope']=dict(sel,counts=scope.counts(s,sel),changes=scope.changes(s,sel))
@@ -417,4 +428,6 @@ def execute(w,p,b,actor):
             c.execute('INSERT INTO approvals VALUES(?,?,?)',(pid,approval,dump(result)))
     if s['status']=='queued':
         w.kick(pid)
+    elif b.get('chain'):
+        planner.follow(w,p)
     return result

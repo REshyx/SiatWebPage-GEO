@@ -98,17 +98,24 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     if(!box){box=document.createElement('section');box.id='mission-card';thread.append(box);}
     box.dataset.id=p.id;
     const row=p.steps[p.index],q=p.preview;
+    const proposal=s.manifests.find(x=>x.id===q?.manifest),estimate=s.estimates?.[q?.manifest];
+    const chain=p.chain||[];
     const work=row?.state==='执行中',open=row?go(row.page,'到专业页调整'):'';
     let buttons=p.state==='已完成'?go('books','查看成果')+go('plan','任务记录'):open;
     if(p.state==='待确认'&&q)buttons=btn('runStep','确认'+row.title+' · '+q.calls+' 次',true)+buttons;
+    if(chain.length>1)buttons+=btn('runGroup','授权列出的 '+chain.length+' 步');
     if(p.state==='执行中')buttons+=(s.status==='paused'?btn('resume','继续执行'):btn('pause','暂停派发'))+btn('takeOver','人工接管');
-    else if(row)buttons+=btn('continuePlan','记录人工处理结果');
+    else if(row)buttons+=((p.choices||[]).length?btn('continuePlan','关联专业页成果'):'')+btn('skipStep','跳过并记录限制');
     box.innerHTML='<div class="mc-row mc-title"><strong>'+esc(p.goal)+'</strong><span>'+esc(p.state)+'</span></div>'+
       '<p>'+esc(s.brand)+' · 档案第 '+s.profileRev+' 版 · '+s.attachments.length+' 份资料 · '+(s.evidenceScope?.counts.primary.first||0)+' 份主样本首答</p>'+
       '<ol>'+p.steps.map((x,i)=>'<li>'+(i===p.index?'<b>':'')+esc(x.title+' · '+x.state)+(i===p.index?'</b>':'')+(x.handoff?' · '+esc(x.handoff):'')+'</li>').join('')+'</ol>'+
-      (row?.action==='start'&&s.estimate?'<details open><summary>'+esc(s.estimate.scope)+' · '+s.estimate.calls+' 次</summary>'+s.manifests.at(-1).rows.map(x=>'<p>'+esc(x.text)+' · '+esc((s.manifests.at(-1).matrix?.[x.id]||s.manifests.at(-1).models).map(short).join(' / '))+'</p>').join('')+'</details>':'')+
+      (row?.action==='start'&&estimate?'<details open><summary>'+esc(estimate.scope)+' · '+estimate.calls+' 次</summary>'+proposal.rows.map(x=>'<p>'+esc(x.text)+' · '+esc((proposal.matrix?.[x.id]||proposal.models).map(short).join(' / '))+'</p>').join('')+'</details>':'')+
       (row?.action==='manual'?'<p>'+esc(p.texts.join(' / '))+'</p>':'')+
-      (q?'<small>只执行本步，下一步等待确认。计费以平台账单为准。</small>':'')+actions(buttons)+
+      '<small>已派发 '+(p.used||0)+' 次 · '+esc(q?.scope?.slice(-8)||'按本步输入')+' · '+esc((q?.models||[]).map(short).join('、'))+'</small>'+
+      (chain.length>1?'<p>连续授权范围　'+chain.map(x=>esc(x.title)+' '+x.calls+' 次').join(' → ')+'。输入变化或失败即停。</p>':'')+
+      (p.warning?'<p>'+esc(p.warning)+'</p>':'')+
+      ((p.choices||[]).length?'<details><summary>关联已在专业页实际完成的成果</summary><select id="plan-result">'+p.choices.slice().reverse().map(x=>'<option value="'+esc(x)+'">'+esc(s.manifests.find(m=>m.id===x)?.name||s.answers[x]?.code||row?.title)+' · '+esc(x.slice(-9))+'</option>').join('')+'</select></details>':'')+
+      (q?'<small>单步确认只执行本步。连续授权仅限上列步骤，费用以实际账单为准。</small>':'')+actions(buttons)+
       '<div role="alert">'+esc(error())+'</div>';
   }
   function draw(force=false,chat){
@@ -142,8 +149,15 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
       if(!p||b.closest('#mission-card')?.dataset.id!==p.id)return;
       if(['pause','resume'].includes(a))return send(a);
       const args={plan:p.id,position:p.index,hash:p.preview?.hash,confirmed:a==='runStep'};
-      if(a==='continuePlan'){
-        args.reason=prompt('请说明已在专业页完成的操作或跳过原因');
+      if(a==='runGroup'){
+        const list=p.chain.map(x=>x.title+' '+x.calls+' 次').join(' → ');
+        if(!confirm('授权以下步骤，输入变化或失败时停下，最长有效 24 小时。\\n'+list))return;
+        return send('runStep',{...args,confirmed:true,chain:p.chain});
+      }
+      if(a==='continuePlan'||a==='skipStep'){
+        args.skip=a==='skipStep';args.output=$('plan-result')?.value;
+        args.reason=prompt(args.skip?'记录跳过原因，保留未完成标记':'核对成果 '+args.output+' 并说明处理结果');
+        if(args.reason)return send('continuePlan',args);
         if(!args.reason)return;
       }
       return send(a,args);

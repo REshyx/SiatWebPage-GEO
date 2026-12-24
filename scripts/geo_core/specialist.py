@@ -97,6 +97,9 @@ def proposal(s,b,uid):
               seed=seed,selected=draw,models=m['models'],tasks=extra,pages=source_plan(rows,s['brand'],pages),
               hypothesis=hyp,template=template,control=control,low=low,high=high,gate=GATE,
               mode='native',config=dict(nativeThinking=False,allowUncited=True,lightQuery=True))
+    if s.get('v6'):
+        plan['rows']=m['rows']
+        plan['rowIds']={code:a['qid'] for code,a in rows.items()}
     plan['estimate']=dict(Counter(x['kind'] for x in schedule(plan,rows)))
     plan['calls']=sum(plan['estimate'].values())
     return dict(plan=plan,seal=digest(plan),obs={},votes={},pages={},checks={},overrides={},audit=[],reports=[],gates={})

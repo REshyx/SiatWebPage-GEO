@@ -16,27 +16,84 @@ def catalog(c,s):
 def list_for(w,c,p,s):
     items=catalog(c,s)
     if hasattr(w.G,'media_load'):
-        items.extend(dict(id=x['id'],title=x.get('title') or x['id'],kind='作品',version=x.get('version'))
+        items.extend(dict(id=x['id'],title=x.get('title') or x['id'],kind='作品',version=x.get('version'),scope=x.get('scopeId',''),profile=x.get('profileRev'),judgments=x.get('judgments',{}))
                      for x in w.G.media_load(p)['items'] if x.get('stage')==s['id'])
     return items
 
 
+def inspect_gap(s,item):
+    token=item['keyword'].casefold()
+    codes=publication.codes(s)
+    sel=next((x for x in s.get('selections',[]) if x['id']==item.get('scope')),None) or {}
+    roles={k:role for role,ids in sel.get('groups',{}).items() for k in ids}
+    found=[]
+    for x in s.get('sourceCopies',[]):
+        if token in (x['name']+' '+x['text']).casefold():
+            found.append(dict(id='file/'+x['sha'],label=x['name'],type='资料',profile=s['profileRev']))
+    for k,a in s['answers'].items():
+        if token not in (a['question']+' '+a['answer']).casefold():
+            continue
+        role={'primary':'主样本','control':'对照','supplement':'补充'}.get(roles.get(k),'范围外')
+        found.append(dict(id=k,code=codes[k],type=a['kind'],label=' · '.join([codes[k],role,short(a['model']),a['protocol'],
+                     '已判读' if a['reviewed'] else '待判读','有引用' if a['refs'] else '无引用']),batch=a['batchId'],
+                     role=role,hash=a['sha'],version=s['_annotationIndex'][k],reviewed=a['reviewed']))
+    for key,v in s.get('blackboard',{}).get('versions',{}).items():
+        if not (v.get('rejected') or v.get('withdrawn')) and v['state']=='已完成' and (
+                token in v['summary'].casefold() or item['reason']=='重算'):
+            found.append(dict(id=key,label=v['summary'][:90]+' · '+key[-6:],type='研究'))
+    pending=[]
+    for j in s['cells']:
+        if j['kind']=='collect' and not j.get('replaced') and j['state']!='done' and token in j.get('text','').casefold():
+            pending.append(dict(id=j['id'],model=j['model'],status=j['state'],manifest=j['manifest']))
+    item.update(hits=found,files=[x['label'] for x in found if x['type']=='资料'],
+                codes=[x['code'] for x in found if 'code' in x],pending=pending,checkedAt=now())
+    if item['reason']=='资料':
+        item['suggest']='核对原件' if item['files'] else '补充获准原件，模型回答不能用于企业证明'
+    elif item['reason']=='重算':
+        item['suggest']='复算相关研究，选择通过复核的新版'
+    elif item['reason']=='复测':
+        item['suggest']='先看相同题面与配置的复测，缺少时在原批次勾选复测'
+        item['route']='sample'
+    elif any(x.get('role')=='主样本' for x in found):
+        item.update(suggest='先核对原答、引用和判读，无需重复采集',route='answer')
+    elif pending:
+        item.update(suggest='检查在途或失败位置，核对后只重试缺项',route='sample')
+    else:
+        item['suggest']='先检查对照及补充范围，缺观测再预演单题采集'
+
+
 def feedback(w,c,p,s,b):
-    if b['action']=='resolveGap':
+    if b['action'] in ('refreshGap','resolveGap'):
         item=checked(next((x for x in s.get('requests',[]) if x['id']==b.get('id')),None),'未找到缺口')
         checked(item['state']=='待核对','此条已经完成')
-        item.update(state='已复核',resolution=suite.line(b,'reason',500,True),by=s['_actor'],atReview=now())
+        token=suite.line(b,'keyword',80)
+        if token:item['keyword']=token
+        inspect_gap(s,item)
+        if b['action']=='refreshGap':return
+        reason=suite.line(b,'reason',500,True)
+        limited=b.get('decision')=='limit'
+        hit=next((x for x in item['hits'] if x['id']==b.get('proof')),None)
+        if not limited:
+            checked(hit and b.get('decision')=='verified' and b.get('seal')==digest(hit),'请选择复核依据，依据有变化时请重新查询')
+            need=item['reason']
+            ok={'资料':hit['type']=='资料','判读':hit.get('reviewed'),'重算':hit['type']=='研究',
+                '复测':hit['type']=='repeat','观测':hit['type']=='collect'}
+            checked(ok[need],'依据类型与缺口不一致，请核对后再确认')
+            checked(hit.get('role')!='对照','对照不能直接填补主样本缺位，请先在相应研究中复核')
+        item.update(state='已接受局限' if limited else '已复核',resolution=reason,proof=None if limited else hit,
+                    by=s['_actor'],atReview=now())
         return
     source=checked(next((x for x in list_for(w,c,p,s) if x['id']==b.get('source')),None),'请指定本项目的成果')
     text=suite.line(b,'text',300,True)
     checked(b.get('reason') in ROUTES,'请选择缺口类型')
     token=suite.line(b,'keyword',80) or text
-    found=[x['name'] for x in s.get('sourceCopies',[]) if token in x['text']]
-    codes=publication.codes(s)
-    evidence=[codes[k] for k,x in s['answers'].items() if token in x['question'] or token in x['answer']]
+    refs=s.get('outputRefs',{}).get(source['id'],{})
     item=dict(id=w.uid('gap'),at=now(),creator=s['_actor'],source=source,reason=b['reason'],text=text,
-              state='待核对',route=ROUTES[b['reason']],files=found,codes=evidence,keyword=token,
+              section=suite.line(b,'section',150),scope=refs.get('scope',source.get('scope','')),budget=0,
+              state='待核对',route=ROUTES[b['reason']],keyword=token,
               profile=s['profileRev'],heads=s.get('blackboard',{}).get('heads',{}).copy())
+    inspect_gap(s,item)
+    item['initial']=[x['id'] for x in item['hits']]
     s.setdefault('requests',[]).append(item)
 
 
@@ -168,10 +225,15 @@ def affected(s):
     for item in s['outputCatalog']:
         key=item['id']
         baseline=s.get('outputRefs',{}).get(key,{})
+        if item['kind']=='作品' and item.get('profile'):
+            baseline=dict(profile=item['profile'],annotations=item.get('judgments',{}))
         changes=[]
         hard=[]
         changed=[codes[k] for k,v in baseline.get('marks',{}).items() if k in codes and
                  digest([s['answers'][k].get('label'),s['answers'][k].get('quote')])!=v]
+        for k,n in baseline.get('annotations',{}).items():
+            if k in codes and n!=s['_annotationIndex'].get(k) and codes[k] not in changed and (item['kind']=='作品' or k in baseline.get('answers',{})):
+                changed.append(codes[k])
         for k,v in baseline.get('answers',{}).items():
             if k not in s['answers'] or digest(s['answers'][k]['answer'])!=v:
                 hard.append('原答校验失败 '+codes.get(k,k))

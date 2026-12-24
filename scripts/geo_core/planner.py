@@ -1,6 +1,8 @@
 """Model output can only propose a plan. Only a human command runs a priced step."""
 from .study import checked, digest, now, dump
 from . import evidence_scope as scope
+import os,time
+from . import collection, publication
 
 STEPS={
     'discover':('梳理业务','scope'), 'questions':('仿真、归纳与复核','pool'), 'manual':('登记指定问题','pool'),
@@ -8,10 +10,10 @@ STEPS={
     'review':('判读首答','answer'), 'countEvidence':('保存证据计数','answer'),
     'demandStudy':('提问洞察','behavior'), 'recallStudy':('召回研究','recall'),
     'sourceStudy':('信源研究','evidence'), 'snapshotCreate':('冻结监测快照','monitor'),
-    'report':('编制提问洞察首报','editions'), 'brandStudy':('品牌研究','brand'),
+    'report':('生成本地数据报告','editions'), 'brandStudy':('品牌研究','brand'),
     'competeStudy':('竞争研究','roles'), 'strategyRun':('优化策略','strategy'),
-    'researchTask':('组合研究','inquiry'), 'deliveryBuild':('编制与审读','editions'),
-    'content':('创作与核验','library'),'special':('专项研究','special')}
+    'researchTask':('组合研究','inquiry'), 'deliveryBuild':('首报写作与独立审读','editions'),
+    'content':('保存待核图文草稿','library'),'special':('生成专项实验方案','special')}
 INSTRUCTION="""
 你可以读取已有证据、解释计数差异、提出可逐步确认的项目计划。明确要求做研究、出题、采集或报告时调用 plan_project。
 复用已有材料与原答，围绕本次目标选择必要步骤。用户明确只读时不要提出写入，不访问外部网站，不执行任何操作。
@@ -25,6 +27,7 @@ def tools():
     return [tool('research_status','读取本项目任务和证据计数',{},[]),
             tool('plan_project','仅拟定步骤及预算，专业页和计划卡共用输入',
                 dict(goal=dict(type='string'),steps=dict(type='array',items=dict(type='string',enum=list(STEPS))),
+                     use=dict(type='string',enum=['指定','求推荐','比较','核实','售后','操作','询价']),
                      texts=dict(type='array',items=dict(type='string'),description='用户指定的逐条原问'),
                      count=dict(type='integer',minimum=5,maximum=40,description='每家仿真题量')),
                 ['goal','steps'])]
@@ -50,7 +53,10 @@ def propose(w,p,args,chat,model,message,selection=''):
             checked(isinstance(texts,list) and 1<=len(texts)<=60 and all(isinstance(t,str) and t in message for t in texts),'指定原问必须逐字来自用户')
         plan=dict(id=w.uid('work'),chat=chat,at=now(),model=model,goal=goal,selection=selection,
                   steps=[dict(action=x,title=STEPS[x][0],page=STEPS[x][1],state='待确认') for x in actions],
-                  texts=texts,count=count,index=0,state='待确认',history=[],profile=s['profileRev'])
+                  texts=texts,use=args.get('use','指定'),count=count,index=0,state='待确认',history=[],profile=s['profileRev'])
+        if 'start' in actions and not set(actions[:actions.index('start')])&{'manual','simSave'}:
+            if s['manifests'] and not s['manifests'][-1].get('started'):
+                plan['manifest']=s['manifests'][-1]['id']
         s.setdefault('plans',[]).append(plan)
         s['rev']+=1
         w.save(c,s,'工作台拟定计划 · '+goal)
@@ -64,7 +70,7 @@ def payload(w,s,plan):
     a=step['action']
     args=dict(action=a,calls=0,selection=plan.get('selection',''))
     if a=='manual':
-        args.update(texts=plan['texts'],models=s['models'])
+        args.update(texts=plan['texts'],use=plan.get('use','指定'),models=s['models'])
     elif a=='discover':
         args.update(calls=1,web=False)
     elif a=='questions' and not s['raw']:
@@ -73,12 +79,27 @@ def payload(w,s,plan):
         cfg=w.simulation.initial(s)
         _,m=w.simulation.prepare(w,s,dict(config=cfg))
         args.update(config=cfg,expected=m['simulationHash'])
-    elif a=='start' and s['manifests'] and not s['manifests'][-1].get('started'):
-        e=w.ps.collection_preview(s,s['manifests'][-1])
+    elif a=='start' and plan.get('manifest'):
+        e=w.ps.collection_preview(s,collection.plan(s,plan['manifest']))
         args.update(manifest=e['manifest'],calls=e['calls'],seal=e['seal'],confirmed=True)
-    elif a in ('demandStudy','recallStudy','sourceStudy','review','snapshotCreate','report','countEvidence') and s['answers']:
-        selected=scope.current(s)
-        ids=selected['groups']['primary']
+    elif a in ('demandStudy','recallStudy','sourceStudy','review','snapshotCreate','report','countEvidence',
+              'brandStudy','competeStudy','researchTask','strategyRun','deliveryBuild','special','content'):
+        selected=scope.define(s,dict(batches={plan['wave']:'primary'},originalProfile=True)) if plan.get('wave') else scope.current(s)
+        ids=selected['groups']['primary'] if selected else []
+        if not ids and a not in ('content','brandStudy'):
+            return None
+        args['evidenceSeal']=(selected or {}).get('id','')
+        if a=='researchTask':
+            args.update(module='roles+evidence',mode='local',confirmed=True,focus=plan['goal'][:300])
+        elif a=='strategyRun':
+            args.update(module='strategy',refs={},goal=plan['goal'])
+        elif a=='deliveryBuild':
+            args.update(kind='edition',mode='first',topics=['query','find','identity'],calls=2,confirmed=True,
+                        pages=9,writer=s['models'][0],judge=s['models'][1],retrieval='off',focus=plan['goal'][:240])
+        elif a=='content':
+            args.update(action='planCopy',title=plan['goal'][:75])
+        elif a=='special':
+            args.update(action='labPlan',category=s.get('products') or s['brand'],expected=plan['goal'],random=0,target=1,pages=0)
         if a=='countEvidence':
             args.update(ids=ids)
         elif a=='review':
@@ -97,65 +118,167 @@ def find(s,key):
     return checked(next((x for x in s.get('plans',[]) if x['id']==key),None),'未找到本项目计划')
 
 
+def products(s):
+    """Authoritative IDs for professional-page handoffs."""
+    take=lambda k:[x['id'] for x in s.get(k,[])]
+    return dict(manual=[m['id'] for m in s['manifests'] if not m.get('started')],
+        simSave=[m['id'] for m in s['manifests'] if m.get('simulation') and not m.get('started')],
+        start=[m['id'] for m in s['manifests'] if w_complete(s,m)],report=take('reports'),
+        deliveryBuild=[x['id'] for x in s.get('editions',[]) if x.get('review')]+take('reports'),
+        countEvidence=take('counts'),brandStudy=take('brandStudies'),competeStudy=take('competitions'),
+        recallStudy=take('recallStudies'),demandStudy=take('demandRuns'),sourceStudy=take('sourceStudies'),
+        strategyRun=[k for k,v in s.get('blackboard',{}).get('versions',{}).items() if v['module']=='strategy' and v['state']=='已完成'],
+        special=[x['plan']['id'] for x in s.get('labs',[])],researchTask=take('researchRuns'),
+        snapshotCreate=[x['id'] for x in s.get('outputCatalog',[]) if x['kind']=='监测'],
+        content=[x['id'] for x in s.get('outputCatalog',[]) if x['kind']=='作品'],
+        questions=[str(s['working'])] if s['pool'] else [],discover=[str(s['profileRev'])] if s.get('lines') else [],
+        review=[k for k,x in s['answers'].items() if x['reviewed'] or x.get('suggested')])
+
+
+def w_complete(s,m):
+    return m.get('started') and m['calls']==sum(a.get('batchId')==m['id'] and a['kind']=='collect' for a in s['answers'].values())
+
+
 def sync(s):
     for plan in s.get('plans',[]):
-        if plan['state']!='执行中':
-            continue
+        if plan['state']!='执行中':continue
         step=plan['steps'][plan['index']]
-        jobs=[x for x in s['cells'] if x.get('grant')==step.get('grant')]
-        if any(x['state'] in ('running','queued','unknown') for x in jobs):
-            continue
+        jobs=[x for x in s['cells'] if x.get('grant') in step.get('grants',[step.get('grant')])]
+        if any(x['state'] in ('running','queued','unknown') for x in jobs):continue
         if any(x['state'] in ('failed','blocked','cancelled') and not x.get('replaced') for x in jobs):
             step['state']=plan['state']='需处理'
+            plan.pop('approval',None)
         else:
+            step['outputs']=[x['id'] for x in jobs if x['state']=='done']
+            if step['action']=='start':
+                step['outputs']=[step['inputs']['manifest']]
+                plan['wave']=step['inputs']['manifest']
+                plan['selection']=''
+            if step['action']=='deliveryBuild':
+                step['outputs']=list(dict.fromkeys(x['edition'] for x in jobs))
             finish(plan,step)
 
 
-def finish(plan,step):
-    step.update(state='完成',ended=now())
+def finish(plan,step,state='完成'):
+    step.update(state=state,ended=now())
     plan['index']+=1
-    plan['state']='已完成' if plan['index']==len(plan['steps']) else '待确认'
+    if not any(x['position']==plan['index'] for x in plan.get('approval',{}).get('rows',[])):plan.pop('approval',None)
+    plan['state']=('已完成' if all(x['state']=='完成' for x in plan['steps']) else '结束 · 有跳过项') if plan['index']==len(plan['steps']) else '待确认'
+
+
+def preview(w,s,plan):
+    args=payload(w,s,plan)
+    if not args:return
+    return dict(calls=args['calls'],hash=digest([args,s['profileRev'],plan['index']]),
+                manifest=args.get('manifest'),scope=args.get('evidenceSeal',''),action=args['action'],
+                models=args.get('models') or [x for x in (args.get('writer'),args.get('judge')) if x])
+
+
+AUTO={'review','countEvidence','brandStudy','demandStudy','recallStudy','competeStudy','sourceStudy',
+      'researchTask','strategyRun','snapshotCreate','report','deliveryBuild'}
+
+
+def series(w,s,plan):
+    rows=[]
+    for i in range(plan['index'],len(plan['steps'])):
+        row=plan['steps'][i]
+        if row['action'] not in AUTO:break
+        data=preview(w,s,dict(plan,index=i))
+        if not data:break
+        rows.append(dict(position=i,title=row['title'],**data))
+        if row['action'] in ('review','deliveryBuild'):break
+    return rows
 
 
 def show(w,s):
     for plan in s.get('plans',[]):
-        if plan['state']!='待确认':
-            continue
+        if plan['index']>=len(plan['steps']):continue
+        step=plan['steps'][plan['index']]
+        plan['choices']=products(s).get(step['action'],[])
+        plan['used']=sum(bool(j.get('attempt')) for j in s['cells'] if j.get('planId')==plan['id'])
+        if plan['state']!='待确认':continue
         try:
             local=dict(s)
             scope.request(local,plan['selection'])
-            args=payload(w,local,plan)
-            if args:
-                plan['preview']=dict(calls=args['calls'],hash=digest([args,s['profileRev'],plan['index']]))
-        except (KeyError,ValueError,TypeError):
-            continue
+            q=preview(w,local,plan)
+            if q:
+                plan['preview']=q
+                plan['chain']=series(w,local,plan)
+        except (KeyError,ValueError,TypeError) as error:
+            plan['warning']=str(error)[:120]
 
 
 def run(w,c,p,s,b):
     plan=find(s,b['plan'])
-    checked(plan['index']==b.get('position') and plan['state']!='已完成','计划已变更')
-    step=plan['steps'][plan['index']]
-    if b['action']=='takeOver':
+    i=plan['index']
+    checked(i==b.get('position') and i<len(plan['steps']),'计划已变更')
+    step=plan['steps'][i]
+    op=b['action']
+    if op=='takeOver':
         if plan['state']=='执行中':
             w.change(c,p,s,dict(action='pause'))
+        plan.pop('approval',None)
         plan.update(state='已接管')
-    elif b['action']=='continuePlan':
+    elif op=='continuePlan':
         checked(plan['state'] in ('已接管','需处理','待确认'),'请等待运行结束')
         w.guard_wave(s)
-        checked(w.suite.line(b,'reason',200,True),'请说明专业页的调整')
-        step.update(handoff=b['reason'])
-        finish(plan,step)
+        reason=w.suite.line(b,'reason',300,True)
+        plan.pop('approval',None)
+        if b.get('skip') is True:
+            finish(plan,step,'跳过')
+        else:
+            key=b.get('output')
+            s['outputCatalog']=w.ps.outputs.list_for(w,c,p,s)
+            checked(key in products(s)[step['action']],'请关联对应的实际成果，或明确跳过')
+            if step['action'] in ('manual','simSave'):plan['manifest']=key
+            if step['action']=='start':plan.update(wave=key,selection='')
+            step.update(outputs=[key])
+            finish(plan,step)
+        step.update(handoff=reason,actor=s['_actor'])
     else:
         checked(plan['state']=='待确认','此步骤已处理')
         scope.request(s,plan['selection'])
         args=payload(w,s,plan)
-        checked(args and b.get('confirmed') is True and b.get('hash')==digest([args,s['profileRev'],plan['index']]),'预算或输入变化，请重新确认')
+        checked(args and b.get('confirmed') is True and b.get('hash')==preview(w,s,plan)['hash'],'预算或输入变化，请重新确认')
+        if b.get('chain'):
+            rows=series(w,s,plan)
+            checked(rows and b['chain']==rows,'连续授权的动作或额度已变化')
+            plan['approval']=dict(rows=rows,actor=s['_actor'],expires=time.time()+86400,cap=sum(x['calls'] for x in rows))
         before=len(s['grants'])
+        old=len(s['cells'])
+        s['_plan']=plan['id']
+        if plan.get('wave') and args.get('evidenceSeal'):
+            scope.select(c,s,dict(batches={plan['wave']:'primary'},originalProfile=True))
         w.ps.reduce(w,c,p,s,args)
         step.update(inputs=args,actor=s['_actor'],started=now())
+        if step['action'] in ('manual','simSave'):
+            plan['manifest']=s['manifests'][-1]['id']
         if len(s['grants'])>before:
-            step.update(grant=s['taskId'],state='执行中')
+            for job in s['cells'][old:]:job['planId']=plan['id']
+            step.update(grant=s['taskId'],grants=[s['taskId']],state='执行中')
             plan['state']='执行中'
         else:
+            s['outputCatalog']=w.ps.outputs.list_for(w,c,p,s)
+            step['outputs']=products(s).get(step['action'],[])[-1:]
             finish(plan,step)
-    plan['history'].append(dict(actor=s['_actor'],at=now(),action=b['action'],position=b['position']))
+    plan['history'].append(dict(actor=s['_actor'],at=now(),action=op,position=i))
+
+
+def follow(w,p):
+    """Resume only the exact operations authorized by the human. Stop at any changed input."""
+    while True:
+        with w.db() as c:
+            s=w.get(c,p.name)
+        if s['status'] in w.ACTIVE:return
+        plan=next((x for x in s.get('plans',[]) if x.get('approval') and x['state']=='待确认'
+                   and any(r['position']==x['index'] for r in x['approval']['rows'])),None)
+        if not plan:return
+        grant=plan['approval']
+        row=next(r for r in grant['rows'] if r['position']==plan['index'])
+        if grant['expires']<time.time():return
+        try:
+            w.ps.execute(w,p,dict(action='runStep',position=plan['index'],plan=plan['id'],rev=s['rev'],
+                        confirmed=True,key=w.uid('auto'),hash=row['hash']),grant['actor'])
+        except (ValueError,w.Conflict,KeyError):
+            return
+

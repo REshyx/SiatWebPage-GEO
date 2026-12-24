@@ -17,12 +17,12 @@ def checksum(l):
 
 def groups(s,l,d,obs):
     p=l['plan']
-    manifest=next(x for x in s['manifests'] if x['id']==p['manifest'])
+    manifest=p if p.get('rows') else next(x for x in s['manifests'] if x['id']==p['manifest'])
     q={x['id']:x for x in manifest['rows']}
     rows=defaultdict(list)
     for code in p['base']:
         a=obs[code]
-        x=q[a['qid']]
+        x=q[p.get('rowIds',{}).get(code,a['qid'])]
         for key in (['基准'] if x['base'] else [])+(['诊断'] if x['diagnostic'] else []):
             rows[key,x['origin'],'点名' if x['named'] else '未点名',a['searchMode']].append(code)
     out=[]
@@ -70,7 +70,7 @@ def analyze(g,s,l,obs,d,log):
 
 def rivals(g,s,l,obs,log):
     p=l['plan']
-    manifest=next(x for x in s['manifests'] if x['id']==p['manifest'])
+    manifest=p if p.get('rows') else next(x for x in s['manifests'] if x['id']==p['manifest'])
     q={x['id']:x for x in manifest['rows']}
     data={k:[obs[k]['question'],obs[k]['answer'][:3200]] for k in p['base'] if not q[obs[k]['qid']]['named']}
     if not data:

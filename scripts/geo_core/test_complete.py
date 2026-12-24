@@ -161,3 +161,109 @@ class Complete(TestCase):
         self.assertFalse(any(q['base'] and q['supplement'] for q in m['rows']))
         self.assertEqual(sum(len(x['sources']) for x in m['frame']['rows']),4)
 
+
+    def propose(self,steps,**kw):
+        return w.ps.planner.propose(w,self.p,dict(goal='怎么选洗衣机？',steps=steps,**kw),'chat','mock','怎么选洗衣机？',getattr(self,'selection',''))
+
+    def step(self,i,chain=False):
+        x=self.view()['plans'][-1]
+        return self.cmd('runStep',plan=x['id'],position=i,hash=x['preview']['hash'],confirmed=True,chain=x['chain'] if chain else [])
+
+    def test_chain_with_recovery(self):
+        p=self.propose(['manual','start','countEvidence','demandStudy','competeStudy','sourceStudy','snapshotCreate','report'],texts=['怎么选洗衣机？'],use='求推荐')
+        self.step(0)
+        first=self.read()['manifests'][-1]['id']
+        self.cmd('manual',texts=['另一位同事的工作？'],models=self.models)
+        self.step(1)
+        w.drain(self.p.name)
+        self.assertEqual(set(x['batchId'] for x in self.read()['answers'].values()),{first})
+        self.step(2,True)
+        s=self.read()
+        self.assertEqual(s['plans'][-1]['state'],'已完成')
+        self.assertEqual(len(s['reports']),1)
+        self.assertEqual(len(s['competitions']),1)
+        self.assertEqual(len(s['demandRuns']),1)
+        self.assertEqual(len(self.view()['outputCatalog']),2)
+
+    def test_plan_integrity(self):
+        self.wave()
+        p=self.propose(['review','deliveryBuild'])
+        old=self.view()['plans'][-1]['preview']
+        self.wave(['哪家店上门？'])
+        self.assertNotEqual(self.view()['plans'][-1]['preview']['hash'],old['hash'])
+        with self.assertRaises(ValueError):self.cmd('runStep',position=0,plan=p['id'],hash=old['hash'],confirmed=True)
+        for n in (0,1):
+            with self.assertRaises(ValueError):
+                self.cmd('continuePlan',plan=p['id'],position=n,reason='没有执行')
+            self.cmd('continuePlan',plan=p['id'],position=n,reason='尚未执行',skip=True)
+        self.assertEqual(self.read()['plans'][-1]['state'],'结束 · 有跳过项')
+
+    def test_extra_actions(self):
+        self.models=self.g.DEFAULT_PLATFORMS
+        self.wave(['怎么选择洗衣机？','同名靠谱吗？','有线下门店吗？'],use='求推荐')
+        self.propose(['brandStudy','competeStudy','researchTask','strategyRun','special','deliveryBuild'])
+        for n in range(6):
+            self.step(n)
+        s=self.read()
+        self.assertTrue(s['labs'])
+        self.assertTrue(s['editions'])
+        self.assertEqual(s['plans'][-1]['state'],'执行中')
+        self.assertEqual([x['kind'] for x in s['cells'][-2:]],['edWrite','edReview'])
+
+    def test_limit(self):
+        with patch.dict('os.environ',{'GEO_V3_STAGE_CALLS':'1'}):
+            with patch.object(self.g,'research_native',side_effect=ValueError('失败')):
+                self.wave()
+            with self.assertRaises(ValueError):
+                self.cmd('retry',ids=[self.read()['cells'][0]['id']],calls=1)
+
+    def test_gap(self):
+        a=self.wave()
+        b=self.wave(['乙区能否办理？'])
+        self.cmd('selectEvidence',batches={a:'primary',b:'control'})
+        self.cmd('report',offline=True,calls=0)
+        source=self.read()['reports'][0]['id']
+        self.cmd('requestGap',source=source,reason='观测',section='一',text='乙区')
+        item=self.view()['requests'][-1]
+        hit=item['hits'][0]
+        self.assertEqual(hit['role'],'对照')
+        with self.assertRaises(ValueError):self.cmd('resolveGap',id=item['id'],decision='verified',proof=hit['id'],seal=hit['seal'],reason='观察')
+        self.wave(['乙区有哪些新店？'],purpose='supplement')
+        self.cmd('refreshGap',id=item['id'])
+        hit=self.view()['requests'][-1]['hits'][-1]
+        self.cmd('resolveGap',id=item['id'],decision='verified',proof=hit['id'],seal=hit['seal'],reason='核对新增原答，未推断覆盖所有地区')
+        self.assertEqual(self.read()['requests'][-1]['proof']['code'],'E03')
+
+
+class Production(TestCase):
+    def test_content_and_pack(self):
+        import importlib, tempfile, zipfile, io
+        from pathlib import Path
+        from . import content
+        g=importlib.import_module('geo-api')
+        with tempfile.TemporaryDirectory() as td, patch.object(g,'V6',True),patch.object(g,'PROJECTS',Path(td)/'projects'),patch.object(w,'G',g):
+            g.PROJECTS.mkdir()
+            w.recover(g)
+            p=g.project_dir(g.create_project('图文交接')['id'])
+            doc=g.save_source(p,'说明.md','公开的产品说明')['name']
+            w.command(p,dict(action='profile',key='file',profileRev=1,rev=1,brand='示范',files=[doc]))
+            g.save_source_upload(p,'原图.jpg',b'jpeg',media_only=True)
+            g.save_source_upload(p,'片段.mp4',b'mp4',media_only=True)
+            img,vid=sorted(content.uploads(g,p).values(),key=lambda r:r['kind'])
+            with w.db() as c:s=w.get(c,p.name)
+            def make(k,prompt,**kw):
+                return content.mutate(g,p,s,dict(action='save',kind=k,title='测试',prompt=prompt,refs=['D1'],**kw))['item']
+            copy=make('copy','公开产品说明',pictures=[img['id']])
+            with zipfile.ZipFile(io.BytesIO(content.package(g,p,s,copy))) as z:
+                self.assertEqual(z.read('images/1.jpg'),b'jpeg')
+            self.assertTrue(make('video','样片',ref=img['id'])['ref'])
+            self.assertTrue(make('image','素材参考',ref=img['id'])['ref'])
+            self.assertTrue(make('script','5｜产品示意｜无｜示意')['scenes'])
+            proposal=w.ps.planner.propose(w,p,dict(goal='补充资料',steps=['content']),'chat','mock','整理')
+            v=w.view(p,'')['workspace']
+            w.command(p,dict(action='runStep',key='create',confirmed=True,rev=v['rev'],plan=proposal['id'],
+                            position=0,hash=v['plans'][-1]['preview']['hash']))
+            v=w.view(p,'')['workspace']
+            self.assertEqual(len(v['outputCatalog']),5)
+            self.assertEqual(v['plans'][-1]['state'],'已完成')
+

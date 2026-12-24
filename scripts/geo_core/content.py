@@ -142,6 +142,10 @@ def build(g,p,s,b,data,refs,old=None):
                title=safe_field(b,'title',80) or KINDS[kind],prompt=prompt,
                note=safe_field(b,'note',600),refs=selected,created=old['created'] if old else now(),
                updated=now(),status='draft',version=uuid.uuid4().hex,cost=0)
+    if s.get('v6'):
+        row.update(profileRev=s['profileRev'],scopeId=s.get('_scope',{}).get('id',''),
+                   judgments={r['answer']:s.get('_scope',{}).get('annotations',{}).get(r['answer'],
+                    s.get('_annotationIndex',{}).get(r['answer'])) for r in selected if r.get('answer')})
     if kind=='copy':
         pictures = b.get('pictures',[])
         checked(isinstance(pictures,list) and len(pictures)<=12 and all(isinstance(k,str) for k in pictures),'最多选择 12 张配图')
@@ -373,6 +377,9 @@ def http(w,h,p,parts,qs,body):
     with w.db() as c:
         s = w.get(c,sid,w.marker(p) or 'missing')
     g = w.G
+    if s.get('v6') and qs.get('selection',[''])[0]:
+        w.ps.scope.request(s,qs['selection'][0])
+        w.ps.scope.focus(s)
     enabled=os.getenv('GEO_VIDEO_PLANS','on')=='on'
     if not enabled and (len(parts)>=5 and parts[4]=='plans' or isinstance(body,dict) and body.get('planId')):
         return h._json(403,dict(ok=False,error='短片方案暂未开放'))

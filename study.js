@@ -412,9 +412,13 @@
     if(!cat.length&&!items.length)return '';
     return '<details class="st-card"><summary>证据回访 · '+items.filter(x=>x.state==='待核对').length+' 条待核对</summary>'+
       (cat.length?'<label>关联成果<select id="st-result">'+cat.map(x=>opt(x.id,x.kind+' · '+x.title+' · '+x.id.slice(-5))).join('')+'</select></label>'+
-      '<label>缺口类型<select id="st-gapReason">'+['资料','判读','重算','观测','复测'].map(v=>opt(v,v)).join('')+'</select></label>'+field('gapKeyword','查找已有证据的关键词')+area('gapText','待查证的问题')+btn('requestGap','登记并查找已有证据')+note('本次只查项目内记录。新增采集、复测或模型判读需单独确认。'):'')+
-      items.map(x=>'<div class="st-line">'+tag(x.reason)+' '+esc(x.source.title+' · '+x.text)+note('命中资料 '+(x.files.join('、')||'无')+' · 命中原答 '+(x.codes.join('、')||'无'))+
-      (x.resolution?note('已复核 · '+x.resolution):btn('tab','前往处理',false,x.route)+field('res-'+x.id,'复核结果与依据')+btn('resolveGap','保存复核',false,x.id))+'</div>').join('')+'</details>';
+      '<label>缺口类型<select id="st-gapReason">'+['资料','判读','重算','观测','复测'].map(v=>opt(v,v)).join('')+'</select></label>'+field('section','原章节、实验或作品位置')+field('gapKeyword','查找已有证据的关键词')+area('gapText','待查证的问题')+btn('requestGap','登记并查找已有证据')+note('本次只查项目内记录。新增采集、复测或模型判读需单独确认。'):'')+
+      items.map(x=>'<div class="st-line">'+tag(x.reason)+' '+esc([x.source.title,x.section,x.text].filter(Boolean).join(' · '))+
+      note(esc(x.suggest||'请重新查找已有依据')+' · '+(x.pending?.length||0)+' 个未完成位置 · 本次检索 0 次外部请求')+
+      (x.resolution?note(esc(x.state+' · '+(x.proof?.label||'')+' · '+x.resolution)):
+      field('look-'+x.id,'关键词',x.keyword)+btn('refreshGap','补证后重新查找',false,x.id)+
+      '<label>核对依据<select id="st-proof-'+x.id+'">'+opt('','请选择')+(x.hits||[]).map(t=>opt(t.id,(x.initial?.includes(t.id)?'':'新增 · ')+t.label)).join('')+'</select></label>'+
+      btn('tab','前往处理',false,x.route)+field('res-'+x.id,'复核结论或仍然未知的部分')+btn('resolveGap','确认依据并完成复核',false,x.id)+btn('limitGap','接受局限并停止',false,x.id))+'</div>').join('')+'</details>';
   }
   function scopePicker(){
     const cur=s.evidenceScope,c=cur?.counts;
@@ -581,7 +585,7 @@
     const renderer=({create,scope,plan,content,pool,sample,answer,report,standard:standardCard,special:addon.body,editions:delivery.body,methods:methods.body,log})[tab];
     if(s?.unavailableEditions?.length&&['books','versions','report','editions','press','standard'].includes(tab))
       h+=note('有 '+s.unavailableEditions.length+' 份报告未通过当前版本校验，暂时无法显示。原稿已保留，其他批次可继续使用。');
-    if(s?.v6&&['answer','blackboard','behavior','brand','roles','evidence','inquiry','special','strategy','recall','monitor','compare','editions','report'].includes(tab))h+=scopePicker();
+    if(s?.v6&&['content','answer','blackboard','behavior','brand','roles','evidence','inquiry','special','strategy','recall','monitor','compare','editions','report'].includes(tab))h+=scopePicker();
     if(tab==='blackboard'&&s?.v6)h+='<div class="st-row">'+btn('tab','组合研究与版本历史',false,'inquiry')+'</div>';
     if(s?.v6&&['books','versions'].includes(tab)&&s.affected?.length)h+=card('依据变化与复核范围',s.affected.map(x=>'<div class="st-line">'+esc(x.kind+' · '+x.title)+' · '+esc((x.reasons||[]).join('、'))+' · '+esc(x.codes.join('、'))+note(x.chapters.length?'受影响章节 · '+x.chapters.join('、'):'建议复核引用这些原答的段落')+btn('tab','回查原答',false,'answer')+field('recheck-'+x.id,'复核说明，保留原文件')+btn('recheckOutput','记录复核',false,x.id)+'</div>').join(''));
     if(s?.rechecks?.length&&tab==='versions')h+=card('已复核的变化',s.rechecks.map(x=>note(x.title+' · '+x.codes.join('、')+' · '+x.reason)).join(''));
@@ -724,8 +728,12 @@
       try{return await collectionDesk.action(a,k);}catch(e){alert(e.message);return;}
     }
     if(a==='recheckOutput')return send(a,{id:k,seal:s.affected.find(x=>x.id===k).seal,reason:val('recheck-'+k)});
-    if(a==='requestGap')return send(a,{source:val('result'),reason:val('gapReason'),text:val('gapText'),keyword:val('gapKeyword')});
-    if(a==='resolveGap')return send(a,{id:k,reason:val('res-'+k)});
+    if(a==='requestGap')return send(a,{source:val('result'),section:val('section'),reason:val('gapReason'),text:val('gapText'),keyword:val('gapKeyword')});
+    if(a==='refreshGap')return send(a,{id:k,keyword:val('look-'+k)});
+    if(a==='resolveGap'||a==='limitGap'){
+      const proof=val('proof-'+k),hit=s.requests.find(x=>x.id===k).hits?.find(y=>y.id===proof);
+      return send('resolveGap',{id:k,reason:val('res-'+k),proof,seal:hit?.seal,decision:a==='limitGap'?'limit':'verified'});
+    }
     if(a==='clearScope'){useScope('');return refresh(false);}
     if(a==='chatScope'){chatScopes.set(chatKey,selection);return alert('已为当前会话选用此范围。');}
     if(a==='selectEvidence'){

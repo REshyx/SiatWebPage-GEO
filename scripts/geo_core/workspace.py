@@ -193,11 +193,33 @@ def authorize(s,b,jobs):
     # Server-side per-stage guard in addition to each explicit batch approval.
     ceiling=int(os.getenv('GEO_V3_STAGE_CALLS','240'))
     used=0 if s.get("v6") else sum(1 for j in s['cells'] if not j.get('local') and (j.get('attempt') or j['state']=='queued'))
+    if s.get('v6'):
+        retry_of={j['retryOf'] for j in jobs if j.get('retryOf')}
+        originals=[x for x in s['cells'] if x['id'] in retry_of]
+        parents={x.get('rootGrant',x['grant']) for x in originals}
+        linked={x['planId'] for x in originals if x.get('planId')}
+        if linked:
+            checked(len(linked)==1,'请按计划分别重试')
+            s['_plan']=next(iter(linked))
+        used=sum(bool(j.get('attempt')) for j in s['cells'] if j.get('rootGrant',j['grant']) in parents
+                 or s.get('_plan') and j.get('planId')==s['_plan'])
     checked(used+len(jobs)<=ceiling,'超出阶段请求上限，剩余 '+str(max(0,ceiling-used))+' 次')
     grant=uid('grant')
     s['grants'].append(dict(id=grant,at=now(),reserved=len(jobs),cap=int(b['calls']),scope='委托研究',
                             kind=b['action'],actor='内部工作区',basis='请求次数',cost=None))
+    if s.get('v6') and s.get('_plan'):
+        plan=ps.planner.find(s,s['_plan'])
+        if originals and plan['state']=='需处理':
+            step=plan['steps'][plan['index']]
+            if any(j['grant'] in step['grants'] for j in originals):
+                step['grants'].append(grant)
+                step['state']=plan['state']='执行中'
     for j in jobs:
+        if s.get('v6'):
+            if s.get('_plan'):j['planId']=s['_plan']
+            if j.get('retryOf'):
+                original=next(x for x in originals if x['id']==j['retryOf'])
+                j['rootGrant']=original.get('rootGrant',original['grant'])
         j.update(grant=grant,model=j.get('model') or ('' if j['kind'] in ('signal','labPage') else s['models'][0]))
     s['cells']+=jobs
     s.update(status='queued',taskId=grant)
@@ -739,6 +761,8 @@ def drain(sid):
             with db() as c:
                 if get(c,sid)['status']=='queued':
                     kick(sid)
+        if six():
+            ps.planner.follow(sys.modules[__name__],G.PROJECTS/sid)
 
 
 def settle(sid,s,j):
@@ -956,10 +980,10 @@ def view(p,sid,after=0,selection=None):
             sid=project
             s=get(c,project)
             ps.scope.request(s,selection)
-            ps.planner.show(sys.modules[__name__],s)
             ps.present(s)
             s['frameSources']=ps.collection.sources(c,s)
             s['outputCatalog']=ps.outputs.list_for(sys.modules[__name__],c,p,s)
+            ps.planner.show(sys.modules[__name__],s)
             s['affected']=ps.outputs.affected(s)
             ps.scope.focus(s)
         else:

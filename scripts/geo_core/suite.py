@@ -133,8 +133,9 @@ def revise(w,s,b):
 
 def make_brief(c,s,b,r):
     ids=b.get('batches')
-    checked(isinstance(ids,list) and s['id'] in ids and len(ids)<=40,'请选择含当前批次的范围')
-    stages=list(rows(c,s,ids))
+    checked(isinstance(ids,list) and (s.get('v6') or s['id'] in ids) and 0<len(ids)<=40,'请选择含当前批次的范围')
+    from .positions import batches as waves
+    stages=[t for t in waves(s) if t['id'] in ids] if s.get('v6') else list(rows(c,s,ids))
     checked(len(stages)==len(ids) and all(t['brand']==s['brand'] for t in stages),'批次无效或研究对象不同')
     start,end=iso(b,'start'),iso(b,'end')
     checked(start<=end,'起止日期颠倒')

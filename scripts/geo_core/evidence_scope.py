@@ -4,7 +4,7 @@ from .study import dump, digest, checked, now, named
 from . import publication, positions
 
 ROLES=('primary','control','supplement')
-SCOPED=('researchTask','strategyRun','snapshotCreate','geoRun','geoProbe','geoResume','geoIndex','geoSearch',
+SCOPED=('planCopy','researchTask','strategyRun','snapshotCreate','geoRun','geoProbe','geoResume','geoIndex','geoSearch',
         'report','brandStudy','researchDecision','review','demandHandoff')
 
 

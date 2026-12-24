@@ -4880,6 +4880,9 @@ def run_round(project: Path, message: str, primary: str, effort: str, history: l
         if stage_id:
             with v3.db() as c:
                 assignment=v3.get(c,stage_id,v3.marker(project))
+                if V6:
+                    v3.ps.scope.request(assignment,selection)
+                    v3.ps.scope.focus(assignment)
             snap={(SOURCE_DIR,doc['name']):doc['text'] for doc in assignment.get('sourceCopies',[])}
             if not snap and assignment['source']:
                 snap[(SOURCE_DIR,assignment['source'])]=assignment['material']

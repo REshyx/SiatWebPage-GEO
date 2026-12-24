@@ -63,6 +63,7 @@ def batches(s):
                    taskDate=m.get('taskDate',''),at=m.get('started',m['at']),pool=m['rows'],
                    raw=m.get('sourcePool',{}).get('raw',[]),originStage=m.get('originManifest'),
                    cells=cells,answers=answers,manifests=[m],_codes=keys,
+                   journal=s.get('journal',[]) if m is s['manifests'][-1] else [],
                    status='done' if len([a for a in answers.values() if a['kind']=='collect'])==m['calls']
                    else 'partial' if m.get('started') else 'draft')
 
