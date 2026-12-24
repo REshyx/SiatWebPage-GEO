@@ -219,6 +219,14 @@ def custom(w,s,plan,step):
         first.sort(key=lambda a:(a['kind']!='collect',study.named(s,a['question'])))
         todo=[a['id'] for a in first[:48]]
         jobs=[w.make('fieldRole',ids=todo[i:i+8],model=cfg['models'][-1]) for i in range(0,len(todo),8)]
+        # Keep space for the actual project index and the complete report chain after recoveries.
+        if any(x.get('action')=='resumeCommission' for x in plan['history']):
+            from . import vl_search
+            reserve=max(24,len(vl_search.batches(vl_search.documents(s),{}))+15)
+            allowance=cfg['cap']-pending(s,plan)-len(plan.get('retries',[]))-len(jobs)-1-reserve
+            checked(not items or allowance>0,'原页核对和报告所需额度不足')
+            items=items[:max(allowance,0)]
+            plan['design']['publicationReserve']=reserve
         jobs.extend(w.make('fieldPage',item=x,mid=mid) for x in items)
         jobs.append(w.make('fieldAudit',mid=mid,model=cfg['models'][min(1,len(cfg['models'])-1)]))
         plan['design']['sourceRequests']=len(items)
@@ -246,6 +254,14 @@ def approve(s,plan,actor):
 def pending(s,plan):
     return sum(not j.get('local') and (bool(j.get('attempt')) or j['state']=='queued')
                for j in s['cells'] if j.get('planId')==plan['id'])
+def alternate_search(s,missing):
+    """Offer a separately confirmed native route only for remaining provider 5xx failures."""
+    return bool(missing) and all(j.get('kind')=='collect' and j.get('model','').startswith('ark/') and
+        not j.get('alternate') and re.search(r'HTTP 5\d\d\b',j.get('error','')) and
+        any(m['id']==j.get('manifest') and m.get('arkSearch')=='ai_search' for m in s['manifests'])
+        for j in missing)
+
+
 def recovery(s,plan):
     """Allow scoped continuation of an untouched discovery or the original observation grid."""
     if (plan['state']!='需处理' or s.get('status') in ('running','paused','queued') or
@@ -267,21 +283,24 @@ def recovery(s,plan):
     ids=[j['id'] for j in missing]
     left=plan['commission']['cap']-pending(s,plan)-len(plan.get('retries',[]))
     if len(ids)>left:return
+    scope=[s['id'],plan['id'],plan['goal'],plan['commission'],plan['index'],ids,left,step['inputs']]
     return dict(action='recover',ids=ids,calls=left,missing=len(ids),models=plan['commission']['models'],
-                hash=digest([s['id'],plan['id'],plan['goal'],plan['commission'],plan['index'],ids,left,step['inputs']]))
+                hash=digest(scope),alternateHash=digest([scope,'web_search']) if alternate_search(s,missing) else '')
 
 def resume(w,c,p,s,plan,b):
     w.guard_wave(s)
     q=recovery(s,plan)
-    checked(q and b.get('hash')==q['hash'] and b.get('confirmed') is True and not b.get('chain'),'续跑范围或预算变化，请重新确认')
+    fallback=b.get('arkFallback') is True
+    seal=q and q['alternateHash' if fallback else 'hash']
+    checked(seal and b.get('hash')==seal and b.get('confirmed') is True and not b.get('chain'),'续跑范围或预算变化，请重新确认')
     plan['mandate']=dict(actor=s['_actor'],start=len(s['cells']),expires=time.time()+86400,
                          seal=digest([s['id'],plan['id'],plan['goal'],plan['commission']]))
     guard(s,plan)
-    w.change(c,p,s,dict(action='retry',ids=q['ids'],calls=q['missing']))
+    w.change(c,p,s,dict(action='retry',ids=q['ids'],calls=q['missing'],arkFallback=fallback))
     checked(plan['state']=='执行中' and plan['steps'][plan['index']]['grants'][-1]==s['taskId'],'补采未关联原步骤')
     plan.pop('warning',None)
     plan['history'].append(dict(action='resumeCommission',position=plan['index'],actor=s['_actor'],at=study.now(),
-                                missing=q['missing'],remaining=q['calls']))
+                                missing=q['missing'],remaining=q['calls'],alternate='web_search' if fallback else ''))
 
 def retry(s,j):
     """Requeue one failed stage before consuming dependencies. Keep all attempts in the log."""

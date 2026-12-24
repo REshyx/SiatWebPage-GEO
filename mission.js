@@ -107,6 +107,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     const work=row?.state==='执行中',open=row?go(row.page,'到专业页调整'):'';
     let buttons=p.state==='已完成'?go('books','查看成果')+go('plan','任务记录'):open;
     if(p.state==='待确认'&&q)buttons=btn('runStep',(cfg?'确认全程':'确认'+row.title)+' · '+(cfg||q.reserve?'上限 ':'')+q.calls+' 次',true)+buttons;
+    if(p.state==='需处理'&&q?.action==='recover'&&q.alternateHash)buttons=btn('retryNative','仅缺失的 '+q.missing+' 份改用豆包原搜索并续跑 · 余量 '+q.calls+' 次')+buttons;
     if(p.state==='需处理'&&q?.action==='recover')buttons=btn('runStep','补齐 '+q.missing+' 个失败位置并续跑 · 剩余上限 '+q.calls+' 次',true)+buttons;
     if(chain.length>1)buttons+=btn('runGroup','授权列出的 '+chain.length+' 步');
     if(p.state==='执行中')buttons+=(s.status==='paused'?btn('resume','继续执行'):btn('pause','暂停派发'))+btn('takeOver','人工接管');
@@ -160,6 +161,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
       if(!p||b.closest('#mission-card')?.dataset.id!==p.id)return;
       if(['pause','resume'].includes(a))return send(a);
       const args={plan:p.id,position:p.index,hash:p.preview?.hash,confirmed:a==='runStep'};
+      if(a==='retryNative'&&p.preview?.alternateHash)return send('runStep',{...args,hash:p.preview.alternateHash,confirmed:true,arkFallback:true});
       if(a==='runGroup'){
         const list=p.chain.map(x=>x.title+' '+x.calls+' 次').join(' → ');
         if(!confirm('授权以下步骤，输入变化或失败时停下，最长有效 24 小时。\\n'+list))return;

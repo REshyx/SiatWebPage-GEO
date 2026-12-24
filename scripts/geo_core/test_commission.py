@@ -29,6 +29,13 @@ class Commission(TestCase):
     @patch('geo_core.folio.available',return_value=True)
     def test_resume_discovery(self,_):
         self.run_commission('discover')
+    def test_alternate_is_explicit_and_scoped(self):
+        s=dict(manifests=[dict(id='m',arkSearch='ai_search')])
+        j=dict(kind='collect',model='ark/m',manifest='m',error='RuntimeError HTTP 500')
+        self.assertTrue(co.alternate_search(s,[j]))
+        for bad in [dict(kind='review'),dict(model='qwen/m'),dict(manifest='old'),dict(error='HTTP 403'),dict(alternate='web_search')]:
+            self.assertFalse(co.alternate_search(s,[j,dict(j,**bad)]))
+        self.assertFalse(co.alternate_search(s,[]))
     def test_split_response(self):
         a='{"brief":"项目","gaps":[]}'
         b='{"industry":[{"buyer":"顾客"}]}'
@@ -75,6 +82,7 @@ class Commission(TestCase):
                     self.assertEqual(q['ids'],bad)
                     self.assertEqual(q['calls'],p['commission']['cap']-co.pending(s,p)-len(p['retries']))
                     with self.assertRaises(ValueError):self.cmd('runStep',position=p['index'],plan=p['id'],confirmed=True,hash='bogus')
+                    with self.assertRaises(ValueError):self.cmd('runStep',position=p['index'],plan=p['id'],confirmed=True,hash=q['hash'],arkFallback=True)
                     self.step(p['index'])
                     continue
                 if p['index']==8 or s['status']!='queued':break
