@@ -228,7 +228,11 @@ def start(w,s,b):
 
 def command(w,c,p,s,b):
     a=b['action']
-    if a in ('runStep','takeOver','continuePlan'):
+    if a=='recheckOutput':
+        changes=outputs.affected(dict(s,outputCatalog=outputs.catalog(c,s)))
+        item=checked(next((x for x in changes if x['id']==b.get('id') and x['seal']==b.get('seal')),None),'依据有变化，请重新核对')
+        s.setdefault('rechecks',[]).append(dict(item,at=now(),actor=s['_actor'],reason=w.suite.line(b,'reason',400,True)))
+    elif a in ('runStep','takeOver','continuePlan'):
         planner.run(w,c,p,s,b)
     elif a in ('requestGap','resolveGap'):
         outputs.feedback(w,c,p,s,b)

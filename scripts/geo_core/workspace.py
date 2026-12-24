@@ -1031,7 +1031,7 @@ def view(p,sid,after=0,selection=None):
             s['answers'][k]['code']=code
         s['callLimit']=int(os.getenv('GEO_V3_STAGE_CALLS','240'))
         for report in s['reports']:
-            report['stale']=report['hash']!=fingerprint
+            report['stale']=any(x['id']==report['id'] for x in s['affected']) if six() else report['hash']!=fingerprint
         for r in s['signals']:
             r.pop('raw',None)
         research5.present(s)

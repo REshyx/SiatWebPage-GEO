@@ -123,5 +123,8 @@ def affected(s):
         if not changed:
             continue
         topics=baseline.get('chapters') or [dict(title=row['title'],codes=row['refs']) for row in by.get(key,{}).get('chapters',{}).values()]
-        results.append(dict(item,codes=changed,chapters=[row['title'] for row in topics if set(row['codes'])&set(changed)]))
+        seal=digest([(codes[k],a.get('quote'),a.get('label')) for k,a in s['answers'].items() if codes[k] in changed])
+        if any(r['id']==key and r['seal']==seal for r in s.get('rechecks',[])):
+            continue
+        results.append(dict(item,codes=changed,seal=seal,chapters=[row['title'] for row in topics if set(row['codes'])&set(changed)]))
     return results

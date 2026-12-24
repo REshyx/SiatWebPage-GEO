@@ -203,7 +203,10 @@ class Project(TestCase):
         self.assertEqual(len(self.sent),1)
         self.assertEqual(len(self.read()['outputRefs']),2)
         self.cmd('label',id=next(iter(self.read()['answers'])),quote='',label='未提及')
-        self.assertEqual(w.view(self.p,'')['workspace']['affected'][0]['codes'],['E01'])
+        hit=w.view(self.p,'')['workspace']['affected'][0]
+        self.assertEqual(hit['codes'],['E01'])
+        self.cmd('recheckOutput',id=hit['id'],seal=hit['seal'],reason='原文复查，报告保留')
+        self.assertFalse(w.view(self.p,'')['workspace']['affected'])
         self.assertIn('scope',view['outputRefs'][view['reports'][0]['id']])
 
 
