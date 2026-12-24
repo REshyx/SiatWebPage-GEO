@@ -404,7 +404,7 @@
   }
   function scopePicker(){
     const cur=s.evidenceScope,c=cur?.counts;
-    const stats=c?'主样本 '+c.primary.first+' 份首答 · 对照 '+c.control.first+' 份 · 补充 '+c.supplement.first+' 份':'暂无观测';
+    const stats=c?'主样本 '+c.primary.first+' 份首答 / 计划 '+(c.primary.planned??c.primary.first)+' · 缺 '+(c.primary.missing||0)+' · 对照 '+c.control.first+' 份 · 补充 '+c.supplement.first+' 份':'暂无观测';
     return '<details class="st-card v6-scope"><summary>研究范围　'+esc(cur?.name||'可先使用资料')+'　'+stats+'</summary>'+
       note('统计使用主样本首答。对照和补充单列，追问与复测另计。保存只在当前窗口选用，已签发成果保留原范围。')+
       s.batches.map(m=>'<label>'+esc(shortStampQ(m.at)+' · '+m.name+' · '+m.calls+' 个位置')+'<select data-batch-role="'+esc(m.id)+'">'+
@@ -492,15 +492,17 @@
     if(!all.length)return card('还没有采集回答',note('先确认问题和采集范围，再核对各家模型的回答与引用。')+btn('tab','前往事实采集',true,'sample'));
     const need=all.filter(r=>!r.reviewed&&!r.suggested&&(!s.v6||s.evidenceScope?.groups.primary.includes(r.id))).length;
     const rows=manifest()?.rows||s.pool;
+    const questionMap=new Map((s.manifests||[]).flatMap(m=>m.rows.map(q=>[m.id+'/'+q.id,q])));
+    const keyOf=a=>s.v6?a.batchId+'/'+a.qid:a.qid;
     let h=card('回答核对 · '+first.length+' 份首答',note('按来源、点名与检索状态分别判断，追问与复测另列。点击任一回答看原文和引用。')+
       (need&&all.length===answers().length&&s.mode==='live'?btn('review','评审 '+need+' 答 · '+Math.ceil(need/3)+' 次',true):''));
     if(s.v6)h+=card('本地证据计数',btn('countEvidence','保存当前 '+all.length+' 份证据的计数')+(s.counts||[]).map((x,i)=>note('第 '+(i+1)+' 版 · '+x.first+' 份首答 · '+x.cited+' 份含引用 · '+x.hash.slice(0,12))).join(''));
     const groups=new Map();
     for(const a of first){
-      const q=rows.find(x=>x.id===a.qid);
+      const q=s.v6?questionMap.get(keyOf(a)):rows.find(x=>x.id===a.qid);
       if(!q)continue;
       for(const t of [...(q.base?['基准']:[]),...(q.diagnostic?['诊断']:[])]){
-        const key=[t,q.origin,q.named?'点名':'未点名',mode(a.mode),search(a.searchMode)].join(' · ');
+        const key=[t,q.origin,q.named?'点名':'未点名',mode(a.mode),search(a.searchMode),...(s.v6?[short(a.model),a.protocol]:[])].join(' · ');
         if(!groups.has(key))groups.set(key,[]);
         groups.get(key).push(a);
       }
@@ -508,12 +510,12 @@
     h+=window.GeoNative.panel(first);
     h+=GeoOverview.evidence(all,groups);
     const codes=new Map(all.map((a,i)=>[a.id,a.code||'E'+String(i+1).padStart(2,'0')]));
-    const lookup=new Map([...s.pool,...rows].map(q=>[q.id,q]));
-    for(const a of all)if(!lookup.has(a.qid))lookup.set(a.qid,{id:a.qid,text:a.question||'历史回答'});
-    for(const q of lookup.values()){
-      const part=all.filter(a=>a.qid===q.id);
+    const lookup=s.v6?questionMap:new Map([...s.pool,...rows].map(q=>[q.id,q]));
+    for(const a of all)if(!lookup.has(keyOf(a)))lookup.set(keyOf(a),{id:a.qid,text:a.question||'历史回答'});
+    for(const [id,q] of lookup){
+      const part=all.filter(a=>keyOf(a)===id);
       if(!part.length)continue;
-      h+='<div class="obs-block" data-question="'+esc(q.text)+'">'+card(esc(q.id+'　'+q.text),part.map(a=>'<div class="st-line" data-observation="'+esc(a.id)+'"><div class="st-row"><span>'+tag([bookCode(a),codes.get(a.id)].filter(Boolean).join(' · '))+' '+esc(channel(a))+' · '+esc(tasks[a.kind])+' · '+esc(a.label)+'</span>'+btn('detail','查看原答 · '+a.refN+' 条来源',false,a.id)+'</div>'+note(shortStampQ(a.at)+' · '+search(a.searchMode)+' · '+(a.queries?.length?'检索词 '+a.queries.join(' / '):'检索词未知')+' · 正式引用 '+(a.sources5||[]).filter(x=>x.depth==='cited'&&x.via!=='text').length+' 条')+
+      h+='<div class="obs-block" data-question="'+esc(q.text)+'">'+card(esc((s.v6?part[0].batchId.slice(-6)+' / ':'')+q.id+'　'+q.text),part.map(a=>'<div class="st-line" data-observation="'+esc(a.id)+'"><div class="st-row"><span>'+tag([bookCode(a),codes.get(a.id)].filter(Boolean).join(' · '))+' '+esc(channel(a))+' · '+esc(tasks[a.kind])+' · '+esc(a.label)+'</span>'+btn('detail','查看原答 · '+a.refN+' 条来源',false,a.id)+'</div>'+note(shortStampQ(a.at)+' · '+search(a.searchMode)+' · '+(a.queries?.length?'检索词 '+a.queries.join(' / '):'检索词未知')+' · 正式引用 '+(a.sources5||[]).filter(x=>x.depth==='cited'&&x.via!=='text').length+' 条')+
         (a.quote?'<div class="st-quote">'+GeoText.md(a.quote)+'</div>':'')+note(a.reason||'尚未核定')+'</div>').join(''))+'</div>';
     }
     return h;

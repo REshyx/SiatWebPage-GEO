@@ -73,6 +73,7 @@ def render(s,r,book,draft):
     art=draft.get('art')
     flexible=bool(art and s.get('v6'))
     if flexible:
+        qs=s['manifests'][-1]['rows']
         data=outputs.data(s)
         b.groups=outputs.groups(s,data)
         b.palette=art['palette']
@@ -101,7 +102,9 @@ def render(s,r,book,draft):
         b.section_start(f['name'],f['title'])
         b.lead(f['summary'])
         rows=f['table']
-        if art and f['key']=='evidence':
+        if flexible and f['key'] in ('behavior','special'):
+            outputs.chart(b,s,f['key'],data,plan)
+        elif art and f['key']=='evidence':
             highlights.confluence(b,data)
         elif art and f['key']=='behavior':
             highlights.atlas(b,qs,data,plan)
@@ -140,8 +143,8 @@ def render(s,r,book,draft):
                 b.table(rows[0],rows[1:1+take],width,size=9.8,lead=13,pad=3.5)
             if len(rows)>take+1:
                 b.note(('按研究表顺序节选前 %d 行。'%take if take else '')+'完整表格见本次研究成果。')
-        b.note(f['limit'])
-        note=next((n for n in r['notes'] if n['key']==f['key']),None)
+        b.note(f.get('limit') or '仅限本次样本。')
+        note=next((n for n in r.get('notes',[]) if n['key']==f['key']),None)
         if note:
             # The main chapter already interprets the result. Add the researcher's original notes only when they fit.
             for label,key in [('限制与反例','counter'),('研究判断','finding'),('建议验证','action')]:
@@ -168,8 +171,10 @@ def render(s,r,book,draft):
         b.para('、'.join(v['name'] for v in r['findings'])+'。'+('研究问题为'+r['focus'] if r['focus'] else s['goal']))
         b.para('已采集 %d 份首答，可判定角色 %d 份。另有 %d 份复测，单独对照。'%(r['first'],r['valid'],r['repeat'])+
                '全名出现包括保留、否定与复述。原答与链接记录只表示接口返回情况，不能代替企业事实。')
-        b.note('文中 E 编号对应原始记录。'+('封面题名可跳到原问清单。' if art and not flexible else '')+'研究版本    '+r['id'][-8:])
-        if art and not flexible and 'evidence' in findings:
+        b.note('文中 E 编号对应原始记录。'+('封面题名可跳到原问清单。' if art else '')+'研究版本    '+r['id'][-8:])
+        if flexible and 'evidence' in findings:
+            outputs.audit(b,data)
+        elif art and 'evidence' in findings:
             highlights.audit(b,data)
         elif 'behavior' in findings:
             b.bars('题单按主题覆盖的原问数',[(a,n,0) for a,n,_,_ in findings['behavior']['table'][1:9]],
@@ -200,7 +205,13 @@ def render(s,r,book,draft):
                 measures(findings[k])
         b.section_start('复查计划','哪些结论还需要验证？')
         b.lead(fb.safe(text['close']))
-        if art and not flexible and 'evidence' in findings:
+        if flexible and 'evidence' in findings:
+            key=max(data.values(),key=lambda x:x['refs'])['qid']
+            samples=[x for x in data.values() if x['qid']==key]
+            if len(samples)==3:
+                b.note('附链接较多的一题    '+fb.safe(samples[0]['question']))
+                highlights.answer_hosts(b,samples)
+        elif art and 'evidence' in findings:
             q=max(qs,key=lambda q:sum(data[q['id']+c]['refs'] for c in 'ABC'))
             b.note('取首答链接总数最多的原问    '+q['id']+'    '+fb.safe(q['text']))
             highlights.answer_hosts(b,[data[q['id']+c] for c in 'ABC'])
@@ -212,8 +223,17 @@ def render(s,r,book,draft):
         b.note('额外补问只作为定向观察，不计入首答、推荐率或可比复测。')
         if flexible:
             b.section_start('附录','原问与平台记录')
+            b.cover_targets=[]
+            targets={g['tracks'][0]['code']:i for i,g in enumerate(b.groups)}
             for item in data.values():
-                b.para(item['code']+'    '+study.short(item['model'])+'    '+fb.safe(item['question']),10.6,17)
+                label=item['code']+'    '+study.short(item['model'])+'    '+item['protocol']+'    '+fb.safe(item['question'])
+                b.need(25+17*len(folio.lines(label,folio.SPAN,10.6)))
+                if item['code'] in targets:
+                    y=226+102*targets[item['code']]
+                    b.cover_targets.append(((folio.L,y-5,folio.R,y+17),len(b.pages)))
+                b.para(label,10.6,17)
+                if detailed:
+                    b.note(('点名' if item['named'] else '未点名')+' · '+item['topic']+' · '+str(item['refs'])+' 条链接 · '+('、'.join(list(item['hosts'])[:3]) or '未提供可核对域名'))
         elif art:
             start=len(b.pages)
             fb.appendix(b,qs,data)

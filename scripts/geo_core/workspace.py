@@ -449,7 +449,7 @@ def change(c,p,s,b):
     elif a=='review':
         ids=[k for k,v in s['answers'].items() if 'suggested' not in v and not v['reviewed']]
         for j in s['cells']:
-            if j['kind']=='review' and j['state']=='failed' and not j.get('replaced'):
+            if j['kind']=='review' and j['state']=='failed' and not j.get('replaced') and (not s.get('v6') or set(j['ids'])<=set(ids)):
                 j['replaced']='regroup'
         jobs=[make('review',ids=ids[i:i+3]) for i in range(0,len(ids),3)]
     elif a in ('follow','repeat'):
@@ -910,6 +910,7 @@ def merge(c,s,j,r):
     elif kind in OBS:
         if s.get('v6'):
             r['batchId']=j.get('manifest') or s['answers'].get(j.get('parent'),{}).get('batchId')
+            r['protocol']=ps.positions.protocol(next(m for m in s['manifests'] if m['id']==r['batchId']),r['model'],r.get('alternate'))
         s['answers'][r['id']]=r
     elif kind=='review':
         for k,v in r.items():

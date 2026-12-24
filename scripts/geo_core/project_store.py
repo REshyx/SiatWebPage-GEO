@@ -6,7 +6,7 @@ import sqlite3
 import time
 import uuid
 from copy import deepcopy
-from . import evidence_scope as scope, outputs, planner
+from . import evidence_scope as scope, outputs, planner, positions
 from .study import checked, digest, dump, now, named, plan_hash
 
 SCHEMA = """
@@ -96,6 +96,7 @@ def load(c,pid,project=None):
                             AND version=(SELECT max(r.version) FROM revisions r WHERE r.project_id=revisions.project_id
                             AND r.kind='judgment' AND r.object_id=revisions.object_id)""",(pid,)):
         s['answers'][k].update(json.loads(v))
+    positions.annotate(s)
     return s
 
 
@@ -324,6 +325,8 @@ def reduce(w,c,p,s,b):
     track=a in ('deliveryResearch','researchTask','geoRun','geoResume')+w.board.ACTIONS+w.board.NATIVE or (a.startswith('lab') and a!='label')
     if scope.scoped(a):
         sel=scope.current(s)
+        if not sel and s['answers'] and a in ('report','review','snapshotCreate','deliveryBuild','demandStudy','competeStudy','recallStudy','sourceStudy','researchTask','geoRun'):
+            raise ValueError('当前只有补采或不完整批次，请明确选择主样本并核对缺位')
         if sel and not s.get('activeScope'):
             scope.select(c,s,sel)
         scope.focus(s)

@@ -6,7 +6,8 @@ from .study import checked, digest, now
 
 def index(w, conn, stage):
     batches = []
-    for s in suite.rows(conn, stage):
+    from .positions import batches as waves
+    for s in (waves(stage) if stage.get('v6') else suite.rows(conn, stage)):
         if not s.get('manifests') and not s.get('pool') and s['id'] != stage['id']:
             continue
         m = (s.get('manifests') or [{}])[-1]

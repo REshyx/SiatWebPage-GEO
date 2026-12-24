@@ -63,10 +63,61 @@ def register(c,s):
 
 def data(s):
     codes=publication.codes(s)
-    topics={x['id']:x['intent'] for x in s['manifests'][-1]['rows']}
-    return {codes[k]:dict(code=codes[k],id=k,qid=a['qid'],model=a['model'],topic=topics[a['qid']],
-            question=a['question'],refs=len(a['refs']),hit=s['brand'] in a['answer'],repeat=False)
-            for k,a in s['answers'].items() if a['kind']=='collect'}
+    from collections import Counter
+    qs={x['id']:x for x in s['manifests'][-1]['rows']}
+    out={}
+    for k,a in s['answers'].items():
+        if a['kind']!='collect':
+            continue
+        q=qs[a['qid']]
+        out[codes[k]]=dict(code=codes[k],id=k,qid=a['qid'],model=a['model'],topic=q['intent'],
+            question=a['question'],refs=len(a['refs']),hit=s['brand'] in a['answer'],repeat=False,
+            named=q['named'],task=q.get('task','指定'),trace=a['searchMode'] in ('native','ai_search'),
+            protocol=a.get('protocol',''),hosts=dict(Counter(x['domain'] for x in a['refs'] if x.get('domain'))))
+    return out
+
+
+def chart(b,s,key,data,plan):
+    from collections import Counter
+    if key=='special':
+        by={x['id']:x for x in data.values()}
+        pairs=[]
+        for a in s['answers'].values():
+            if a['kind']!='repeat' or a.get('parent') not in by:
+                continue
+            x=by[a['parent']]
+            parent=s['answers'][x['id']]
+            if not x['trace'] or parent.get('truncated') or a.get('truncated') or any(
+                a.get(k)!=parent.get(k) for k in ('question','model','mode','protocol','searchMode','provider','alternate','judge')):
+                continue
+            before=set(x['hosts'])
+            after={r['domain'] for r in a['refs'] if r.get('domain')}
+            if before or after:
+                pairs.append((x['code']+' '+short(x['model']),len(before&after),len(before|after)))
+        if pairs:
+            b.bars('相同配置复测 · 两轮共同出现的域名',pairs[:10],'深色为交集，浅色为并集。仅列两轮检索均有轨迹的同题原答。')
+        else:
+            b.note('没有可比的同题、同平台、同档位检索配对，暂不判断变化。')
+        return
+    rows={}
+    for x in data.values():
+        label=x['topic']+' · '+short(x['model'])
+        rows.setdefault(label,[]).append(x)
+    points=[(k,sum(bool(x['refs'] if plan else x['hit']) for x in xs),len(xs)) for k,xs in rows.items()]
+    if points:
+        b.bars('各主题及平台 · '+('附链接' if plan else '出现品牌全名')+'的首答数',points[:10],
+               '按实收首答计，节选前十组。未收到的回答不计为零。',spacing=20)
+
+
+def audit(b,data):
+    b.sub('检索与引用核对')
+    rows=[]
+    for model in dict.fromkeys(x['model'] for x in data.values()):
+        group=[x for x in data.values() if x['model']==model]
+        rows.append([short(model),len(group),sum(x['trace'] for x in group),sum(x['refs'] for x in group),
+                     len({h for x in group for h in x['hosts']})])
+    b.table(['平台','首答','有轨迹','链接','域名'],rows,[28,18,18,18,18])
+    b.note('接口未给检索轨迹的首答不能推定为没有检索。链接与论点的对应关系需回查。')
 
 
 def groups(s,rows):

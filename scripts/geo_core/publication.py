@@ -32,12 +32,14 @@ def facts(s):
             continue
         for group in (['回放'] if s['mode']=='replay' else (['基准'] if q['base'] else [])+(['诊断'] if q['diagnostic'] else [])):
             key=(group,q['origin'],'点名' if q['named'] else '未点名',a['mode'],a['searchMode'])
+            if s.get('v6'):
+                key+=(short(a['model'])+' / '+a.get('protocol','native'),)
             groups[key].append(ref)
     stats=[]
     for key,ids in sorted(groups.items()):
         items=[evidence[x] for x in ids]
         valid=[x for x in items if x['label'] not in ('主体待核','待复核')]
-        stats.append(dict(key=key,ids=ids,n=len(items),q=len(set(a['qid'] for a in items)),valid=len(valid),
+        stats.append(dict(key=key,ids=ids,n=len(items),q=len({a['question'] for a in items}),positions=len({a['qid'] for a in items}),valid=len(valid),
             literal=sum(x['literal'] for x in items),labels=dict(Counter(x['label'] for x in items))))
     return stats,dict(sorted(evidence.items()))
 
@@ -135,7 +137,7 @@ def compose(s,ai,cached=None):
         if discovery:
             add('未点名基准题中的品牌全名出现次数','head')
             for g0 in discovery[:3]:
-                add(g0['key'][1]+' · '+SEARCH.get(g0['key'][4],'检索未确认')+
+                add(' · '.join([g0['key'][1]]+list(g0['key'][5:]))+' · '+SEARCH.get(g0['key'][4],'检索未确认')+
                     '　%d 题，%d / %d 答出现品牌全名'%(g0['q'],g0['literal'],g0['n']),'quote')
         add('值得注意的现象','head')
         for card in titles[:3]:
@@ -149,9 +151,9 @@ def compose(s,ai,cached=None):
     for ri,r in enumerate(stats):
         if ri and ri%7==0:
             page('01    /    SAMPLE','分组观察（续）')
-        a,b,c,d,e=r['key']
+        a,b,c,d,e,*cfg=r['key']
         label=r['labels']
-        add(' · '.join([a,b,c])+'　 %d 题 / %d 答　 %s'%(r['q'],r['n'],SEARCH.get(e,'检索未确认') if d=='native' else d+' / '+e),'quote')
+        add(' · '.join([a,b,c]+cfg)+'　 %d 题 / %d 答　 %s'%(r['q'],r['n'],SEARCH.get(e,'检索未确认') if d=='native' else d+' / '+e),'quote')
         add('字面出现 %d/%d　可判 %d/%d　候选 %d　明确推荐 %d　劝退 %d　待核 %d'%(r['literal'],r['n'],r['valid'],r['n'],label.get('候选',0),label.get('明确推荐',0),label.get('劝退',0),r['n']-r['valid']))
     if m and sampled and not titles:
         add('本轮如何选题','head')
@@ -207,7 +209,7 @@ def compose(s,ai,cached=None):
                     if group['key'][2]!='未点名':
                         continue
                     group_names=Counter(x for key in group['ids'] for x in set(ev[key]['other']))
-                    add(' · '.join(group['key'][:2])+' · '+SEARCH.get(group['key'][4],'检索未确认')+
+                    add(' · '.join(group['key'][:2]+group['key'][5:])+' · '+SEARCH.get(group['key'][4],'检索未确认')+
                         '　目标字面出现 %d / %d'%(group['literal'],group['n']),'quote')
                     if group_names:
                         add('同批原答中另有 '+ '、'.join(x+'（'+str(n)+' 答）' for x,n in group_names.most_common(4))+'。')

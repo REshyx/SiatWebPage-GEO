@@ -78,14 +78,14 @@ def frame(s):
             if not original or original.get('kind')!='collect':
                 mismatch=['parent']
             else:
-                mismatch=[key for key in ('question','qid','provider','model','mode','searchMode','alternate')
+                mismatch=[key for key in ('question','qid','provider','model','mode','searchMode','alternate','protocol','judge')
                           if a.get(key)!=original.get(key)]
                 if original.get('truncated') or a.get('truncated'):
                     mismatch.append('truncated')
         role=a.get('label') if a.get('reviewed') and not a.get('truncated') and a.get('label') in study.LABELS[:5] else ''
         rows.append(dict(code=code,id=k,qid=a['qid'],question=a['question'],topic=q.get('intent') or '未分组',
             named=bool(named),task=task,choice=not named and task in ('选店','求推荐'),provider=a.get('provider',''),
-            model=a['model'],platform=study.short(a['model']),search=a.get('searchMode',''),mode=a.get('mode',''),
+            model=a['model'],platform=study.short(a['model']),protocol=a.get('protocol',''),search=a.get('searchMode',''),mode=a.get('mode',''),
             at=a.get('at',''),kind=a['kind'],parent=codes.get(a.get('parent'),''),diff=mismatch,
             truncated=bool(a.get('truncated')),answer=text,sha=a['sha'],full=s['brand'] in text,
             pos=text.find(s['brand']),alias=study.named(s,text),links=links,bound=len(refs),source=source,
@@ -94,7 +94,8 @@ def frame(s):
     feedback={k:[{f:x[f] for f in fields if f in x} for x in records if (x.get('op') or x.get('kind'))==k] for k,fields in
               [('site',('date','source','url','visits','bots','leads')),('metric',('date','publication','views','clicks','leads')),
                ('bank',('source','date','cluster','count')),('signal',('qid','source','priority')),('publish',('date','url','work'))]}
-    obs=[x for x in s['cells'] if x['kind'] in ('collect','repeat')]
+    from . import positions
+    obs=[x for x in positions.jobs(s) if x['kind'] in ('collect','repeat')]
     return dict(version=VERSION,brand=s['brand'],aliases=s.get('aliases') or [],region=s.get('region',''),
                 facts=facts,feedback=feedback,rows=rows,quality=dict(attempts=sum(bool(j.get('attempt')) for j in obs),
                 failed=sum(j['state']=='failed' for j in obs),expected=sum(m.get('calls',0) for m in s.get('manifests',[]) if m.get('started')),

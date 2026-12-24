@@ -47,7 +47,8 @@ def present(s):
 
 def project(c,s):
     batches=[]
-    for t in rows(c,s):
+    from .positions import batches as waves
+    for t in (waves(s) if s.get('v6') else rows(c,s)):
         codes=publication.codes(t)
         answers=[]
         for key,a in t['answers'].items():
