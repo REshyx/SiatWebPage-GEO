@@ -298,3 +298,17 @@ class Verification(TestCase):
                 self.assertEqual([x[0] for x in lookup(q)],['ref:'+a['id']])
             self.assertEqual(lookup('另一个项目'),[])
 
+
+    def test_unrelated_experiment(self):
+        from . import inquiry, specialist
+        self.wave()
+        s=self.read()
+        h=inquiry.fingerprint(s)
+        s['labs']=[{'plan':{'id':'unrelated'}}]
+        with patch.object(specialist,'fingerprint',return_value='plan'):
+            match=inquiry.matcher(s)
+            self.assertTrue(match(dict(hash=h,keys=['roles','evidence'])))
+            self.assertFalse(match(dict(hash=h,keys=['roles','special'])))
+            s['brand']='更新'
+            self.assertFalse(inquiry.matcher(s)(dict(hash=h,keys=['roles'])))
+

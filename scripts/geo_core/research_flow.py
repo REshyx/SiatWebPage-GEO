@@ -11,7 +11,7 @@ BATCH=6
 def latest(s,rid):
     r=checked(next((r for r in s.get('researchRuns',[]) if r['id']==rid),None),'请先运行 GEO 研究')
     checked(r['seal']==digest({k:v for k,v in r.items() if k!='seal'}),'研究快照已变化')
-    checked(r['hash']==iq.fingerprint(s),'依据有变，请重新运行研究')
+    checked(iq.matcher(s)(r),'依据有变，请重新运行研究')
     return r
 
 
@@ -58,7 +58,7 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
         p=checked(s.get('geoPending',{}).get(run),'没有待续研究')
         checked(not any(x.get('run')==run and x['kind']=='geoJudge' and x['state']!='done' for x in s['cells']),
                 '仍有补标失败，请重新运行研究，仅补缺项')
-        checked(p.get('hash')==iq.fingerprint(s),'依据已变，请重新运行研究')
+        checked(iq.matcher(s)(p),'依据已变，请重新运行研究')
         jobs=research_jobs(w,run,p)
         books=[]
     elif action=='deliveryBuild':
@@ -135,7 +135,7 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
         grant=s['taskId']
         if action=='geoRun':
             pending=s.setdefault('geoPending',{})
-            pending[run]=dict(p,at=now(),hash=None if any(x['kind']=='geoJudge' for x in jobs) else iq.fingerprint(s))
+            pending[run]=dict(p,at=now(),hash=None if any(x['kind']=='geoJudge' for x in jobs) else iq.fingerprint(s,p['keys']))
     else:
         grant=w.uid('layout')
         s.update(status='queued',taskId=grant)
@@ -260,7 +260,7 @@ def merge(w,c,s,j,result):
         for aid,fields in result.items():
             s['answers'][aid].update(fields)
         p=s['geoPending'][j['run']]
-        p['hash']=iq.fingerprint(s)
+        p['hash']=iq.fingerprint(s,p['keys'])
     elif k=='geoProbe':
         s.setdefault('geoExtras',[]).append(result)
     elif k in ('geoPlan','geoAnalyse'):
@@ -290,16 +290,16 @@ class _Preview:
 def present(s,batches=0):
     runs=s.pop('researchRuns',[])
     pending=s.pop('geoPending',{})
-    h=iq.fingerprint(s) if runs or pending else ''
+    matches=iq.matcher(s) if runs or pending else None
     resume=[]
     for run,p in pending.items():
-        if (p['hash']==h and not any(x['kind']=='geoJudge' and x.get('run')==run and x['state']!='done' for x in s['cells'])):
+        if (matches(p) and not any(x['kind']=='geoJudge' and x.get('run')==run and x['state']!='done' for x in s['cells'])):
             todo=research_jobs(_Preview,run,p)
             cost=len(todo)+(batches if any(j['kind']=='geoVector' for j in todo) else 0)
             resume.append(dict(run=run,keys=p['keys'],cost=cost,at=p['at'],focus=p['focus']))
 
     s['inquiry']=dict(resume=resume,modules=iq.MODULES,judgeKeys=sorted(iq.ROLE_MODULES),pending=len(iq.pending(s)),batch=BATCH,illustrate=full(s),
-        runs=[dict(id=r['id'],at=r['at'],snapshot=r.get('snapshot'),reference=r.get('reference'),keys=r['keys'],model=r.get('model'),stale=r['hash']!=h,
+        runs=[dict(id=r['id'],at=r['at'],snapshot=r.get('snapshot'),reference=r.get('reference'),keys=r['keys'],model=r.get('model'),stale=not matches(r),
                    extra={v:{m:0 if s.get('geoDrafts',{}).get(r['id']+v,{}).get('text') else
                            len(vl.remaining(s.get('geoDrafts',{}).get(r['id']+v,{}).get('plan',{}),m))
                            for m in ('dense','hybrid','rerank')} for v in VOLUMES},

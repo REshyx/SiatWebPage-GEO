@@ -50,7 +50,7 @@ def lab(s, b, plan):
 
 def questions(s, level, current=None):
     runs = s.get('researchRuns', [])
-    if not runs or runs[-1]['hash'] != (current or inquiry.fingerprint(s)):
+    if not runs or not (current or inquiry.matcher(s))(runs[-1]):
         return dict(run='', items=[])
     r = runs[-1]
     by_code = {k:v['question'] for k,v in r.get('examples', {}).items()}
@@ -91,7 +91,7 @@ register('probe', '定向补问', questions, probe)
 
 
 def plans(s):
-    current=inquiry.fingerprint(s) if s.get('researchRuns') else ''
+    current=inquiry.matcher(s) if s.get('researchRuns') else ''
     return {k:dict(title=title,levels=[plan(s,n,current) if plan is questions else plan(s,n)
                                       for n in range(3)])
             for k,(title,plan,_) in REGISTRY.items()}

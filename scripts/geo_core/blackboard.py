@@ -151,11 +151,15 @@ def sync(s,legacy=False):
 def raw_keys(s):
     return dict(brand=br.origin(s,br.reader(s)),behavior=demand.key(s),recall=recall.basis(s),roles=co.basis(s),
                 evidence=src.basis(s),special=digest(s['answers']),inquiry=inquiry.fingerprint(s),
+                plain=inquiry.fingerprint(s,['roles']) if s.get('v6') else None,
                 strategy=digest([src.basis(s),demand.key(s)]))
 
 
 def invalid(v,hashes):
-    return v.get('withdrawn') or (v.get('basis') and hashes[v['module']]!=v['basis'])
+    if v.get('withdrawn'):return True
+    if v['module']=='inquiry' and v.get('facts') and 'special' not in v['facts'] and hashes.get('plain')==v.get('basis'):
+        return False
+    return v.get('basis') and hashes[v['module']]!=v['basis']
 
 
 def changes(a,b):

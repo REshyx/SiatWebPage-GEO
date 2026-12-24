@@ -22,13 +22,23 @@ def select(keys):
     return [k for k in MODULES if k in keys]
 
 
-def fingerprint(s):
+def fingerprint(s,keys=None):
+    labs=s.get('labs',[])+s.get('supplements',[])
+    if s.get('v6') and keys and 'special' not in keys:
+        labs=[]
     # Exclude UI state, dispatch logs, report ids and derived research itself.
     return digest([VERSION,{k:s.get(k) for k in ('brand','goal','brief','aliases','region','pool','answers',
         'manifests','signals','sourceHash','geoExtras')},
         [x for x in s.get('journal',[]) if x['kind'] in ('fact','audit','link','signal','metric','publish')],
         [x for x in s.get('ledger',[]) if x['op'] in ('entity','page','online','evidence')],
-        [specialist.fingerprint(l) for l in s.get('labs',[])+s.get('supplements',[])]])
+        [specialist.fingerprint(l) for l in labs]])
+
+
+def matcher(s):
+    # Compute at most two signatures even when browsing a long research history.
+    current=fingerprint(s)
+    plain=fingerprint(s,['roles']) if s.get('v6') and (s.get('labs') or s.get('supplements')) else current
+    return lambda r:r.get('hash')==current or (r.get('keys') and 'special' not in r['keys'] and r.get('hash')==plain)
 
 
 def valid(a):
@@ -232,7 +242,7 @@ def build(s,keys,run_id,focus=''):
     if 'strategy' in keys:
         context['metrics']=[{k:x[k] for k in ('publication','date','views','clicks','leads')}
                             for x in journal if x['kind']=='metric'][-10:]
-    return dict(context=context,id=run_id,at=now(),version=VERSION,keys=keys,focus=focus,hash=fingerprint(s),findings=findings,
+    return dict(context=context,id=run_id,at=now(),version=VERSION,keys=keys,focus=focus,hash=fingerprint(s,keys),findings=findings,
                 gaps=gaps,examples=examples,notes=[],first=len(first),repeat=len(repeats),valid=len(judged),
                 extras=[dict(id=x['id'],question=x['question'],model=short(x['model']),quote=x['answer'][:420],
                         source=x['source'],origin=x['origin'],gap=x['gap'],truncated=x['truncated'],sha=x['sha']) for x in s.get('geoExtras',[])[-8:]])
@@ -250,9 +260,9 @@ def current(s):
     runs=s.get('researchRuns',[])
     if not runs:
         return []
-    h=fingerprint(s)
+    valid=matcher(s)
     for i,r in reversed(list(enumerate(runs,1))):
-        if r['hash']==h and r.get('seal')==digest({k:v for k,v in r.items() if k!='seal'}):
+        if valid(r) and r.get('seal')==digest({k:v for k,v in r.items() if k!='seal'}):
             notes={x['key']:x for x in r['notes']}
             return [dict(code='G'+str(i*10+n),name=x['name'],run=r['id'],
                          text=(x['summary']+notes.get(x['key'],{}).get('finding','')+' '+x['limit'])[:600])

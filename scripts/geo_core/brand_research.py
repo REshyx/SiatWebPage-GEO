@@ -176,7 +176,7 @@ def start(w,s,b):
            searches=[dict(query=q) for q in queries],notes=[],ai=ai)
     if b.get('prior'):
         r=checked(next((r for r in s.get('researchRuns',[]) if r['id']==b['prior']),None),'研究版本不存在')
-        checked(r['hash']==inquiry.fingerprint(s),'研究依据已变化')
+        checked(inquiry.matcher(s)(r),'研究依据已变化')
         d['prior']=dict(id=r['id'],at=r['at'],focus=r['focus'],
                         results=[dict(direction=f['name'],summary=f['summary'][:300],
                             finding=next((n['finding'] for n in r['notes'] if n['key']==f['key']),'')) for f in r['findings']])
@@ -316,7 +316,7 @@ def review(w,s,b):
         checked(data.get('ref','').startswith('W'),'请指定网页')
     if b.get('run'):
         r=checked(next((r for r in s.get('researchRuns',[]) if r['id']==b['run']),None),'研究版本不存在')
-        checked(r['hash']==inquiry.fingerprint(s),'原研究依据变化，请先复算')
+        checked(inquiry.matcher(s)(r),'原研究依据变化，请先复算')
         key=b.get('direction')
         finding=checked(next((f for f in r['findings'] if f['key']==key),None),'未找到该项研究')
         data.update(run=r['id'],direction=key,original=next((n['finding'] for n in r['notes'] if n['key']==key),finding['summary']))
@@ -351,7 +351,7 @@ def reference(s,key):
         keep=[r for r in rows if r['qid']!=x['qid'] or x['status']=='恢复纳入']
         context=dict(original=metric(rows),exploratory=metric(keep),excluded=[] if len(rows)==len(keep) else [x['qid']])
     if x.get('run'):
-        checked(any(r['id']==x['run'] and r['hash']==inquiry.fingerprint(s) for r in s['researchRuns']),'原研究已更新')
+        checked(any(r['id']==x['run'] and inquiry.matcher(s)(r) for r in s['researchRuns']),'原研究已更新')
     return dict(id=x['id'],title=x['text'][:60],decision=x,scope=context,
                 guidance='人工意见是独立研究视角。不得更改基线或冒充已核实事实，须另查原答并说明分歧。')
 
@@ -364,7 +364,7 @@ def menu(s):
     return ([dict(id=d['id'],title=('采集前调查 · ' if preliminary(s,d) else '品牌调查 · ')+d['focus'][:36],at=d['at']) for d in reversed(versions)
              if (d['basis']==h or preliminary(s,d)) and state(s,d)!='执行中']+
             [dict(id=x['id'],title=x['status']+' · '+x['text'][:45],at=x['at']) for x in reversed(decisions)
-             if x['basis']==h and x['status']!='退回' and (not x.get('run') or any(r['id']==x['run'] and r['hash']==inquiry.fingerprint(s) for r in s.get('researchRuns',[])))])
+             if x['basis']==h and x['status']!='退回' and (not x.get('run') or any(r['id']==x['run'] and inquiry.matcher(s)(r) for r in s.get('researchRuns',[])))])
 
 def view(s,key=''):
     rows=reader(s)
