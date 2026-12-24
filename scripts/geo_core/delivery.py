@@ -38,6 +38,8 @@ def change(w,c,s,b):
         checked(isinstance(books,list) and all(x in ('insight','strategy') for x in books),'分册选项无效')
         saved['books']=list(dict.fromkeys(books))
     s['delivery']=cfg
+    if s.get('v6') and cfg['kind']=='volumes' and len(saved.get('books',[]))==1:
+        s.setdefault('bookSettings',{})[saved['books'][0]]=dict(cfg,run=saved.get('run',''))
     if b['action']=='deliverySave':
         return
     if b['action']=='deliveryResearch':
@@ -57,4 +59,7 @@ def change(w,c,s,b):
         checked(b['calls']==0, '专项归档只使用已完成的结果')
         return specialist.change(w,c,s,dict(args,action='labPublish'))
     checked(b.get('books'), '请选择至少一册')
+    if s.get('v6') and b.get('autoResearch') and not b.get('run'):
+        from . import inquiry
+        args.update(action='geoRun',mode='analyse',keys=list(inquiry.MODULES),depth='joint')
     return research_flow.schedule(w,s,args,c,volumes=b['books'])

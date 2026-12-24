@@ -100,6 +100,8 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     const row=p.steps[p.index],q=p.preview;
     const proposal=s.manifests.find(x=>x.id===q?.manifest),estimate=s.estimates?.[q?.manifest];
     const chain=p.chain||[];
+    const volume=q?.publication;
+    const reportLinks=(p.steps||[]).filter(x=>x.action==='publishBooks').flatMap(x=>x.outputs||[]).map(id=>(s.readings||[]).find(v=>v.id===id)).filter(Boolean);
     const work=row?.state==='执行中',open=row?go(row.page,'到专业页调整'):'';
     let buttons=p.state==='已完成'?go('books','查看成果')+go('plan','任务记录'):open;
     if(p.state==='待确认'&&q)buttons=btn('runStep','确认'+row.title+' · '+q.calls+' 次',true)+buttons;
@@ -109,6 +111,8 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     box.innerHTML='<div class="mc-row mc-title"><strong>'+esc(p.goal)+'</strong><span>'+esc(p.state)+'</span></div>'+
       '<p>'+esc(s.brand)+' · 档案第 '+s.profileRev+' 版 · '+s.attachments.length+' 份资料 · '+(s.evidenceScope?.counts.primary.first||0)+' 份主样本首答</p>'+
       '<ol>'+p.steps.map((x,i)=>'<li>'+(i===p.index?'<b>':'')+esc(x.title+' · '+x.state)+(i===p.index?'</b>':'')+(x.handoff?' · '+esc(x.handoff):'')+'</li>').join('')+'</ol>'+
+      (volume?'<p>'+esc((volume.run?'复用现有研究':'先完成六方向联合研究')+' · 每册约 '+volume.pages+' 页 · '+(volume.retrieval==='rerank'?'混合召回与重排':'本地检索'))+'</p><small>按原问取证，独立审校每章，按品牌设计图表并生成 PDF。不会触发新采集。</small>':'')+
+      (reportLinks.length?actions(reportLinks.map(r=>link(path('reports/'+r.id+'/pdf'),esc(r.name))).join('')):'')+
       (row?.action==='start'&&estimate?'<details open><summary>'+esc(estimate.scope)+' · '+estimate.calls+' 次</summary>'+proposal.rows.map(x=>'<p>'+esc(x.text)+' · '+esc((proposal.matrix?.[x.id]||proposal.models).map(short).join(' / '))+'</p>').join('')+'</details>':'')+
       (row?.action==='manual'?'<p>'+esc(p.texts.join(' / '))+'</p>':'')+
       '<small>已派发 '+(p.used||0)+' 次 · '+esc(q?.scope?.slice(-8)||'按本步输入')+' · '+esc((q?.models||[]).map(short).join('、'))+'</small>'+

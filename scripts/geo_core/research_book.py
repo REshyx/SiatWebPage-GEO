@@ -52,6 +52,9 @@ def write(g,s,r,j,log,plan):
 "sections":[{"key":"所选方向键","title":"具体判断","body":["说明原问的具体限制和用户目标","比较原答给出的选择和例外","分析这个例子能说明什么"],"contrast":["哪些情境会得到另一种回答","平台检索和问题条件如何相互影响","什么反例会改变判断"],
 "next":["说明负责人与验证步骤","给出一段可直接使用的具体示例","交代如何记录结果和何时停止"],"refs":["E01","E02"]}],"close":"约一百六十字，判断优先级与下一轮验证条件"}。
 synthesis 使用至少两条不同证据（只有一条时除外），所有正文段落必须提供新信息。"""
+    if s.get('v6'):
+        from . import book_review
+        prompt+=book_review.context(s,r,j['book'])
     allowed=dump(r['keys'])
     ids=sorted(seen)
     prompt=prompt.replace('["E01","E02"]',dump(ids[:2]))
@@ -63,6 +66,12 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
         data['editorialQuestion']=cfg['focus']
         target=max(len(r['keys']),min(12,cfg['pages']-5-len(r['keys'])))
         prompt+='本册优先围绕editorialQuestion。按篇幅预算建议写%d章，证据不足时每个方向只写一章，不重复。'%target
+    if s.get('v6'):
+        prompt+='统一区分策略与洞察。'
+        if j['book']=='strategy':
+            prompt+='每个标题都是具体业务决策，正文重点交代为什么这样分配资源、先服务哪类客户、优先在哪种页面做何改动、最小方案如何交付和验收，不要全篇只讲核验风险。各章优先级要有区别。'
+        else:
+            prompt+='从找选择到验证再到下单，按客户决策的难点安排案例。每章最后围绕一句不同的访谈追问来验证需求，避免重复投放、停手、先核验等营销方案。'
     prompt+='每章的 body、contrast、next 各为三个连贯的小段落，每个小段落约七十个汉字。每个字段至少一百五十个汉字，各章合计至少四百五十字。'
     obj=agents.budgeted(g,j,log,prompt+dump(data)+standard.DENSITY+"""
 最后检查每个字段。仅 refs 数组填写原答编号，其余文字用平台简称和问题情境指代。严禁在标题、摘要、章节中复制具体数字、型号、链接、序号、预算、尺寸或百分号，改用“预算内机型”等定性描述。不要把举例或用户要求当作实测。""",'editor',.25)
@@ -96,12 +105,15 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
 
 
 def design(g,s,r,j,text,log):
-    articles={str(i):dict(goal=v['title'],title=v['title']) for i,v in enumerate(text['sections'])}
+    articles={str(i):dict(goal=v['title'],title=v['title'],visualTerms=[x for x in re.findall(r'[\u4e00-\u9fff]{2,6}',v['title'])][:3]) for i,v in enumerate(text['sections'])}
     draft=dict(articles=articles,opening=dict(basis=text['basis'],decision=text['basis']))
     return artdesk.design(g,dict(s,standardDraft=draft),j,outputs.data(s) if s.get('v6') else standard.records(s),log)
 
 
 def render(s,r,book,draft):
+    if s.get('v6') and draft.get('art') and draft['text'].get('synthesis'):
+        from . import studio_layout
+        return studio_layout.render(s,r,book,draft)
     cfg=draft.get('delivery',{})
     text=draft['text']
     plan=book=='strategy'

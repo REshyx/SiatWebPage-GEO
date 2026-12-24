@@ -527,3 +527,38 @@ test('V6 deduplication uses the matching simulation even after a partial recolle
   assert.equal(d.querySelector('.q-plans'),null);
   assert.match(d.querySelector('.q-line').textContent,/候选/);
 });
+
+test('V6 report desk gives each title its own brief, price and history',async t=>{
+  const w=page(t), d=w.document, sent=[];
+  w.confirm=()=>true;
+  w.eval(read('delivery.js'));
+  const s={id:'R',v6:true,mode:'live',models:['a','b'],cells:[],labs:[],answers:{a:{kind:'collect'}},
+    inquiry:{modules:{behavior:['提问洞察']},index:{enabled:false},runs:[{id:'x',keys:['behavior'],at:'2026-12-24',
+           first:1,repeat:0,costs:{insight:4,strategy:3},extra:{insight:{},strategy:{}}}]},
+    readings:[{standard:'用户搜索洞察报告',at:'2026-12-24',name:'洞察记录'},{standard:'GEO 总体策略报告',at:'2026-12-24',name:'策略记录'}]};
+  const wrapper=d.createElement('div');wrapper.id='st-scroll';d.body.prepend(wrapper);
+  const redraw=()=>{wrapper.innerHTML=desk.body();desk.mount();};
+  const desk=w.GeoDelivery({stage:()=>s,esc:String,btn:(a,l,on,k)=>'<button data-act="'+a+'" data-key="'+k+'">'+l+'</button>',
+    area:(k,l,v)=>'<textarea id="st-'+k+'">'+v+'</textarea>',opt:(k,l,y)=>'<option value="'+k+'" '+(y?'selected':'')+'>'+l+'</option>',
+    card:(t,x)=>t+x,note:x=>'<p>'+x+'</p>',links:v=>v.name,send:async(a,b)=>sent.push({a,b}),redraw});
+  redraw();
+  const focus=()=>wrapper.querySelector('#st-eFocus');
+  assert.equal(wrapper.querySelectorAll('[data-act="dcBook"]').length,2);
+  assert.equal(wrapper.querySelectorAll('[id^="st-dcB-"]').length,0);
+  assert.match(wrapper.textContent,/洞察记录/);assert.doesNotMatch(wrapper.textContent,/策略记录/);
+  focus().value='用户为什么追问';focus().oninput();
+  await desk.act('dcVolumes');
+  await desk.act('dcBook','strategy');
+  assert.equal(focus().value,'');
+  assert.match(wrapper.textContent,/策略记录/);assert.doesNotMatch(wrapper.textContent,/洞察记录/);
+  await desk.act('dcVolumes');
+  assert.deepEqual(sent.map(x=>[x.b.books.join(),x.b.calls]),[['insight',4],['strategy',3]]);
+  await desk.act('dcKind','lab');
+  assert.match(wrapper.textContent,/新建专项研究/);
+  await desk.act('dcBook','insight');
+  assert.equal(focus().value,'用户为什么追问');
+  s.inquiry.runs=[];redraw();
+  await desk.act('dcVolumes');
+  assert.equal(sent.at(-1).b.autoResearch,true);
+  assert.equal(sent.at(-1).b.calls,6);
+});

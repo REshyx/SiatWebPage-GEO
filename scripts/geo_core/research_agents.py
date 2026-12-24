@@ -14,7 +14,7 @@ ROLES={
 }
 EDITORS={'insight':'解释跨平台和跨情境的用户选择差异，提出最有解释力的假设并主动寻找推翻它的证据。',
          'strategy':'检验不同研究方向的矛盾，按证据强弱安排优先级和可逆试验。说明为何先做、如何验收、何时放弃。'}
-MAX_CHARS={'plan':30000,'research':30000,'editor':39000}
+MAX_CHARS={'plan':30000,'research':30000,'editor':61000}
 MAX_OUTPUT={'plan':2300,'research':5400,'editor':14800}
 PROTOCOL="""根据全量索引自主调用只读工具。输出 JSON，唯一顶层键 plans，每个职责恰好一个计划。在首项计划内加入 semanticQuery 字段，写一个能直接检索原答的具体中文问题，覆盖本轮关键假设，不超过八十字。
 {"plans":[{"key":"职责键","hypothesis":"待验证的具体判断及可能的反证","queries":[{"op":"compare","code":"E01"},{"op":"search","term":"检索词"}]}]}
@@ -205,7 +205,7 @@ def extract(db,r,keys,plan,book=None):
             results.append(dict(key=key,query=spec,codes=ids,result=reply))
             trace.append(event)
     checked({e['key'] for e in trace if 'error' not in e}==set(plan['plans']),'部分方向没有有效查询，请检查计划')
-    if book and len(db.base)<=24:
+    if book and len(db.base)<=160:
         for row in db.base:
             if row['kind'] in ('collect','repeat') and row['code'] not in passages:
                 add(db.example(row['code'],180))
@@ -235,7 +235,7 @@ def pack(s,r,keys,plan,book=None):
     data['tables']={}
     data['context']={}
     data['supplements']=[]
-    ceiling=MAX_CHARS['editor' if book else 'research']-(5800 if book else 2600)
+    ceiling=MAX_CHARS['editor' if book else 'research']-(13000 if book else 2600)
     def fits():
         return len(dump(data))<=ceiling
     while not fits():

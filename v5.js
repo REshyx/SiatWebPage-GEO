@@ -84,7 +84,7 @@ window.Geo5=(()=>{
     if(['qReview','qScope','classify','generate','qAudit'].includes(kind))return 'pool';
     if(['review','repeat','follow'].includes(kind))return 'answer';
     if(['discover','signal'].includes(kind))return 'scope';
-    if(['geoEditor','geoWrite','geoArt','geoPrint'].includes(kind))return 'editions';
+    if(['geoEditor','geoWrite','geoProof','geoArt','geoPrint'].includes(kind))return 'editions';
     const routes={press:'editions',std:'standard',lab:'special',ed:'editions',brand:'brand',demand:'behavior',recall:'recall',compete:'roles',source:'evidence',
       board:'blackboard',strategy:'strategy',snapshot:'monitor',geo:'inquiry',method:'methods',collect:'sample',report:'report'};
     return routes[Object.keys(routes).find(prefix=>kind.startsWith(prefix))]||'log';
@@ -367,8 +367,11 @@ window.Geo5=(()=>{
       const briefs=(s.ledger||[]).filter(x=>x.op==='brief').reverse().map(x=>
         row('<button type="button" data-six="print" data-id="'+esc(x.id)+'">'+esc(x.title)+'</button>'+note(x.start+' 至 '+x.end))).join('')+
         list('brief',x=>to('print:'+x.id,x.name+' · '+x.period)+note(x.start+' 至 '+x.end)+x.evidence.map(y=>reference(s.answers[y.id])).join(''));
-      const contents=section('总体策略报告',readings.filter(r=>press.has(r.id)).map(saved).join(''))+
-        section('研究报告与专题长文',readings.filter(r=>!press.has(r.id)).map(saved).join(''))+
+      const general=r=>press.has(r.id)||r.standard==='GEO 总体策略报告';
+      const insight=r=>['提问洞察报告','用户搜索洞察报告'].includes(r.standard);
+      const contents=section('提问洞察报告',readings.filter(insight).map(saved).join(''))+
+        section('GEO 总体策略报告',readings.filter(general).map(saved).join(''))+
+        section('研究报告与专题长文',readings.filter(r=>!general(r)&&!insight(r)).map(saved).join(''))+
         section('综合报告',s.editions.map(e=>row(api.btn('ed5','第 '+e.number+' 版 · '+(e.spec.focus||'综合研究'),false,e.id)+
           note(e.changed?.length?'证据已变化':e.report?'已定稿':e.review?'已审读':'草稿')+(e.report?api.links(e.report):''))).join(''))+
         section('专项报告',s.labs.flatMap(l=>l.reports).map(r=>row(api.links(r))).join(''))+
@@ -382,7 +385,7 @@ window.Geo5=(()=>{
   function extra(k){
     if(k==='pool')return simulation();
     if(k==='books')return '<div class="delivery-start">'+
-      [['editions','报告编制','首报、双册、总体策略、综合报告与专项归档'],['form:brief','周报与简报','按时间范围汇总已选批次']].map(([id,name,desc])=>
+      [['editions','报告编制','提问洞察、GEO 总体策略与专项报告'],['form:brief','周报与简报','按时间范围汇总已选批次']].map(([id,name,desc])=>
         '<button type="button" data-go5="'+id+'">'+icon(subIcons[id]||'calendar')+'<span><b>'+name+'</b><small>'+desc+'</small></span></button>').join('')+'</div>';
     if(k==='sample'&&s.manifests.length>1)return '<details class="q-config"><summary>历史预演对照</summary>'+s.manifests.slice(-3).map(m=>row(esc((m.fill?'基准补缺':m.spread?'分散覆盖':'原顺位')+' · '+m.rows.length+' 道 / '+m.calls+' 次 · '+(m.coverage?'目标覆盖 '+m.coverage.filter(c=>c.selected.length).length+'/'+m.coverage.length:'')+' · '+m.rows.map(q=>q.id).join('、')))).join('')+'</details>';
     return '';

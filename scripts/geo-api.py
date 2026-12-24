@@ -2567,6 +2567,14 @@ def commit_targets(text: str, adjustments) -> list[str]:
 
 
 def run_model(model: str, project: Path, snap: dict, user_text: str, effort: str, history: list[dict], emit, session, desk) -> dict:
+    if getattr(session,'stage_id','') and v3.managed(project) and v3.six():
+        proposal=v3.ps.planner.briefing.direct(v3,project,user_text,session.chat_id,model,session.selection)
+        if proposal:
+            session.proposal=proposal
+            emit('mission',dict(model=model,stage=proposal['project']))
+            content='已按当前研究范围拟好正式报告计划。确认一次预算后，将自动取证、写作、逐章审校、设计并保存 PDF。不会重新采集。'
+            emit('content',dict(model=model,text=content))
+            return dict(model=model,ok=True,rounds=0,reply=content,shown=content)
     meta = read_meta(project)
     tools = ProjectTools(snap, meta, session.bank if session else None, project, model)
     manual=desk.manual

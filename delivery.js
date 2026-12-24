@@ -13,15 +13,38 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
   const labs=()=>stage().labs.filter(l=>l.started);
   const tier=p=>p<=10?0:p<24?1:2;
   let owner='',cfg={},run='',lab='',feedback='',keys=null,expanded=false,overrides={};
+  let book='insight',profiles={};
+  const names={insight:'提问洞察报告',strategy:'GEO 总体策略报告'};
+  function useBook(k){
+    const s=stage();
+    if(cfg.kind==='volumes')profiles[book]={...cfg,run};
+    book=k;
+    const current=profiles[k]||s.bookSettings?.[k]||{};
+    const {run:ref,...fields}=current;
+    cfg={kind:'volumes',pages:22,focus:'',writer:s.writer||s.models[0],judge:s.judge||s.models[1]||s.models[0],
+      retrieval:s.inquiry.index?.default||'off',...fields};
+    run=ref||'';keys=null;expanded=false;feedback='';
+  }
+  function desk(){
+    const nav=(k,num,desc)=>'<button type="button" data-act="dcBook" data-key="'+k+
+      '" aria-pressed="'+(cfg.kind==='volumes'&&book===k)+'"><small>'+num+'</small><strong>'+names[k]+'</strong><span>'+desc+'</span></button>';
+    return '<div class="dc-shelf">'+nav('insight','01　/　INSIGHT','从用户原问看选择条件和平台分歧')+
+      nav('strategy','02　/　STRATEGY','从原答证据排出业务优先级和验证计划')+
+      '<button type="button" class="dc-extra" data-act="dcKind" data-key="lab" aria-pressed="'+(cfg.kind==='lab')+'"><strong>＋ 添加专项报告</strong><span>按研究专题选择范围与成果</span></button></div>';
+  }
   function sync(){
     const s=stage();
     if(owner===s.id)return;
     overrides={};owner=s.id;run=s.deliveryOptions?.run||'';lab=s.deliveryOptions?.lab||'';feedback='';keys=null;expanded=false;
     cfg={kind:'strategy',pages:18,focus:'',writer:s.writer||s.models[0],judge:s.judge||s.models[1]||s.models[0],
       retrieval:s.inquiry.index?.default||'off',...s.delivery};
+    if(s.v6){cfg.kind='';profiles={};useBook(s.deliveryOptions?.books?.length===1?s.deliveryOptions.books[0]:'insight');}
   }
   function choose(kind,id){
-    sync();cfg.kind=kind;feedback='';
+    sync();
+    if(stage().v6&&kind==='volumes'){useBook(book);run=id||run;return;}
+    if(stage().v6&&cfg.kind==='volumes')profiles[book]={...cfg,run};
+    cfg.kind=kind;feedback='';
     if(kind==='volumes')run=id||run;
     if(kind==='lab')lab=id||lab;
     if(kind==='edition')editions.reset();
@@ -61,40 +84,57 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     const s=stage(),idx=s.inquiry.index||{},level=tier(cfg.pages);
     const canRank=idx.enabled&&!idx.warning;
     const simple=['first','lab'].includes(cfg.kind),volume=cfg.kind==='volumes';
-    const control=Object.entries(kinds).map(([k,v])=>btn('dcKind',v,k===cfg.kind,k)).join('');
+    const control=s.v6?desk():Object.entries(kinds).map(([k,v])=>btn('dcKind',v,k===cfg.kind,k)).join('');
     const search=canRank&&(volume||cfg.kind==='strategy')?menu('dcRetrieval','编制时检索已有记录',
       opt('off','本地检索',cfg.retrieval==='off')+(volume?opt('dense','向量召回',cfg.retrieval==='dense')+opt('hybrid','混合召回',cfg.retrieval==='hybrid'):'')+
       opt('rerank','混合召回与重排',cfg.retrieval==='rerank')):'';
     const plan=s.researchTasks?.combine.levels[level];
     const count=s.evidenceScope?.counts.primary.first??Object.values(s.answers).filter(x=>x.kind==='collect').length;
     const thin=count<cfg.pages/2?note('当前仅有 '+count+' 份首答。建议先补充样本，实际页数可能少于目标。'):'';
-    return '<section id="dc-brief">'+row(control)+
+    return '<section id="dc-brief">'+(s.v6?control:row(control))+
       (simple?note('仅归档所选专项的已完成成果，沿用原始范围和固定版式，无需模型。'):
         '<div class="dc-budget"><label>目标页数<input id="st-dcPages" type="number" required min="6" max="60" step="1" value="'+esc(cfg.pages)+'"></label>'+
         '<div>'+row([8,18,32].map((p,i)=>btn('dcSize',['精简','标准','深研'][i]+' · '+p+' 页',cfg.pages===p,String(p))).join(''))+
         note((plan?plan.keys.length+' 个建议方向 · ':'')+['聚焦关键判断，精简图表与附录','对照多个方向，按主题核对依据','分方向研判，扩大原答复查范围'][level]+'。每册 6–60 页，实际篇幅随证据变化。')+'</div></div>'+
         thin+area('eFocus','要回答的业务问题'+(cfg.kind==='edition'?'（最多 240 字）':'（选填）'),cfg.focus,2)+
-        grid(menu('dcWriter','主笔',modelList(cfg.writer))+menu('dcJudge',volume?'总编取证':'复核',modelList(cfg.judge))+search)+
+        grid(menu('dcWriter','主笔',modelList(cfg.writer))+menu('dcJudge',volume?'独立复核':'复核',modelList(cfg.judge))+search)+
         row(btn('dcSave','保存编制参数')+btn('tab','报告库',false,'books')+'<span role="status">'+esc(feedback)+'</span>')+
         research())+'</section>';
   }
   function selectedBooks(){
+    if(stage().v6)return [book];
     return Object.keys(volumes).filter(k=>el('dcB-'+k)?.checked);
   }
   function cost(){
     const r=runs().find(x=>x.id===run);
-    if(!r)return 0;
+    if(!r){
+      const m=val('dcRetrieval')||'off';
+      return 6+(m==='off'?0:(stage().inquiry.index?.batches||0)+(m==='rerank'?4:2));
+    }
     const books=selectedBooks(),m=val('dcRetrieval')||'off',extra=m==='rerank'?2:m==='off'?0:1;
     const build=extra&&books.some(k=>r.extra[k][m]===extra)?stage().inquiry.index.batches:0;
     return build+books.reduce((n,k)=>n+r.costs[k]+(r.extra[k][m]||0),0);
   }
   function volumePanel(){
     const select=source(),r=runs().find(x=>x.id===run);
+    if(stage().v6){
+      const history=(stage().readings||[]).filter(x=>x.standard===names[book]||(book==='insight'&&x.standard==='用户搜索洞察报告'));
+      const restore=r?.briefs?.[book]?btn('dcResume','恢复未完成的编制参数',false,book):'';
+      const more=book==='strategy'?btn('dcKind','按专题逐章深研',false,'strategy'):btn('dcKind','查看快速首报',false,'first');
+      const pending=stage().cells.filter(x=>x.book===book&&x.run===run&&x.state==='failed'&&!x.replaced);
+      return card(names[book],(r?select+note(r.keys.map(k=>stage().inquiry.modules[k][0]).join('、')+' · '+r.first+' 份首答 · '+r.repeat+' 份复测'):
+        note('将先依据当前主样本完成六方向联合研究。'))+
+        row(btn('dcVolumes','生成'+names[book],true)+restore)+
+        note('取证、撰写、逐章审校和视觉设计会自动完成。只生成本报告，不会补采。')+
+        (pending.length&&r?.briefs?.[book]?note('上次未完成　'+pending.at(-1).error):'')+
+        history.slice(0,4).map(x=>row(esc(x.at.slice(0,10))+'　'+esc(x.note||x.name)+links(x))).join('')+
+        '<details><summary>其他编制方式</summary>'+row(more+btn('dcKind','自定义综合报告',false,'edition'))+'</details>');
+    }
     if(!r)return card('研究分册',note('当前没有有效版本。展开上方「回到 GEO 研究」，复算后即可选用。')+btn('tab','查看研究组合',false,'inquiry'));
     const failures=stage().cells.filter(j=>j.run===run&&j.book&&['failed','blocked'].includes(j.state)&&!j.replaced);
     return card('为选定研究编制分册',select+note(r.keys.map(k=>stage().inquiry.modules[k][0]).join('、')+' · '+r.first+' 份首答 · '+r.repeat+' 份复测')+
       grid(Object.entries(volumes).map(([k,t])=>check('dcB-'+k,t+' · 基础 '+r.costs[k]+' 次',(overrides.books||stage().deliveryOptions?.books||Object.keys(volumes)).includes(k))).join(''))+
-      note('每册单独取证、写作和排版。仅续做未完成步骤，索引两册共用。')+
+      note('两册共用索引，分别取证、撰写和设计。复核模型按原问逐章审校，完成后自动生成 PDF。')+
       Object.entries(r.briefs||{}).filter(([,b])=>b).map(([k,b])=>btn('dcResume','恢复「'+volumes[k]+'」底稿参数',false,k)).join('')+
       row(btn('dcVolumes','生成分册',true))+
       (stage().readings||[]).filter(x=>x.research===r.id).map(x=>row(esc(x.name)+links(x))).join('')+
@@ -102,7 +142,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
   }
   function labPanel(){
     const items=labs();
-    if(!items.length)return card('专项结果',note('尚无已启动的专项。')+btn('tab','查看专项研究',false,'special'));
+    if(!items.length)return card('专项结果',note('尚无已启动的专项。')+btn('tab','新建专项研究',true,'special'));
     const l=items.find(x=>x.plan.id===lab)||items.at(-1);lab=l.plan.id;
     return card('专项结果',menu('dcLab','专项版本',items.map((x,i)=>opt(x.plan.id,'专项 '+(i+1)+' · '+x.plan.category,x===l)).join(''))+
       grid(Object.entries(products).filter(([k])=>k!=='pair'||l.plan.template).map(([k,t])=>check('dcP-'+k,t,true)).join(''))+
@@ -112,11 +152,12 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     sync();
     const s=stage();
     if(s.mode!=='live'||!Object.values(s.answers).some(x=>x.kind==='collect'))
-      return card('报告编制',note('请先在本项目取得首答。')+btn('tab','进入事实采集',false,'sample')+btn('tab','查看历史报告',false,'books'));
+      return (s.v6?'<section id="dc-brief">'+desk()+'</section>':'')+card('报告编制',note('请先在本项目取得首答。')+btn('tab','进入事实采集',false,'sample')+btn('tab','查看历史报告',false,'books'));
     const latest=s.researchHistory?.at(-1);
     if(overrides.pending&&latest?.grant===overrides.pending&&latest.run&&runs().some(x=>x.id===latest.run)){
       run=latest.run;overrides.pending='';feedback='研判已完成，已选用最新研究版本';
     }
+    if(s.v6&&cfg.kind==='first')return '<section id="dc-brief">'+desk()+'</section>'+first();
     if(cfg.kind==='first')return '<section id="dc-brief">'+row(Object.entries(kinds).map(([k,v])=>btn('dcKind',v,k===cfg.kind,k)).join(''))+'</section>'+first();
     const top=header();
     return top+(cfg.kind==='strategy'?press(source()):cfg.kind==='edition'?editions.body():cfg.kind==='volumes'?volumePanel():labPanel());
@@ -135,7 +176,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     const options={run,lab};
     if(el('pressVersion'))Object.assign(options,{version:val('pressVersion'),frame:val('pressFrame'),
       draftOnly:el('pressProof').checked,hold:el('pressHold').checked});
-    if(el('dcB-insight'))options.books=selectedBooks();
+    if(el('dcB-insight')||stage().v6&&cfg.kind==='volumes')options.books=selectedBooks();
     return {...cfg,options,retrieval:val('dcRetrieval')||'off'};
   }
   function build(args){
@@ -156,7 +197,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     }
     const updateCost=()=>{
       const b=document.querySelector('[data-act="dcVolumes"]');
-      if(b)b.textContent='生成分册 · '+cost()+' 次';
+      if(b)b.textContent=(stage().v6?'生成'+names[book]:'生成分册')+' · '+cost()+' 次';
     };
     updateCost();
     const action=document.querySelector('[data-act="edMake"]');
@@ -195,6 +236,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     if(a==='dcUseRun'||a==='dcUseLab'){
       choose(a==='dcUseRun'?'volumes':'lab',k);return go('editions');
     }
+    if(a==='dcBook'){useBook(k);return redraw();}
     if(a==='dcKind'){choose(k);return redraw();}
     if(a==='dcRefresh'){
       const prev=stage().inquiry.runs[0];keys=prev.keys;cfg.focus=prev.focus;return redraw();
@@ -209,7 +251,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     if(a==='dcResume'){
       const r=runs().find(x=>x.id===run);
       cfg={...r.briefs[k]};overrides.books=[k];redraw();
-      for(const x of Object.keys(volumes))el('dcB-'+x).checked=x===k;
+      if(!stage().v6)for(const x of Object.keys(volumes))el('dcB-'+x).checked=x===k;
       return mount();
     }
     if(a==='dcSave'){
@@ -224,6 +266,10 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     if(a==='dcVolumes'){
       const books=selectedBooks(),calls=cost();
       if(!books.length)throw Error('请至少选一册');
+      if(stage().v6){
+        if(confirm('生成《'+names[book]+'》，最多 '+calls+' 次外部请求。只使用已采集的原答，确认开始？'))return build({books,calls,run,autoResearch:!run});
+        return;
+      }
       if(confirm('按当前研究版本编制 '+books.length+' 册，允许最多 '+calls+' 次外部请求？'))return build({books,calls,run});
       return;
     }

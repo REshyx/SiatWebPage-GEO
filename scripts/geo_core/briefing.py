@@ -1,0 +1,60 @@
+"""Resolve an explicit publication brief. No model may spend the user's budget."""
+import re
+from . import evidence_scope as scope, inquiry, research_flow as flow, vl_search as vl
+from .study import checked, digest
+
+def requested(message):
+    text=re.sub(r'\s+','',message)
+    if not re.search('生成|重做|重出|出一|出两|制作|编制|编写|产出|给我出|帮我出|出具|写一|写两|做一|做两|做份|出份|只出|出双册',text):
+        return []
+    if re.search('怎么|如何|为什么|能否|可否|先别|暂不|不要生成|不生成|只读|先看|不执行|先等|先确认|只要计划|首报|草稿|本地报|不调用|只分析|不出|不要出|不要做|不需要|只看|取消|不用|不做|专项报告|专题报告|不含|除了|不包括|不写|不要.*(策略|洞察)|示例|模板|排版修订|先采集|先出题|重新采集|补采|新采|重采|重新研究|[?？]',text):
+        return []
+    if not re.search('报告|双册|两册|两份|PDF|pdf',text):
+        return []
+    both=bool(re.search('双册|两册',text))
+    return [k for k,pattern in [('insight','提问洞察|搜索洞察|用户洞察|问句洞察|问题洞察'),('strategy','策略|战略报告')]
+            if both or re.search(pattern,text)]
+
+def direct(w,p,message,chat,model,selection):
+    books=requested(message)
+    if not books or len(message)>400:
+        return
+    with w.db() as c:
+        s=w.get(c,p.name)
+        scope.request(s,selection)
+        if not scope.current(s):
+            return
+    from . import planner
+    return planner.propose(w,p,dict(goal=message,steps=['publishBooks'],books=books),chat,model,message,selection)
+
+def brief(w,s,plan,selected):
+    # Do not contaminate the workbench view with the projected evidence rows.
+    local=dict(s)
+    if plan.get('wave'):
+        local.update(activeScope=selected['id'],selections=[selected])
+    scope.focus(local)
+    checked(local.get('_scope',{}).get('id')==selected['id'],'请重新选择研究范围')
+    matches=inquiry.matcher(local)
+    run=next((r for r in reversed(local.get('researchRuns',[])) if matches(r) and
+              set(r['keys'])==set(inquiry.MODULES) and len(r['notes'])==len(r['keys']) and
+              r.get('seal')==digest({k:v for k,v in r.items() if k!='seal'})),None)
+    with w.db() as c:
+        idx=vl.status(c,w.G,local) if vl.default(w.G,local)=='rerank' else {}
+    mode='off' if idx.get('warning') or re.search('本地检索|不重排',plan['goal']) else idx.get('default','off')
+    models=s['models']
+    books=plan['books']
+    rid=run['id'] if run else ''
+    jobs=0 if run else 2
+    extra=0 if run or mode=='off' else 2
+    for key in books:
+        d=local.get('geoDrafts',{}).get(rid+key,{})
+        jobs+=flow.book_cost(local,rid,key)
+        if not d.get('text'):
+            extra+=len(vl.remaining(d.get('plan',{}),mode))
+    price=jobs+extra+(idx.get('batches',0) if extra else 0)
+    pages=re.search(r'(\d{1,2})\s*页',plan['goal'])
+    return dict(action='deliveryBuild',kind='volumes',books=books,autoResearch=not bool(run),run=rid,
+                focus=plan['goal'][:300],pages=max(6,min(60,int(pages[1]))) if pages else 22,
+                confirmed=True,writer=models[0],judge=models[min(1,len(models)-1)],retrieval=mode,
+                evidenceSeal=selected['id'],basis=inquiry.fingerprint(local),calls=price,
+                selection=plan.get('selection',''),options=dict(books=books,run=rid))

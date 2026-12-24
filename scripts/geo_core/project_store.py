@@ -253,8 +253,8 @@ def command(w,c,p,s,b):
         outputs.valid(s,snap)
         run=research_flow.latest(s,snap['research']['id'])
         checked(run['seal']==snap['research']['seal'],'研究底稿已变化')
-        book=checked(next((k for k,v in research_flow.VOLUMES.items() if v==snap['title']),None),'未知分册')
-        draft=dict(delivery=snap['delivery'],text=snap['article'],art=snap['artwork'])
+        book=checked(next((k for k,v in research_flow.VOLUMES.items() if v==snap['title'] or (k=='insight' and snap['title']=='用户搜索洞察报告')),None),'未知分册')
+        draft=dict(delivery=snap['delivery'],text=snap['article'],art=snap['artwork'],proof=snap.get('proof',{}))
         result=research_book.render(s,run,book,draft)
         result[0]['reflowOf']=key
         research_flow.merge(w,c,s,dict(kind='geoPrint',run=run['id'],book=book),result)
