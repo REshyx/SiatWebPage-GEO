@@ -1,192 +1,306 @@
-<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="geo-heading geo-detail" viewBox="-24 -17 784 678" height="678" width="784" font-family="&quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, system-ui, sans-serif" xmlns:xlink="http://www.w3.org/1999/xlink">
-    <title id="geo-heading">GEO 双向驱动图（GEO-ARCH-01）</title>
-    <desc id="geo-detail">
-      蓝色实线表示正向驱动。品牌与资料、提问与采集 → 事实数据库 → GEO 研究 → 内容生产、交付中心。
-      事实数据库保留品牌原件、用户原问、平台返回的检索词、原始回答和引用来源。
-      扁平化指 GEO 研究内的提问洞察、AI 召回、品牌与竞品、专项研究、证据复核、优化策略并列组合，省略号表示还可扩展。
-      GEO 监测保存已有数据快照，研究可按需读取，内容生产面向平台，交付中心面向客户。
-      橙色虚线表示反向驱动。创作缺少依据或报告证据不足 → GEO 研究定位关键问题 → 提问与采集补充问题并定向采集 → 新记录汇入事实数据库，供研究和输出复用。
-    </desc>
-    <defs>
-      <marker id="geo-tip" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto" markerUnits="userSpaceOnUse">
-        <path d="M2 1.5 9 6 2 10.5" fill="none" stroke="#339cff" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
-      </marker>
-      <marker id="geo-back" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto" markerUnits="userSpaceOnUse">
-        <path d="M2 1.5 9 6 2 10.5" fill="none" stroke="#f3883b" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
-      </marker>
-      <g id="geo-folder">
-        <path d="M4 35V7H16L20 11H36V35Z" fill="#b6dbff"/>
-        <path d="M9 26V4H29L34 9V26Z" fill="#ffffff"/>
-        <path d="M14 10H24M14 15H27"/>
-        <path d="M4 35 1 18H16L19 21H38L36 35Z" fill="#daedff"/>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1120" height="854" viewBox="0 0 1120 854" role="img"
+     aria-labelledby="geo-heading geo-detail" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
+  <title id="geo-heading">GEO 双向驱动图（GEO-ARCH-01）｜数据驱动的 GEO 扁平化策略架构</title>
+  <desc id="geo-detail">
+    蓝色实线表示正向驱动。品牌与资料、提问与采集汇入项目事实数据库，保留资料原件、原问、平台返回的检索词、原答和引用。
+    GEO 监测从已有观测保存快照、对照变化，不发起采集。GEO 研究可以直接选取项目事实，也可按需读取监测快照。
+    每次研究分别确定主样本、对照与补充，锁定所用证据和判读版本。
+    扁平化指提问洞察、AI 召回、品牌与竞品、信源研究、优化策略、专项拓展研究共用项目事实，可单独开展或组合。
+    图标旁的 V1、V2、V3 是各项研究的成果版本示例。各方向可单独刷新并保留历史版本。
+    单项研究和组合研究都可采用多 Agent 协同与迭代训练，利用反馈改进 Agent，并在后续任务中验证效果。
+    专项拓展研究位于最右侧，虚线框和省略号表示能按需增设研究方向，排列不代表执行顺序。
+    共享黑板按适用范围采用成果，引用锁定具体版本。研究支撑面向平台的内容生产和面向客户的交付中心。
+    橙色虚线表示反向驱动。监测缺对照、创作缺依据或报告缺证据时，回到研究，先查已有资料和原答。证据够用就复核判读或重算。
+    仍缺企业证明时回到品牌与资料补原件，缺平台观测时回到提问与采集，经授权再定向补问、补采或同题复测。
+    新证据入库后，复核受影响的结论，已签发报告保留原版本。图中箭头表示证据与需求的流向，各项工作可按需开始。
+  </desc>
+  <defs>
+    <style>
+      text { fill:#142e49; font-size:16px }
+      .title { font-size:30px; font-weight:700; letter-spacing:.3px }
+      .id { fill:#536d85; font:600 15px 'Consolas',monospace; letter-spacing:1px }
+      .label { font-weight:700; font-size:21px }
+      .small { font-size:15px; fill:#445f78 }
+      .note { fill:#445f78 }
+      .bold { font-weight:700; font-size:18px }
+      #extension .bold { font-size:17px }
+      .version-bg { fill:#165f99 }
+      .version { fill:white; font:700 15px 'Consolas',monospace; text-anchor:middle }
+      .blue { fill:#125d9f }
+      .warm { fill:#a14611 }
+      .center { text-anchor:middle }
+      .card { fill:white; stroke:#bdcfdf; stroke-width:1.4 }
+      .glyph { fill:none; stroke:#24649f; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+      .art { fill:white; stroke:#627a92; stroke-width:1.3; stroke-linejoin:round; stroke-linecap:round }
+      .line, .back { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:2.2 }
+      .line { stroke:#2079bf }
+      .back { stroke:#d56a21; stroke-dasharray:6 6 }
+      .port { fill:white; stroke:#d56a21; stroke-width:2 }
+    </style>
+    <marker id="geo-tip" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 11 6 1 11Z" fill="#2079bf"/>
+    </marker>
+    <marker id="geo-back" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 11 6 1 11Z" fill="#d56a21"/>
+    </marker>
+    <g id="geo-folder">
+      <path d="M4 35V7H16L20 11H36V35Z" fill="#b6dbff"/>
+      <path d="M9 26V4H29L34 9V26Z" fill="#ffffff"/>
+      <path d="M14 10H24M14 15H27"/>
+      <path d="M4 35 1 18H16L19 21H38L36 35Z" fill="#daedff"/>
+    </g>
+    <g id="geo-query">
+      <path d="M13 13H38V32H33V38L25 32H13Z" fill="#daedff"/>
+      <path d="M2 3H28V23H14L7 29V23H2Z" fill="#ffffff"/>
+      <path d="M11 10C11 5 20 5 19 11Q19 13 15 14V15M15 18V18.4M24 27H32"/>
+    </g>
+    <g id="geo-user">
+      <circle cx="14" cy="13" r="6" fill="#daedff"/>
+      <path d="M3 34V31Q3 23 14 23T25 31V34Z" fill="#ffffff"/>
+      <path d="M24 5H38V17H31L26 21V17H24Z" fill="#daedff"/>
+      <path d="M28 10H34M28 13H31"/>
+    </g>
+    <g id="geo-radar">
+      <circle cx="20" cy="20" r="17" fill="#ffffff"/>
+      <circle cx="20" cy="20" r="10" stroke="#b6dbff"/>
+      <path d="M20 20V3A17 17 0 0 1 35 12Z" fill="#daedff"/>
+      <circle cx="20" cy="20" r="2" fill="#2a6eae"/>
+      <circle cx="12" cy="25" r="2.4" fill="#339cff"/>
+      <circle cx="27" cy="12" r="2.4" fill="#f3883b" stroke="#94582f"/>
+    </g>
+    <g id="geo-compare">
+      <path d="M3 35H37M6 30V16H12V30ZM17 30V5H23V30ZM28 30V11H34V30Z" fill="#ffffff"/>
+      <path d="M17 30V5H23V30Z" fill="#b6dbff"/>
+    </g>
+    <g id="geo-test">
+      <path d="M13 4H27M16 4V15L5 31Q2 36 9 36H31Q38 36 35 31L24 15V4" fill="#ffffff"/>
+      <path d="M11 23Q15 20 20 23T29 23L35 31Q38 36 31 36H9Q2 36 5 31Z" fill="#daedff"/>
+      <circle cx="17" cy="29" r="1.3" fill="#339cff"/>
+      <circle cx="25" cy="17" r="1.2" fill="#2a6eae"/>
+    </g>
+    <g id="geo-verify">
+      <path d="M5 4H24L31 11V36H5Z" fill="#ffffff"/>
+      <path d="M24 4V11H31M11 13H18M11 19H22M11 25H15"/>
+      <circle cx="28" cy="27" r="10" fill="#daedff"/>
+      <path d="M23 27L27 31L33 23"/>
+    </g>
+    <g id="geo-tune">
+      <path d="M4 9H36M4 20H36M4 31H36"/>
+      <circle cx="13" cy="9" r="4" fill="#ffffff"/>
+      <circle cx="27" cy="20" r="4" fill="#b6dbff"/>
+      <circle cx="17" cy="31" r="4" fill="#ffffff"/>
+    </g>
+    <g id="geo-monitor" class="art">
+      <g transform="matrix(1 .2 0 1 8 1)">
+        <path d="M40 53V65L29 70 59 70 66 66 53 64V53Z" fill="#efefef"/>
+        <path d="M0 1 5 -2H96Q100 -2 100 2V54L96 58H0Z" fill="#efefef"/>
+        <rect width="96" height="58" rx="4"/>
+        <path d="M9 14H87M9 29H87M9 44H87M28 9V46M48 9V46M68 9V46" stroke="#cacbcb"/>
+        <path d="M10 36 27 30 46 35 64 29 85 32" fill="none" stroke="#838486" stroke-width="1.5" stroke-dasharray="3 3"/>
+        <path d="M10 36 27 24 46 28 64 15 85 9" fill="none" stroke="#339cff" stroke-width="2.2"/>
+        <circle cx="85" cy="9" r="3.6" fill="#f3883b" stroke="#94582f"/>
+        <path d="M1 49H95" stroke="#838486"/>
+        <circle cx="48" cy="53.5" r="1.5" stroke="none" fill="#838486"/>
       </g>
-      <g id="geo-query">
-        <path d="M13 13H38V32H33V38L25 32H13Z" fill="#daedff"/>
-        <path d="M2 3H28V23H14L7 29V23H2Z" fill="#ffffff"/>
-        <path d="M11 10C11 5 20 5 19 11Q19 13 15 14V15M15 18V18.4M24 27H32"/>
+    </g>
+    <g id="geo-media" class="art">
+      <g transform="matrix(.96 .23 -.47 .68 39 2)">
+        <path d="M0 85H72V0L75 3V89H3Z" fill="#efefef"/>
+        <path d="M0 0H72V85H0Z"/>
+        <path d="M8 12H43" stroke="#2a6eae" stroke-width="3"/>
+        <path d="M8 21H63M8 28H52M8 71H40M8 77H31" stroke="#cacbcb"/>
+        <path d="M8 35H63V64H8Z" fill="#f1f8ff" stroke="#b6dbff"/>
+        <circle cx="21" cy="43" r="4" fill="#f3883b" stroke="none"/>
+        <path d="M8 64 28 48 38 53 48 42 63 54V64Z" fill="#b6dbff" stroke="#2a6eae"/>
       </g>
-      <g id="geo-user">
-        <circle cx="14" cy="13" r="6" fill="#daedff"/>
-        <path d="M3 34V31Q3 23 14 23T25 31V34Z" fill="#ffffff"/>
-        <path d="M24 5H38V17H31L26 21V17H24Z" fill="#daedff"/>
-        <path d="M28 10H34M28 13H31"/>
+      <g transform="matrix(1 .22 0 1 52 32)">
+        <path d="M0 0 4 -3H57L54 0V39H0Z" fill="#efefef"/>
+        <rect width="55" height="39" rx="3" fill="#daedff" stroke="#2a6eae"/>
+        <path d="M22 10 36 19 22 28Z" fill="#2a6eae" stroke="none"/>
+        <path d="M5 34H49" stroke="#b6dbff"/>
+        <path d="M5 34H23" stroke="#2a6eae" stroke-width="1.8"/>
       </g>
-      <g id="geo-radar">
-        <circle cx="20" cy="20" r="17" fill="#ffffff"/>
-        <circle cx="20" cy="20" r="10" stroke="#b6dbff"/>
-        <path d="M20 20V3A17 17 0 0 1 35 12Z" fill="#daedff"/>
-        <circle cx="20" cy="20" r="2" fill="#2a6eae"/>
-        <circle cx="12" cy="25" r="2.4" fill="#339cff"/>
-        <circle cx="27" cy="12" r="2.4" fill="#f3883b" stroke="#94582f"/>
+    </g>
+    <g id="geo-book" class="art">
+      <g transform="matrix(.96 .23 -.45 .68 37 4)">
+        <path d="M0 0H76L82 8V97H6L0 89Z" fill="#daedff"/>
+        <path d="M0 0H76L80 5V94H4L0 89Z" fill="#ffffff"/>
+        <path d="M0 0H76V89H0Z" fill="#f1f8ff"/>
+        <path d="M0 0H8V89H0Z" fill="#b6dbff" stroke="#2a6eae"/>
+        <path d="M18 17H62M18 24H44" stroke="#2a6eae" stroke-width="2.5"/>
+        <path d="M18 35H63M18 41H55M18 47H60" stroke="#cacbcb"/>
+        <path d="M18 76V65H24V76ZM29 76V60H35V76ZM40 76V54H46V76Z" stroke="none" fill="#339cff"/>
       </g>
-      <g id="geo-compare">
-        <path d="M3 35H37M6 30V16H12V30ZM17 30V5H23V30ZM28 30V11H34V30Z" fill="#ffffff"/>
-        <path d="M17 30V5H23V30Z" fill="#b6dbff"/>
+      <circle cx="87" cy="61" r="15" stroke="#2a6eae" fill="#daedff"/>
+      <path d="M80 61 85 66 95 55" fill="none" stroke="#2a6eae" stroke-width="2.3"/>
+    </g>
+    <g id="geo-data" class="art" stroke="#2a6eae">
+      <g stroke="#2a6eae">
+        <path d="M4 13V49A32 10 0 0 0 68 49V13Z" fill="#daedff"/>
+        <path d="M4 25V37A32 10 0 0 0 68 37V25A32 10 0 0 1 4 25Z" fill="#f1f8ff"/>
+        <ellipse cx="36" cy="13" rx="32" ry="10" fill="#ffffff"/>
+        <ellipse cx="36" cy="13" rx="22" ry="5.7" fill="#daedff" stroke="none"/>
+        <path d="M12 25 17 27M12 37 17 39M12 49 17 51" stroke-width="2.2"/>
       </g>
-      <g id="geo-test">
-        <path d="M13 4H27M16 4V15L5 31Q2 36 9 36H31Q38 36 35 31L24 15V4" fill="#ffffff"/>
-        <path d="M11 23Q15 20 20 23T29 23L35 31Q38 36 31 36H9Q2 36 5 31Z" fill="#daedff"/>
-        <circle cx="17" cy="29" r="1.3" fill="#339cff"/>
-        <circle cx="25" cy="17" r="1.2" fill="#2a6eae"/>
-      </g>
-      <g id="geo-verify">
-        <path d="M5 4H24L31 11V36H5Z" fill="#ffffff"/>
-        <path d="M24 4V11H31M11 13H18M11 19H22M11 25H15"/>
-        <circle cx="28" cy="27" r="10" fill="#daedff"/>
-        <path d="M23 27L27 31L33 23"/>
-      </g>
-      <g id="geo-tune">
-        <path d="M4 9H36M4 20H36M4 31H36"/>
-        <circle cx="13" cy="9" r="4" fill="#ffffff"/>
-        <circle cx="27" cy="20" r="4" fill="#b6dbff"/>
-        <circle cx="17" cy="31" r="4" fill="#ffffff"/>
-      </g>
-      <g id="geo-monitor" class="art">
-        <g transform="matrix(1 .2 0 1 8 1)">
-          <path d="M40 53V65L29 70 59 70 66 66 53 64V53Z" fill="#efefef"/>
-          <path d="M0 1 5 -2H96Q100 -2 100 2V54L96 58H0Z" fill="#efefef"/>
-          <rect width="96" height="58" rx="4"/>
-          <path d="M9 14H87M9 29H87M9 44H87M28 9V46M48 9V46M68 9V46" stroke="#cacbcb"/>
-          <path d="M10 36 27 30 46 35 64 29 85 32" fill="none" stroke="#838486" stroke-width="1.5" stroke-dasharray="3 3"/>
-          <path d="M10 36 27 24 46 28 64 15 85 9" fill="none" stroke="#339cff" stroke-width="2.2"/>
-          <circle cx="85" cy="9" r="3.6" fill="#f3883b" stroke="#94582f"/>
-          <path d="M1 49H95" stroke="#838486"/>
-          <circle cx="48" cy="53.5" r="1.5" stroke="none" fill="#838486"/>
+    </g>
+  </defs>
+  <rect width="1120" height="854" fill="#fff"/>
+  <g id="geo-figure">
+    <g id="header">
+      <text x="40" y="50" class="title">数据驱动的 GEO 扁平化策略架构</text>
+      <path class="line" d="M624 43h35" marker-end="url(#geo-tip)"/>
+      <text x="671" y="49" class="blue">正向驱动</text>
+      <path class="back" d="M762 43h35" marker-end="url(#geo-back)"/>
+      <text x="809" y="49" class="warm">反向驱动</text>
+      <text x="1080" y="48" class="id" text-anchor="end">V6.0  /  GEO-ARCH-01</text>
+      <path d="M40 70H1080" stroke="#d6e1eb"/>
+    </g>
+
+    <!-- 两个入口分别保留原始依据。 -->
+    <g id="inputs">
+      <rect class="card" x="40" y="146" width="380" height="82" rx="13"/>
+      <use xlink:href="#geo-folder" class="glyph" transform="translate(69 164) scale(1.15)"/>
+      <text x="139" y="181" class="label">品牌与资料</text>
+      <text x="139" y="207" class="note">品牌档案、资料原件与事实核验</text>
+
+      <rect class="card" x="460" y="146" width="380" height="82" rx="13"/>
+      <use xlink:href="#geo-query" class="glyph" transform="translate(489 164) scale(1.15)"/>
+      <text x="559" y="181" class="label">提问与采集</text>
+      <text x="559" y="207" class="note">问题仿真、选题与多平台采集</text>
+      <path class="line" d="M230 228v11q0 8 8 8H642q8 0 8-8v-11"/>
+      <path class="line" d="M300 247v23" marker-end="url(#geo-tip)"/>
+    </g>
+
+    <g id="facts">
+      <rect x="40" y="272" width="520" height="108" rx="14" fill="#113c62"/>
+      <use xlink:href="#geo-data" transform="translate(59 296) scale(.93)"/>
+      <text x="148" y="309" class="label" style="fill:white">项目事实数据库</text>
+      <text x="148" y="337" style="fill:#f1f8ff">资料原件、原问、平台检索词、原答与引用</text>
+      <text x="148" y="362" class="small" style="fill:#b9daf5">保留各批次原始记录，回答中的说法仍需核验</text>
+      <path class="line" d="M560 326h50" marker-end="url(#geo-tip)"/>
+      <path class="line" d="M300 380v52" marker-end="url(#geo-tip)"/>
+      <text x="314" y="412" class="blue">主样本、对照与补充分列</text>
+    </g>
+
+    <g id="monitoring">
+      <rect x="612" y="272" width="228" height="108" rx="14" class="card"/>
+      <use xlink:href="#geo-monitor" transform="translate(630 279) scale(.48)"/>
+      <text x="698" y="315" class="label">GEO 监测</text>
+      <text x="726" y="345" class="center note">保存快照，对比同题表现</text>
+      <text x="726" y="367" class="center small">只读已有观测</text>
+      <path class="line" d="M639 380v52" marker-end="url(#geo-tip)"/>
+      <text x="628" y="412" text-anchor="end" class="blue">按需读取快照</text>
+      <path class="back" d="M810 380v52" marker-end="url(#geo-back)"/>
+      <text x="797" y="412" text-anchor="end" class="warm">缺少可比样本</text>
+    </g>
+
+    <!-- 方向之间无顺序关系。黑板共享成果，研究各自锁定输入。 -->
+    <g id="research">
+      <rect x="40" y="434" width="800" height="226" rx="16" fill="#f0f7ff" stroke="#83b7e4" stroke-width="1.5"/>
+      <text x="64" y="470" class="label blue" style="font-size:24px">GEO 研究</text>
+      <text x="210" y="469" class="blue" style="font-size:18px">各方向可独立开展，也可组合</text>
+      <text x="814" y="469" class="blue" style="font-size:18px" text-anchor="end">多 Agent 协同与迭代训练</text>
+      <path d="M64 487H816M64 608H816" stroke="#c3dbf1"/>
+
+      <g id="directions" class="center">
+        <g transform="translate(110 0)">
+          <use xlink:href="#geo-user" class="glyph" x="-20" y="498"/>
+          <rect class="version-bg" x="24" y="501" width="34" height="22" rx="7"/>
+          <text class="version" x="41" y="517">V2</text>
+          <text y="562" class="bold">提问洞察</text>
+          <text y="586" class="small">用户想问什么</text>
+        </g>
+        <g transform="translate(232 0)">
+          <use xlink:href="#geo-radar" class="glyph" x="-20" y="498"/>
+          <rect class="version-bg" x="24" y="501" width="34" height="22" rx="7"/>
+          <text class="version" x="41" y="517">V3</text>
+          <text y="562" class="bold">AI 召回</text>
+          <text y="586" class="small">何时提及品牌</text>
+        </g>
+        <g transform="translate(354 0)">
+          <use xlink:href="#geo-compare" class="glyph" x="-20" y="498"/>
+          <rect class="version-bg" x="24" y="501" width="34" height="22" rx="7"/>
+          <text class="version" x="41" y="517">V1</text>
+          <text y="562" class="bold">品牌与竞品</text>
+          <text y="586" class="small">谁更常被推荐</text>
+        </g>
+        <g transform="translate(476 0)">
+          <use xlink:href="#geo-verify" class="glyph" x="-20" y="498"/>
+          <rect class="version-bg" x="24" y="501" width="34" height="22" rx="7"/>
+          <text class="version" x="41" y="517">V2</text>
+          <text y="562" class="bold">信源研究</text>
+          <text y="586" class="small">引用哪些来源</text>
+        </g>
+        <g transform="translate(598 0)">
+          <use xlink:href="#geo-tune" class="glyph" x="-20" y="498"/>
+          <rect class="version-bg" x="24" y="501" width="34" height="22" rx="7"/>
+          <text class="version" x="41" y="517">V3</text>
+          <text y="562" class="bold">优化策略</text>
+          <text y="586" class="small">优先改什么</text>
+        </g>
+        <g id="extension" transform="translate(738 0)">
+          <rect x="-65" y="495" width="152" height="105" rx="12" fill="#fff" stroke="#639ccc" stroke-width="1.5" stroke-dasharray="5 4"/>
+          <use xlink:href="#geo-test" class="glyph" x="-20" y="498"/>
+          <rect class="version-bg" x="24" y="501" width="34" height="22" rx="7"/>
+          <text class="version" x="41" y="517">V1</text>
+          <text y="562" class="bold blue">专项拓展研究</text>
+          <text y="586" class="small blue">按需增设研究方向</text>
+          <g fill="#397ab2">
+            <circle cx="60" cy="555" r="2.4"/><circle cx="68" cy="555" r="2.4"/><circle cx="76" cy="555" r="2.4"/>
+          </g>
         </g>
       </g>
-      <g id="geo-media" class="art">
-        <g transform="matrix(.96 .23 -.47 .68 39 2)">
-          <path d="M0 85H72V0L75 3V89H3Z" fill="#efefef"/>
-          <path d="M0 0H72V85H0Z"/>
-          <path d="M8 12H43" stroke="#2a6eae" stroke-width="3"/>
-          <path d="M8 21H63M8 28H52M8 71H40M8 77H31" stroke="#cacbcb"/>
-          <path d="M8 35H63V64H8Z" fill="#f1f8ff" stroke="#b6dbff"/>
-          <circle cx="21" cy="43" r="4" fill="#f3883b" stroke="none"/>
-          <path d="M8 64 28 48 38 53 48 42 63 54V64Z" fill="#b6dbff" stroke="#2a6eae"/>
-        </g>
-        <g transform="matrix(1 .22 0 1 52 32)">
-          <path d="M0 0 4 -3H57L54 0V39H0Z" fill="#efefef"/>
-          <rect width="55" height="39" rx="3" fill="#daedff" stroke="#2a6eae"/>
-          <path d="M22 10 36 19 22 28Z" fill="#2a6eae" stroke="none"/>
-          <path d="M5 34H49" stroke="#b6dbff"/>
-          <path d="M5 34H23" stroke="#2a6eae" stroke-width="1.8"/>
-        </g>
+      <text x="64" y="640" class="blue bold">共享黑板</text>
+      <text x="159" y="639" class="note">按适用范围选用成果，引用时锁定具体版本</text>
+      <path d="M503 623v20" stroke="#adcbe7"/>
+      <text x="814" y="639" class="note" text-anchor="end">每次研究单独锁定证据范围和判读版本</text>
+      <path class="line" d="M440 660v20"/>
+      <path class="line" d="M440 680H240q-10 0-10 10v12" marker-end="url(#geo-tip)"/>
+      <path class="line" d="M440 680H640q10 0 10 10v12" marker-end="url(#geo-tip)"/>
+    </g>
+
+    <g id="outputs">
+      <rect x="40" y="704" width="380" height="96" rx="13" class="card"/>
+      <use xlink:href="#geo-media" transform="translate(60 722) scale(.68)"/>
+      <text x="157" y="734" class="label">内容生产</text>
+      <text x="157" y="759" class="note">面向平台的图文与视频</text>
+      <text x="157" y="783" class="warm small">文案缺少品牌证明</text>
+
+      <rect x="460" y="704" width="380" height="96" rx="13" class="card"/>
+      <use xlink:href="#geo-book" transform="translate(482 721) scale(.68)"/>
+      <text x="577" y="734" class="label">交付中心</text>
+      <text x="577" y="759" class="note">面向客户的简报与报告</text>
+      <text x="577" y="783" class="warm small">报告缺少某平台的原答</text>
+    </g>
+    <!-- 橙线自下而上。先用现有证据，仅将未解决的缺口送回相应入口。 -->
+    <g id="evidence-review">
+      <path class="back" d="M230 800v12q0 12 12 12h720q12 0 12-12V609q0-12-12-12H843" marker-end="url(#geo-back)"/>
+      <path class="back" d="M650 800v24"/>
+      <circle class="port" cx="230" cy="800" r="3.6"/>
+      <circle class="port" cx="650" cy="800" r="3.6"/>
+      <g class="center">
+        <rect x="866" y="639" width="216" height="141" rx="14" fill="#fff6ed" stroke="#f3c59f"/>
+        <text x="974" y="673" class="label warm">回到研究</text>
+        <text x="974" y="703" class="warm">先查已有资料与原答</text>
+        <path d="M886 718h176" stroke="#efd1b4"/>
+        <text x="974" y="742" class="small warm">已有证据够用时</text>
+        <text x="974" y="764" class="small warm">复核判读或重算指标</text>
       </g>
-      <g id="geo-book" class="art">
-        <g transform="matrix(.96 .23 -.45 .68 37 4)">
-          <path d="M0 0H76L82 8V97H6L0 89Z" fill="#daedff"/>
-          <path d="M0 0H76L80 5V94H4L0 89Z" fill="#ffffff"/>
-          <path d="M0 0H76V89H0Z" fill="#f1f8ff"/>
-          <path d="M0 0H8V89H0Z" fill="#b6dbff" stroke="#2a6eae"/>
-          <path d="M18 17H62M18 24H44" stroke="#2a6eae" stroke-width="2.5"/>
-          <path d="M18 35H63M18 41H55M18 47H60" stroke="#cacbcb"/>
-          <path d="M18 76V65H24V76ZM29 76V60H35V76ZM40 76V54H46V76Z" stroke="none" fill="#339cff"/>
-        </g>
-        <circle cx="87" cy="61" r="15" stroke="#2a6eae" fill="#daedff"/>
-        <path d="M80 61 85 66 95 55" fill="none" stroke="#2a6eae" stroke-width="2.3"/>
+
+      <path class="back" d="M840 463h122q12 0 12-12V126q0-12-12-12H242q-12 0-12 12v17" marker-end="url(#geo-back)"/>
+      <circle class="port" cx="840" cy="463" r="3.6"/>
+      <path class="back" d="M650 114v29" marker-end="url(#geo-back)"/>
+      <text x="230" y="102" class="warm center">缺品牌证明，补充资料原件</text>
+      <text x="650" y="102" class="warm center">缺平台观测，授权后补问、补采或复测</text>
+      <rect x="866" y="218" width="216" height="141" rx="14" fill="#fff6ed" stroke="#f3c59f"/>
+      <g class="center">
+        <text x="974" y="252" class="label warm">仍有缺口</text>
+        <text x="974" y="282" class="warm">只补缺少的证据</text>
+        <path d="M886 297h176" stroke="#efd1b4"/>
+        <text x="974" y="321" class="small warm">入库后复核相关结论</text>
+        <text x="974" y="343" class="small warm">已签发报告保留原版</text>
       </g>
-      <g id="geo-data" class="art" stroke="#2a6eae">
-        <g stroke="#2a6eae">
-          <path d="M4 13V49A32 10 0 0 0 68 49V13Z" fill="#daedff"/>
-          <path d="M4 25V37A32 10 0 0 0 68 37V25A32 10 0 0 1 4 25Z" fill="#f1f8ff"/>
-          <ellipse cx="36" cy="13" rx="32" ry="10" fill="#ffffff"/>
-          <ellipse cx="36" cy="13" rx="22" ry="5.7" fill="#daedff" stroke="none"/>
-          <path d="M12 25 17 27M12 37 17 39M12 49 17 51" stroke-width="2.2"/>
-        </g>
-      </g>
-    </defs>
-    <rect x="-24" y="-17" width="784" height="678" fill="#ffffff"/>
-<g id="geo-figure">
-<text x="5" y="26" class="heading" text-anchor="start" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="21px" font-weight="650" letter-spacing="0.4px">数据驱动的 GEO 扁平化策略架构</text>
-<path d="M464 21h29" class="line" marker-end="url(#geo-tip)" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
-<text x="500" y="26" class="tag" text-anchor="start" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#2a6eae" font-size="13px" font-weight="500" letter-spacing="normal">正向驱动</text>
-<path d="M572 21h29" class="line return" marker-end="url(#geo-back)" stroke="#f3883b" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5px, 5px" fill="none"/>
-<text x="608" y="26" class="why" text-anchor="start" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#94582f" font-size="13px" font-weight="500" letter-spacing="normal">反向驱动</text>
-<use href="#geo-folder" class="glyph" transform="translate(67 54) scale(1)" stroke="#2a6eae" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none" xlink:href="#geo-folder"/>
-<text x="120" y="81" class="module" text-anchor="start" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="18px" font-weight="650" letter-spacing="normal">品牌与资料</text>
-<path d="M156 99V115" class="line" marker-end="none" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
-<use href="#geo-query" class="glyph" transform="translate(379 54) scale(1)" stroke="#2a6eae" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none" xlink:href="#geo-query"/>
-<text x="432" y="81" class="module" text-anchor="start" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="18px" font-weight="650" letter-spacing="normal">提问与采集</text>
-<path d="M468 99V115" class="line" marker-end="none" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
-<path d="M156 115H468" class="line" marker-end="none" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
-<path d="M312 115V135" class="line" marker-end="url(#geo-tip)" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
-<rect x="54" y="140" width="516" height="75" rx="15" fill="#f1f8ff" stroke="#b6dbff" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
-<use href="#geo-data" transform="translate(102 152) scale(0.83)" stroke="#838486" stroke-width="1.05px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="#ffffff" xlink:href="#geo-data"/>
-<text x="178" y="170" class="band" text-anchor="start" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#2a6eae" font-size="20px" font-weight="650" letter-spacing="normal">事实数据库</text>
-<text x="287" y="169" class="tag" text-anchor="start" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#2a6eae" font-size="13px" font-weight="500" letter-spacing="normal">保留原生记录</text>
-<text x="178" y="197" class="detail" text-anchor="start" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">品牌原件 · 用户原问 · 平台检索词 · 原始回答 · 引用来源</text>
-<path d="M312 215V247" class="line" marker-end="url(#geo-tip)" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
-<rect x="3" y="253" width="618" height="164" rx="18" fill="#f1f8ff" stroke="#b6dbff" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
-<text x="173" y="285" class="band" text-anchor="start" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#2a6eae" font-size="20px" font-weight="650" letter-spacing="normal">GEO 研究</text>
-<text x="451" y="284" class="desc" text-anchor="end" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="14px" font-weight="400" letter-spacing="normal">策略并列，按需组合</text>
-<path d="M287 269v18" stroke="#b6dbff" fill="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
-<use href="#geo-user" class="glyph" transform="translate(35.5 306) scale(0.9)" stroke="#2a6eae" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none" xlink:href="#geo-user"/>
-<text x="53.5" y="366" class="strategy" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="16px" font-weight="650" letter-spacing="normal">提问洞察</text>
-<text x="53.5" y="389" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">识别用户意图</text>
-<use href="#geo-radar" class="glyph" transform="translate(130.5 306) scale(0.9)" stroke="#2a6eae" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none" xlink:href="#geo-radar"/>
-<text x="148.5" y="366" class="strategy" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="16px" font-weight="650" letter-spacing="normal">AI 召回</text>
-<text x="148.5" y="389" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">定位召回缺口</text>
-<use href="#geo-compare" class="glyph" transform="translate(225.5 306) scale(0.9)" stroke="#2a6eae" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none" xlink:href="#geo-compare"/>
-<text x="243.5" y="366" class="strategy" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="16px" font-weight="650" letter-spacing="normal">品牌与竞品</text>
-<text x="243.5" y="389" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">对比推荐表现</text>
-<use href="#geo-test" class="glyph" transform="translate(320.5 306) scale(0.9)" stroke="#2a6eae" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none" xlink:href="#geo-test"/>
-<text x="338.5" y="366" class="strategy" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="16px" font-weight="650" letter-spacing="normal">专项研究</text>
-<text x="338.5" y="389" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">验证问法影响</text>
-<use href="#geo-verify" class="glyph" transform="translate(415.5 306) scale(0.9)" stroke="#2a6eae" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none" xlink:href="#geo-verify"/>
-<text x="433.5" y="366" class="strategy" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="16px" font-weight="650" letter-spacing="normal">证据复核</text>
-<text x="433.5" y="389" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">追溯引用来源</text>
-<use href="#geo-tune" class="glyph" transform="translate(510.5 306) scale(0.9)" stroke="#2a6eae" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none" xlink:href="#geo-tune"/>
-<text x="528.5" y="366" class="strategy" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="16px" font-weight="650" letter-spacing="normal">优化策略</text>
-<text x="528.5" y="389" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">确定优化动作</text>
-<circle cx="587" cy="360" r="3" fill="#2a6eae" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
-<circle cx="597" cy="360" r="3" fill="#2a6eae" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
-<circle cx="607" cy="360" r="3" fill="#2a6eae" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
-<path d="M312 435H520" class="line" marker-end="none" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
-<path d="M312 417V435" class="line" marker-end="none" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
-<path d="M312 628H669q11 0 11 -11V392q0 -11 -11 -11H626" class="line return" marker-end="url(#geo-back)" stroke="#f3883b" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5px, 5px" fill="none"/>
-<path d="M621 283H669q11 0 11 -11V86q0 -11 -11 -11H536" class="line return" marker-end="url(#geo-back)" stroke="#f3883b" stroke-width="1.8px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5px, 5px" fill="none"/>
-<circle cx="621" cy="283" r="3.2" class="port" stroke="#f3883b" stroke-width="1.8px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#ffffff"/>
-<use href="#geo-monitor" transform="translate(59.449999999999996 461) scale(0.81)" stroke="#838486" stroke-width="1.05px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="#ffffff" xlink:href="#geo-monitor"/>
-<text x="104" y="554" class="module" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="18px" font-weight="650" letter-spacing="normal">GEO 监测</text>
-<text x="104" y="575" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">保存快照，查看变化</text>
-<text x="104" y="617" class="why" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#94582f" font-size="13px" font-weight="500" letter-spacing="normal">研究按需读取</text>
-<path d="M312 435V452" class="line" marker-end="url(#geo-tip)" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
-<use href="#geo-media" transform="translate(267.45 461) scale(0.81)" stroke="#838486" stroke-width="1.05px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="#ffffff" xlink:href="#geo-media"/>
-<text x="312" y="554" class="module" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="18px" font-weight="650" letter-spacing="normal">内容生产</text>
-<text x="312" y="575" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">面向平台的图文与视频</text>
-<text x="312" y="617" class="why" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#94582f" font-size="13px" font-weight="500" letter-spacing="normal">创作缺少依据</text>
-<circle cx="312" cy="628" r="3.2" class="port" stroke="#f3883b" stroke-width="1.8px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#ffffff"/>
-<path d="M520 435V452" class="line" marker-end="url(#geo-tip)" stroke="#339cff" stroke-width="1.6px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="none"/>
-<use href="#geo-book" transform="translate(475.45 461) scale(0.81)" stroke="#838486" stroke-width="1.05px" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none" fill="#ffffff" xlink:href="#geo-book"/>
-<text x="520" y="554" class="module" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#1a1c1f" font-size="18px" font-weight="650" letter-spacing="normal">交付中心</text>
-<text x="520" y="575" class="detail" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#535557" font-size="13px" font-weight="400" letter-spacing="normal">面向客户的简报与报告</text>
-<text x="520" y="617" class="why" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#94582f" font-size="13px" font-weight="500" letter-spacing="normal">报告证据不足</text>
-<circle cx="520" cy="628" r="3.2" class="port" stroke="#f3883b" stroke-width="1.8px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#ffffff"/>
-<rect x="631" y="150" width="98" height="58" rx="10" fill="#ffffff" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
-<text x="680" y="175" class="why em" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#94582f" font-size="14px" font-weight="650" letter-spacing="normal">补充提问</text>
-<text x="680" y="196" class="why" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#94582f" font-size="13px" font-weight="500" letter-spacing="normal">定向采集</text>
-<rect x="631" y="475.5" width="98" height="58" rx="10" fill="#ffffff" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none"/>
-<text x="680" y="500.5" class="why em" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#94582f" font-size="14px" font-weight="650" letter-spacing="normal">返回研究</text>
-<text x="680" y="521.5" class="why" text-anchor="middle" stroke="none" stroke-width="1px" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="none" fill="#94582f" font-size="13px" font-weight="500" letter-spacing="normal">定位关键问题</text>
-</g>
-  </svg>
+    </g>
+  </g>
+</svg>
