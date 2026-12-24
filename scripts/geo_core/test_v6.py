@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 from . import workspace as w
 
 
@@ -16,7 +16,7 @@ class Project(TestCase):
         def ask(model,q,mode,cfg):
             self.sent.append([model,q,cfg])
             return dict(answer='原文 '+q,native='fixture',trace=[dict(ok=True)])
-        self.g=SimpleNamespace(V6=True,PROJECTS=Path(temp.name)/'projects',RESEARCH_MAX_RUNS=40,
+        self.g=SimpleNamespace(V6=True,log=Mock(),PROJECTS=Path(temp.name)/'projects',RESEARCH_MAX_RUNS=40,
             DEFAULT_PLATFORMS=['qwen/q','ark/a','deepseek/d'],jsonl_rows=lambda _:[],list_sources=lambda _:[],
             research_native=ask,research_citations=lambda a,r:[])
         stub=patch.object(w,'kick')
@@ -71,4 +71,59 @@ class Project(TestCase):
         with w.db() as c:
             self.assertEqual(c.execute("SELECT count(*) FROM tasks").fetchone()[0],2)
             self.assertFalse(c.execute("SELECT 1 FROM sqlite_master WHERE name='stages'").fetchone())
+
+
+    def test_matrix(self):
+        self.cmd('manual',texts=['哪家比较好'+str(i) for i in range(6)],models=self.g.DEFAULT_PLATFORMS[:2])
+        self.cmd('start',**self.start())
+        provider=self.g.research_native
+        def ask(model,q,mode,cfg):
+            if model=='ark/a' and q.endswith('1'):
+                raise ValueError('模拟失败')
+            return provider(model,q,mode,cfg)
+        with patch.object(self.g,'research_native',ask):
+            w.drain(self.p.name)
+        s=self.read()
+        self.assertEqual(len(s['answers']),11)
+        m=s['manifests'][0]
+        self.cmd('matrix',manifest=m['id'],matrix={m['rows'][0]['id']:self.models})
+        self.assertEqual(self.start()['calls'],1)
+        self.cmd('start',**self.start())
+        w.drain(self.p.name)
+        missing=[j['id'] for j in s['cells'] if j['state']=='failed']
+        self.cmd('retry',ids=missing,calls=1)
+        w.drain(self.p.name)
+        self.cmd('repeat',id=next(iter(s['answers'])),calls=1)
+        w.drain(self.p.name)
+        a=self.read()
+        self.assertEqual(len(a['answers']),14)
+        self.assertEqual(sum(r['batchId']==m['id'] and r['kind']=='collect' for r in a['answers'].values()),12)
+        self.assertEqual(sum(bool(j.get('retryOf')) for j in a['cells']),1)
+
+    def test_sim(self):
+        from .test_question_skill import QuestionStudy
+        self.sid=self.p.name
+        self.load=self.read
+        self.cmd('questions',count=5,calls=7)
+        s=QuestionStudy.work(self)
+        cfg=w.simulation.initial(s)
+        def base(plan):
+            return [x['id'] for x in plan['rows'] if x['base']]
+        def preview():
+            return self.cmd('simPreview',config=cfg)['plan']
+        original=base(preview())
+        cfg['targets'][0]['weight']=8
+        self.assertEqual(base(preview()),original)
+        cfg.update(base=0,diagnostic=2,models=self.models)
+        self.cmd('simSave',config=cfg,expected=preview()['simulationHash'])
+        self.cmd('start',**self.start())
+        w.drain(self.sid)
+        cfg['seed']+=1
+        self.cmd('simSave',config=cfg,expected=preview()['simulationHash'])
+        self.assertEqual(len(self.read()['manifests']),2)
+        self.assertEqual(len(self.read()['answers']),2)
+        self.cmd('simRefresh',part='audit',calls=2)
+        QuestionStudy.work(self)
+        self.assertEqual(self.read()['working'],2)
+        self.assertEqual(len(self.read()['answers']),2)
 

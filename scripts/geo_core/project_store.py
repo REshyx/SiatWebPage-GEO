@@ -115,6 +115,8 @@ def save(c,s,msg):
     if msg:
         c.execute('INSERT INTO events(project_id,at,data) VALUES(?,?,?)',(pid,now(),msg))
     revision(c,pid,'profile',pid,{k:s.get(k) for k in PROFILE},actor)
+    if s['pool'] and (not s.get('questionSkill') or s['questionSkill'].get('review')):
+        revision(c,pid,'pool',str(s['working']),{k:s.get(k) for k in ('raw','pool','questionSkill','profileRev')},actor)
     for i,j in enumerate(s['cells']):
         c.execute("""INSERT INTO jobs VALUES(?,?,?,?,?,?) ON CONFLICT(project_id,id) DO UPDATE SET
                      state=excluded.state,position=excluded.position,body=excluded.body
@@ -129,6 +131,7 @@ def save(c,s,msg):
                       (pid,k,a.get('batchId'),a['qid'],a['kind'],a.get('parent'),a['model'],a['at'],dump(body)))
         revision(c,pid,'judgment',k,{f:v for f,v in a.items() if f in MARKS},actor)
     for m in s['manifests']:
+        m.setdefault('profileRev',s['profileRev'])
         if 'started' in m:
             c.execute('INSERT OR IGNORE INTO batches VALUES(?,?,?,?,?,?)',
                       (pid,m['id'],m['started'],m.get('name',''),m['hash'],dump(m)))
@@ -218,6 +221,23 @@ def command(w,c,p,s,b):
     elif a=='manual':
         m=manual(w,s,b)
         s['manifests'].append(m)
+    elif a=='matrix':
+        old=next((m for m in s['manifests'] if m['id']==b.get('manifest')),None)
+        checked(old,'题单已变化')
+        matrix=b.get('matrix')
+        allq={r['id'] for r in old['rows']}
+        checked(isinstance(matrix,dict) and set(matrix)<=allq and matrix,'请选择范围内的题目')
+        for models in matrix.values():
+            checked(isinstance(models,list) and models and len(set(models))==len(models)
+                    and set(models)<=set(old['models']),'平台不在原题单中')
+        m=deepcopy(old)
+        m.pop('started',None)
+        m.update(id=new_id('plan'),at=now(),matrix=matrix,originManifest=old['id'],
+                 name=w.suite.line(b,'name',70) or '定向补采',purpose='supplement' if old.get('started') else old.get('purpose','initial'),
+                 rows=[r for r in m['rows'] if r['id'] in matrix],calls=sum(map(len,matrix.values())))
+        m['batches']=[kept for group in old['batches'] if (kept:=[q for q in group if q in matrix])]
+        m['hash']=plan_hash(m)
+        s['manifests'].append(m)
     elif a=='start':
         w.guard_wave(s)
         start(w,s,b)
@@ -270,6 +290,8 @@ def reduce(w,c,p,s,b):
     begin=len(s['cells'])
     if a not in ('pause','resume','cancel','resolve','prioritize','countEvidence','manual','simPreview'):
         w.guard_wave(s)
+    if a=='questions':
+        b=dict(b,questionMode='research-v1')
     if command(w,c,p,s,b):
         pass
     elif a in w.simulation.ACTIONS:

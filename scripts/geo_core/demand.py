@@ -364,6 +364,13 @@ def handoff(w,c,p,s,b):
                          origin='顾问修订' if edited else orig['origin'] if orig else '顾问',named=study.named(s,text),
                          intent=group['business'][:22],phase='诊断',task=orig.get('task','待核') if orig else '待核',
                          base=False,diagnostic=True,prob=None,score=1,why=why,members=[id]))
+    if s.get('v6'):
+        m=w.ps.freeze(w,s,dict(b,purpose='supplement',name=b.get('title') or '诊断补采'),rows,'提问洞察 · 目的性诊断')
+        checked(b.get('expected')==m['calls'],'预计次数不一致')
+        m['demand']=d['id']
+        s['manifests'].append(m)
+        s.setdefault('demandLinks',[]).append(dict(batch=m['id'],version=d['id'],at=now(),name=m['name'],calls=m['calls']))
+        return s
     t=suite.fork(w,p,s,dict(op='fork',taskName=line(b.get('title'),100)))
     t.update(pool=rows,taskGroup='提问洞察 · 诊断补采',fromDemand=dict(stage=s['id'],version=d['id'],title=d['goal']))
     manifest=w.freeze_plan(t,b,deepcopy(rows),rows,[],20261216,dict(design='提问洞察 · 目的性诊断',demand=d['id']))
@@ -381,8 +388,12 @@ def view(w,c,s,version):
     groups,frames=table(d)
     links=[]
     for x in s.get('demandLinks',[]):
-        t=w.get(c,x['stage'],s['project'])
-        m=t['manifests'][-1]
+        if s.get('v6'):
+            m=next(y for y in s['manifests'] if y['id']==x['batch'])
+            t=dict(s,manifests=[m],answers={k:a for k,a in s['answers'].items() if a.get('batchId')==x['batch']})
+        else:
+            t=w.get(c,x['stage'],s['project'])
+            m=t['manifests'][-1]
         codes=brand.publication.codes(t)
         original={codes[k]:a for k,a in t['answers'].items() if a['kind']=='collect' and not a.get('truncated')}
         answers=[dict(a,preview=original[a['code']]['answer'][:145],refs=len(original[a['code']]['refs'])) for a in brand.reader(t)]

@@ -370,7 +370,7 @@
     if(questions&&(s.raw.length||s.pool.length||s.questionSkill))return questions.pool();
     if(!s.brief)return card('还需要一段业务简述',note('可以手写简述，也可以先让模型根据现有资料梳理业务。')+btn('tab','前往品牌档案',true,'scope'));
     const sim=s.pool.filter(x=>x.origin==='模拟');
-    let h=!s.raw.length&&!live()&&!s.questionSkill?card('问题仿真 · V5.3',field('count','每家生成 5 至 40 条',s.count,'number')+
+    let h=!s.raw.length&&!live()&&!s.questionSkill?card('问题仿真 · 需求、出题、归纳与复核',field('count','每家生成 5 至 40 条',s.count,'number')+
       note('先推演需求，三家模型分别模拟首问，再归纳、查漏与交叉复核。题池生成后可调研究权重、拆并题簇、锁题和补题。采集另行确认。')+
       '<div class="st-row">'+btn('researchQuestions','开始提问研究 · 7 次',true)+'</div>'):'';
     h+=researchInfo(s.questionSkill);
@@ -391,11 +391,18 @@
       '<div class="st-row"><label>千问<select id="st-manualQ">'+thinkingOptions(last?.qwenSearch)+'</select></label><label>豆包<select id="st-manualA">'+opt('ai_search','豆包助手联网')+opt('web_search','原搜索',last?.arkSearch==='web_search')+'</select></label></div>'+
       btn('manual','保存题单并预演',true)+note('保存和预演均不发出请求。'));
   }
+  function matrix(m){
+    return '<details class="st-card"><summary>'+esc(m.name||'选题')+' · '+m.rows.length+' 题 · '+m.calls+' 次 · '+esc(m.started?'按题补采':'调整平台范围')+'</summary>'+
+      m.rows.map(r=>'<div class="st-line">'+esc(r.text)+'<div class="st-row">'+m.models.map(model=>{
+        const a=answers().find(x=>x.batchId===m.id&&x.qid===r.id&&x.kind==='collect'&&x.model===model);
+        return '<label><input type="checkbox" data-mid="'+esc(m.id)+'" data-qid="'+esc(r.id)+'" value="'+esc(model)+'" '+(!m.started&&(m.matrix?.[r.id]||m.models).includes(model)?'checked':'')+'> '+esc(short(model))+'</label>'+(a?btn('stdEvidence',a.code+' · '+a.refN+' 引用',false,a.id):'');
+      }).join('')+'</div></div>').join('')+btn('matrix',m.started?'预演勾选的补采位置':'另存勾选范围',false,m.id)+'</details>';
+  }
   function collection(){
     const m=manifest(),e=s.estimate;
     return (e?card((m.name||'仿真题单')+' · '+e.calls+' 次请求',note(e.scope)+'<ol>'+m.rows.map(r=>'<li>'+esc(r.text)+note((m.matrix?.[r.id]||m.models).map(short).join(' · '))+'</li>').join('')+'</ol>'+
       note('题单摘要 '+e.seal.slice(0,16)+' · 仅授权以上位置，失败后单独确认重试。')+btn('v6Start','确认采集 · '+e.calls+' 次',true)+btn('tab','调整问题',false,'pool')):card('选择采集问题',btn('tab','前往问题仿真',false,'pool')))+
-      specified()+card('采集批次',s.batches.slice().reverse().map(b=>'<p>'+esc(b.name)+' · '+b.count+' 题 · '+b.calls+' 次 · '+esc(shortStampQ(b.at))+'</p>').join('')+btn('tab','核对原答与引用',false,'answer'));
+      (m&&!m.started?matrix(m):'')+s.manifests.filter(x=>x.started).reverse().map(matrix).join('')+specified()+card('采集批次',s.batches.slice().reverse().map(b=>'<p>'+esc(b.name)+' · '+b.count+' 题 · '+b.calls+' 次 · '+esc(shortStampQ(b.at))+'</p>').join('')+btn('tab','核对原答与引用',false,'answer'));
   }
   function sample(){
     if(s.v6)return collection();
@@ -649,6 +656,11 @@
   async function act(a,k){
     if(a==='profile')return send(a,{profileRev:s.profileRev,brand:val('brand'),goal:val('goal'),brief:val('brief'),region:val('region'),exclude:val('exclude'),aliases:val('aliases'),files:[...selected]});
     if(a==='manual')return send(a,{texts:val('texts').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),origin:val('origin'),name:val('batchName'),models:[...dialog.querySelectorAll('[data-v6-model]:checked')].map(x=>x.dataset.v6Model),arkSearch:val('manualA'),qwenSearch:val('manualQ')},'sample');
+    if(a==='matrix'){
+      const matrix={};
+      for(const x of dialog.querySelectorAll('[data-mid]:checked'))if(x.dataset.mid===k)(matrix[x.dataset.qid]??=[]).push(x.value);
+      return send('matrix',{manifest:k,matrix,name:manifest()?.id===k&&!manifest()?.started?'自选平台':'定向补采'},'sample');
+    }
     if(a==='v6Start')return send('start',{manifest:s.estimate.manifest,seal:s.estimate.seal,calls:s.estimate.calls,confirmed:true},'answer');
     if(a==='countEvidence')return send(a,{ids:Suite.filter(answers()).map(x=>x.id)});
     if(a.startsWith('dc'))return delivery.act(a,k);
@@ -747,7 +759,7 @@
       return;
     }
     if(['discover','edit'].includes(a)&&!frozen()&&JSON.stringify(picked())!==JSON.stringify([...selected]))throw Error('请先保存资料选择，再继续研究。');
-    if(a==='discover')return send(a,{web:$('st-web').checked,calls:$('st-web').checked?4:1});
+    if(a==='discover')return send(a,{web:$('st-web')?.checked||false,calls:$('st-web')?.checked||false?4:1});
     if(a==='edit')return send(a,{brief:val('brief')},'pool');
     if(a==='researchQuestions')return send('questions',{count:num('count'),questionMode:'research-v1',calls:7});
     if(a==='questions')return send(a,{count:num('count'),calls:4});

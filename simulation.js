@@ -41,7 +41,7 @@ window.Simulation53=function({stage,command,request,path,e,short,card,bar,note,l
     timer=setTimeout(async()=>{
       const current=s;
       try{
-        const data=await request(path('commands'),{action:'simPreview',stage:current.id,rev:current.rev,
+        const data=await request(path('commands'),{action:'simPreview',rev:current.rev,
           key:'preview-'+Date.now()+'-'+stamp,config:c});
         if(stamp!==seq)return;
         plan=data.plan;
@@ -91,7 +91,7 @@ window.Simulation53=function({stage,command,request,path,e,short,card,bar,note,l
       (s.questionSkill?.scope?.plan?.length?card(bar('初始研究计划')+s.questionSkill.scope.plan.map(x=>'<div class="q-sep">'+label(x.weight+' 分')+' '+e(x.target)+note(x.why)+'</div>').join('')):'');
   }
   function settings(){
-    return '<div class="sim-fields">'+inp('base','基准题',c.base,160,1)+inp('diagnostic','诊断题',c.diagnostic)+inp('seed','随机种子',c.seed,9007199254740991)+'</div>'+
+    return '<div class="sim-fields">'+inp('base','基准题',c.base,160,s.v6?0:1)+inp('diagnostic','诊断题',c.diagnostic)+inp('seed','随机种子',c.seed,9007199254740991)+'</div>'+
       '<details class="sim-settings"><summary>采集平台与档位 · '+e(c.models.map(short).join(' / ')||'请选择')+'</summary><div class="q-flex">'+
       s.models.map(k=>tick(short(k),c.models.includes(k),'data-platform="'+e(k)+'"')).join('')+'</div>'+
       menu('qwenSearch','千问思考强度',thinkingOptions(c.qwenSearch))+menu('arkSearch','豆包联网',opt('ai_search','豆包助手联网',c.arkSearch==='ai_search')+opt('web_search','原搜索',c.arkSearch==='web_search'))+'</details>';
@@ -130,7 +130,7 @@ window.Simulation53=function({stage,command,request,path,e,short,card,bar,note,l
   function paint(step,legacy){
     const i=[0,1,2,3,2][step]??0;
     const spent=s.cells.filter(j=>j.attempt&&['qScope','generate','classify','qAudit','qReview'].includes(j.kind)).length;
-    const tools=label('V5.3')+(spent?label('研究实发 '+spent+' 次'):'')+label(frozen()?'原批次已冻结':'采集前')+(s.originStage?B('parent','来源版本'):'');
+    const tools=label('问题仿真')+(spent?label('研究实发 '+spent+' 次'):'')+label(frozen()?'原批次已冻结':'采集前')+(s.originStage?B('parent','来源版本'):'');
     return '<div id="sim53">'+card(bar(s.taskName||s.brand+' · 问题仿真',tools)+'<div class="q-goal">'+e(s.goal)+'</div>'+
       '<div class="q-path">'+titles.map((x,j)=>'<button type="button" data-q52="step" data-key="'+j+'" aria-pressed="'+(j===i)+'"><b>0'+(j+1)+'</b><span>'+x+'<small '+(j===0?'id="sim-count"':'')+'>'+[covered(),s.raw.length+' 道原问',c.groups.length+' 个题簇',c.added.length+' 道人工补题'][j]+'</small></span></button>').join('')+'</div>'+
       settings()+(s.simPart?note('派生研究 · 已保留来源版本。请复核目标关联与沿用题。'+(s.simFocus?'本轮重点为'+s.simFocus:'')):'')+
@@ -246,7 +246,7 @@ window.Simulation53=function({stage,command,request,path,e,short,card,bar,note,l
       g.id=id;g.intent=intent;
       c.targets.forEach(t=>t.ids=uniq(t.ids.map(k=>k===v||k===other?id:k)));
       if(other){
-        try{await request(path('commands'),{action:'simPreview',stage:s.id,rev:s.rev,key:'edit-'+Date.now(),config:c});}
+        try{await request(path('commands'),{action:'simPreview',rev:s.rev,key:'edit-'+Date.now(),config:c});}
         catch(ex){c=next;throw ex;}
       }
     }

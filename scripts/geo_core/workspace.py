@@ -494,11 +494,12 @@ def change(c,p,s,b):
             checked(j['kind']!='review' or all(not s['answers'][k]['reviewed'] for k in j['ids']),'相关原答已复核')
             checked(j['kind']!='discover' or not s['raw'],'已冻结简述')
             checked(j['kind']!='generate' or not any(r['model']==j['model'] for r in s['raw']),'该模型已经收齐')
-            checked(j['kind']!='collect' or (j.get('manifest')==s['manifests'][-1]['id'] and not any(
-                r['kind']=='collect' and r['qid']==j['qid'] and r['model']==j['model'] for r in s['answers'].values()
+            checked(j['kind']!='collect' or ((s.get('v6') or j.get('manifest')==s['manifests'][-1]['id']) and not any(
+                r['kind']=='collect' and r['qid']==j['qid'] and r['model']==j['model'] and (not s.get('v6') or r.get('batchId')==j.get('manifest')) for r in s['answers'].values()
             )),'题单过期或已采集')
             checked(j['kind'] not in ('follow','repeat') or sum(r['kind']==j['kind'] and r.get('parent')==j.get('parent') for r in s['answers'].values())==j.get('previous',0),'已执行该补充观察')
             item=make(j['kind'],**{k:j[k] for k in ('qid','ids','model','channel','text','parent','batch','manifest','previous','target','url','needle') if k in j})
+            item['retryOf']=j['id']
             if j.get('alternate') or b.get('arkFallback') is True:
                 checked((j['kind']=='collect' or (j['kind']=='repeat' and j.get('alternate'))) and j['model'].startswith('ark/') and
                         s['manifests'][-1].get('standard') and s['manifests'][-1].get('arkSearch')=='ai_search'
@@ -827,6 +828,9 @@ def execute(s,j,log):
     if k=='classify':
         return f.classify(G,s,log)
     if k in OBS:
+        if s.get('v6'):
+            mid=j.get('manifest') or s['answers'][j['parent']]['batchId']
+            s=dict(s,manifests=[next(m for m in s['manifests'] if m['id']==mid)])
         if j.get('alternate'):
             route=dict(s['manifests'][-1],arkSearch=j['alternate'])
             r=f.answer(G,dict(s,manifests=[route]),j,log)

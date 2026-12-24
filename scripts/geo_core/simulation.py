@@ -32,6 +32,8 @@ def goals(s):
 
 def initial(s):
     m=(s['manifests'] or [{}])[-1]
+    if s.get('v6') and (not m.get('simulation') or m.get('poolRevision')!=s.get('working')):
+        m={}
     if m.get('simulation'):
         return deepcopy(m['simulation'])
     rows=m.get('rows',[])
@@ -132,7 +134,7 @@ def project(s,b):
     models=b.get('models')
     checked(isinstance(models,list) and models and all(isinstance(x,str) and x in s['models'] for x in models)
             and len(set(models))==len(models),'请选择有效采集平台')
-    config=dict(base=number(b.get('base'),1,160),diagnostic=number(b.get('diagnostic'),0,160),
+    config=dict(base=number(b.get('base'),0 if s.get('v6') else 1,160),diagnostic=number(b.get('diagnostic'),0,160),
                 seed=number(b.get('seed'),0,9007199254740991),locked=locked,excluded=excluded,added=added,
                 groups=groups,targets=targets,models=models,arkSearch=study.ark_search(b),qwenSearch=study.qwen_search(b))
     return pool,config
@@ -143,7 +145,8 @@ def choose(s,pool,b):
     n,d=b['base'],b['diagnostic']
     checked(n<=len(primary),'基准题不足，最多 %d 题。定向补题仅参与诊断'%len(primary))
     checked(n+d<=len(pool),'题量超出可用候选，请减少题数或补题')
-    base=study.sample(primary,n,0,b['seed'])
+    checked(n+d>0,'请至少选择一道题')
+    base=study.sample(primary,n,0,b['seed']) if n else []
     by={x['id']:x for x in pool}
     order=[x['id'] for x in s.get('questionSkill',{}).get('review',{}).get('priority',[]) if x['id'] in by]
     order.extend(x['id'] for x in sorted(pool,key=lambda x:-x['score']) if x['id'] not in order)
@@ -200,6 +203,9 @@ def prepare(w,s,body):
                skillHash=s.get('questionSkill',{}).get('hash'),restore=sorted(qs.excluded(s).difference(b['excluded'])&{x['id'] for x in pool}))
     checked(len(rows)*len(b['models'])<=180,'首答请求超过单批 180 次，请减少题量或平台')
     m=w.freeze_plan(s,args,rows,active,b['excluded'],b['seed'],extra)
+    if s.get('v6'):
+        m.pop('stage',None)
+        m.update(name='仿真选题',purpose='resample' if s['answers'] else 'initial',poolRevision=s['working'])
     m['simulationHash']=digest([b,rows])
     return pool,m
 
@@ -218,7 +224,7 @@ def change(w,p,s,b):
         return refresh(w,p,s,b)
     prior=(s['manifests'] or [{}])[-1]
     branch=bool(s['answers'] or any(m.get('started') for m in s['manifests']))
-    if branch and action=='simSave':
+    if branch and action=='simSave' and not s.get('v6'):
         src=s
         s=suite.fork(w,p,src,dict(op='batch',taskName=(s['brand']+' · 仿真修订 '+local_stamp())[:100]))
         for k in ('simRoot','simChecks'):
@@ -278,8 +284,12 @@ def refresh(w,p,s,b):
     checked(op in ('scope','model','classify','audit','all'),'未知刷新范围')
     old=s.get('questionSkill',{})
     checked(old or op in ('all','scope'),'历史自然题请先推演需求')
-    t=suite.fork(w,p,s,dict(op='batch',taskName=(s['brand']+' · '+dict(scope='需求复核',model='单家重出',
+    t=deepcopy(s) if s.get('v6') else suite.fork(w,p,s,dict(op='batch',taskName=(s['brand']+' · '+dict(scope='需求复核',model='单家重出',
                  classify='重归纳',audit='定向补查',all='重新仿真')[op]+' '+local_stamp())[:100]))
+    if t.get('v6'):
+        t['working']+=1
+        for key in ('simRoot','simChecks','simulationHints'):
+            t.pop(key,None)
     qs.begin(t)
     jobs=[]
     q=t['questionSkill']
