@@ -73,7 +73,7 @@ def create(w,p,name):
     pid=p.name
     s=w.new(p,pid,dict(brand=name))
     s['engagement']=pid
-    s.update(v6=True,id=pid,project=pid,version='research-v1',brief=name,rev=1,
+    s.update(v6=True,id=pid,project=pid,displayName=name,version='research-v1',brief=name,rev=1,
              taskName='',collections=[],working=1,activeScope=[],profileRev=1)
     with w.db(True) as c:
         c.execute('INSERT INTO projects VALUES(?,?,?,?,?)',(pid,name,now(),1,'ready'))
@@ -84,11 +84,11 @@ def create(w,p,name):
 def load(c,pid,project=None):
     if not pid or (project and pid!=project):
         raise FileNotFoundError
-    row=c.execute('SELECT rev,status FROM projects WHERE id=?',(pid,)).fetchone()
+    row=c.execute('SELECT rev,status,name FROM projects WHERE id=?',(pid,)).fetchone()
     if not row:
         raise FileNotFoundError
     s={field:json.loads(data) for field,data in c.execute('SELECT field,data FROM components WHERE project_id=?',(pid,))}
-    s.update(id=pid,project=pid,rev=row[0],status=row[1],engagement=pid)
+    s.update(id=pid,project=pid,rev=row[0],status=row[1],displayName=row[2],engagement=pid)
     s['activeScope']=s.get('executionScope','')
     s['cells']=[json.loads(body) for body, in c.execute('SELECT body FROM jobs WHERE project_id=? ORDER BY position',(pid,))]
     s['answers']={aid:json.loads(body) for aid,body in c.execute('SELECT id,body FROM observations WHERE project_id=? ORDER BY rowid',(pid,))}
@@ -175,6 +175,12 @@ def manual(w,s,b):
     origin=b.get('origin','顾问指定')
     checked(origin in ('顾问指定','用户提供','真实采集'),'来源无效')
     rows=[question(s,x,origin) for x in texts]
+    task=b.get('use','指定')
+    checked(task in ('指定','求推荐','比较','核实','售后','操作','询价'),'原问用途无效')
+    for row in rows:
+        row['task']=task
+        if task!='指定':
+            row['intent']=task
     checked(len(set(x['text'] for x in rows))==len(rows),'原问有重复')
     return freeze(w,s,b,rows,'指定题')
 
@@ -320,6 +326,8 @@ def reduce(w,c,p,s,b):
     begin=len(s['cells'])
     if a not in ('pause','resume','cancel','resolve','prioritize','countEvidence','manual','simPreview','takeOver'):
         w.guard_wave(s)
+    if a=='suite':
+        checked(b.get('op') not in ('swap','restore','batch','fork'),'请在事实采集页面新建题单')
     if a=='questions':
         b=dict(b,questionMode='research-v1')
     if command(w,c,p,s,b):

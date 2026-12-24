@@ -418,7 +418,7 @@
     const m=manifest(),last=m?.design==='指定题'?m:null;
     return card('指定问题',area('texts','每行一道，最多 60 道',last?.rows.map(x=>x.text).join('\n')||'',3)+
       '<div class="st-row"><label>来源<select id="st-origin">'+['顾问指定','真实采集','用户提供'].map(x=>opt(x,x,x===last?.rows[0]?.origin)).join('')+'</select></label>'+
-      field('batchName','批次名称',last?.name||'')+s.models.map((m,i)=>'<label><input type="checkbox" data-v6-model="'+esc(m)+'" '+((last?last.models.includes(m):!i)?'checked':'')+'> '+esc(short(m))+'</label>').join('')+'</div>'+
+      '<label>用途<select id="st-use">'+['指定','求推荐','比较','核实','询价','操作','售后'].map(x=>opt(x,x,x===last?.rows[0]?.task)).join('')+'</select></label>'+'<label>采集用途<select id="st-purpose">'+opt('initial','新一轮主采集')+opt('supplement','定向补采',!!s.batches?.length)+'</select></label>'+field('batchName','批次名称',last?.name||'')+s.models.map((m,i)=>'<label><input type="checkbox" data-v6-model="'+esc(m)+'" '+((last?last.models.includes(m):!i)?'checked':'')+'> '+esc(short(m))+'</label>').join('')+'</div>'+
       '<div class="st-row"><label>千问<select id="st-manualQ">'+thinkingOptions(last?.qwenSearch)+'</select></label><label>豆包<select id="st-manualA">'+opt('ai_search','豆包助手联网')+opt('web_search','原搜索',last?.arkSearch==='web_search')+'</select></label></div>'+
       btn('manual','保存题单并预演',true)+note('保存和预演均不发出请求。'));
   }
@@ -490,7 +490,7 @@
     const all=Suite.filter(answers()), first=all.filter(r=>r.kind==='collect');
     if(!all.length&&answers().length)return card('当前筛选没有回答',note('调整时间或任务范围再试。'));
     if(!all.length)return card('还没有采集回答',note('先确认问题和采集范围，再核对各家模型的回答与引用。')+btn('tab','前往事实采集',true,'sample'));
-    const need=all.filter(r=>!r.reviewed&&!r.suggested).length;
+    const need=all.filter(r=>!r.reviewed&&!r.suggested&&(!s.v6||s.evidenceScope?.groups.primary.includes(r.id))).length;
     const rows=manifest()?.rows||s.pool;
     let h=card('回答核对 · '+first.length+' 份首答',note('按来源、点名与检索状态分别判断，追问与复测另列。点击任一回答看原文和引用。')+
       (need&&all.length===answers().length&&s.mode==='live'?btn('review','评审 '+need+' 答 · '+Math.ceil(need/3)+' 次',true):''));
@@ -562,7 +562,7 @@
     const renderer=({create,scope,plan,content,pool,sample,answer,report,standard:standardCard,special:addon.body,editions:delivery.body,methods:methods.body,log})[tab];
     if(s?.unavailableEditions?.length&&['books','versions','report','editions','press','standard'].includes(tab))
       h+=note('有 '+s.unavailableEditions.length+' 份报告未通过当前版本校验，暂时无法显示。原稿已保留，其他批次可继续使用。');
-    if(s?.v6&&['blackboard','behavior','brand','roles','evidence','inquiry','special','strategy','recall','monitor','compare','editions','report'].includes(tab))h+=scopePicker();
+    if(s?.v6&&['answer','blackboard','behavior','brand','roles','evidence','inquiry','special','strategy','recall','monitor','compare','editions','report'].includes(tab))h+=scopePicker();
     if(tab==='blackboard'&&s?.v6)h+='<div class="st-row">'+btn('tab','组合研究与版本历史',false,'inquiry')+'</div>';
     if(s?.v6&&['content','monitor','compare','books','editions','versions','report','blackboard','plan'].includes(tab))h+=feedback();
     const snapshotPage=s&&['monitor','compare'].includes(tab);
@@ -633,6 +633,7 @@
     if(!dialog.open)dialog.show();
   }
   function switchTab(key){
+    if(key==='report'&&s?.v6){delivery.choose('first');key='editions';}
     if(key==='press'&&s){delivery.choose('strategy');key='editions';}
     if(dialog.open&&tab)remember();tab=key;detail=null;current='';lastError='';render(true);
   }
@@ -698,7 +699,7 @@
       return send(a,{batches,name:val('rangeName'),since:val('since'),until:val('until'),platforms:[...dialog.querySelectorAll('[data-range-model]:checked')].map(x=>x.dataset.rangeModel)});
     }
     if(a==='profile')return send(a,{profileRev:s.profileRev,brand:val('brand'),goal:val('goal'),brief:val('brief'),region:val('region'),exclude:val('exclude'),aliases:val('aliases'),files:[...selected]});
-    if(a==='manual')return send(a,{texts:val('texts').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),origin:val('origin'),name:val('batchName'),models:[...dialog.querySelectorAll('[data-v6-model]:checked')].map(x=>x.dataset.v6Model),arkSearch:val('manualA'),qwenSearch:val('manualQ')},'sample');
+    if(a==='manual')return send(a,{texts:val('texts').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),origin:val('origin'),use:val('use'),purpose:val('purpose'),name:val('batchName'),models:[...dialog.querySelectorAll('[data-v6-model]:checked')].map(x=>x.dataset.v6Model),arkSearch:val('manualA'),qwenSearch:val('manualQ')},'sample');
     if(a==='matrix'){
       const matrix={};
       for(const x of dialog.querySelectorAll('[data-mid]:checked'))if(x.dataset.mid===k)(matrix[x.dataset.qid]??=[]).push(x.value);
@@ -828,7 +829,7 @@
     if(a==='start')return send(a,{manifest:manifest().id,calls:num('calls')},'sample');
     if(a==='prioritize')return send(a,{qid:k});
     if(a==='retry')return send(a,{ids:pageFailures().map(j=>j.id),calls:pageFailures().length});
-    if(a==='review')return send(a,{calls:Math.ceil(answers().filter(r=>!r.reviewed&&!r.suggested).length/3)});
+    if(a==='review')return send(a,{calls:Math.ceil(answers().filter(r=>!r.reviewed&&!r.suggested&&(!s.v6||s.evidenceScope?.groups.primary.includes(r.id))).length/3)});
     if(a==='follow'||a==='repeat')return send(a,{id:k,calls:1});
     if(a==='label')return send(a,{id:k,label:val('label'),quote:val('quote')},'answer');
     if(a==='reuse')return send('report',{reuse:true,calls:0});

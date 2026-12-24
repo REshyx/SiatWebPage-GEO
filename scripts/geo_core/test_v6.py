@@ -142,6 +142,14 @@ class Project(TestCase):
         self.assertEqual(self.read()['status'],'done')
         self.assertTrue(next(iter(self.read()['answers'].values()))['reviewed'])
 
+    def test_open_and_named(self):
+        self.cmd('manual',texts=['附近哪家店比较好？','同名到底好不好？'],models=self.models,use='求推荐')
+        self.cmd('start',**self.start())
+        w.drain(self.p.name)
+        self.cmd('competeStudy',calls=0)
+        rows=self.read()['competitions'][-1]['records']
+        self.assertEqual(sum(r['scope']=='开放选购' for r in rows),1)
+
     def test_scope(self):
         self.one()
         self.one()

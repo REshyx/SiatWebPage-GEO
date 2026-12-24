@@ -91,7 +91,7 @@
     const side=$('study-side'),picker=$('st-switch');
     picker.hidden=!!s?.v6||!s;
     $('composer').querySelector('.ed-brief').hidden=!s;
-    $('proj-title').textContent=s?.brand||project;
+    $('proj-title').textContent=s?.displayName||s?.brand||project;
     picker.replaceChildren(...(data.stages||[]).map(x=>new Option((x.name||x.brand)+' · '+x.goal,x.id,false,x.id===s?.id)));
     picker.title=s?.goal||'';
     const holder=$('thread').querySelector(':scope > .g-start');
