@@ -53,6 +53,7 @@ class Project(TestCase):
         w.drain(self.p.name)
 
     def test_chain(self):
+        self.assertTrue(w.chat(self.p,question='开始研究'))
         q=dict(texts=['哪家店比较可靠？'],models=self.models)
         self.assertEqual(w.ps.preview(w,self.read(),dict(q,action='manual'))['calls'],1)
         self.cmd('manual',**q)

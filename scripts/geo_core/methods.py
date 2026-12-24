@@ -247,7 +247,7 @@ def recall(c,s,question):
     if not question:
         return []
     hits=[]
-    for sid,body in ([(s['id'],dump(s.get('methods',{}).get('notes')))] if s.get('v6') else c.execute("SELECT id,json_extract(body,'$.methods.notes') FROM stages WHERE project=?",(s['project'],))):
+    for sid,body in ([(s['id'],dump(s.get('methods',{}).get('notes') or []))] if s.get('v6') else c.execute("SELECT id,json_extract(body,'$.methods.notes') FROM stages WHERE project=?",(s['project'],))):
         for n in json.loads(body or '[]'):
             if not n['enabled'] or (sid!=s['id'] and n['layer']!='项目'):
                 continue
