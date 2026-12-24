@@ -1,5 +1,5 @@
 /* Read-only exploration. Only a confirmed draft goes through the study command handler. */
-window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path,stage,send,openAnswer,error}){
+window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path,stage,send,openAnswer,error,command}){
   const $=id=>document.getElementById(id);
   const button=(k,t,value='',cls='',selected)=>'<button type="button" data-read data-q52="'+k+'" data-key="'+e(value)+'" class="'+cls+'"'+(selected===undefined?'':' aria-pressed="'+selected+'"')+'>'+t+'</button>';
   const chip=(k,t,v,on)=>button(k,e(t),v,'q-chip',on);
@@ -42,7 +42,7 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
     raw=s.raw.map(x=>({...x,item:members.get(x.id)||byId.get(x.id),named:[s.brand,...s.aliases||[]].some(b=>b&&x.text.toLowerCase().includes(b.toLowerCase()))}));
     if(changed||!view){
       dialog.close();
-      view={step:s.raw.length?2:q?0:4,model:'',facet:'intent',focus:'',goal:0,mode:0,group:'date',task:'',from:'',until:'',filter:'',pin:'',custom:null};
+      view={step:t.simDefaults?0:s.raw.length?2:q?0:4,model:'',facet:'intent',focus:'',goal:0,mode:0,group:'date',task:'',from:'',until:'',filter:'',pin:'',custom:null};
       periods=[];
     }
   }
@@ -51,6 +51,11 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
   const allowed=()=>s.pool.filter(x=>!blocked().has(x.id));
   const ranking=()=>q?.review?.priority||[];
   function stepper(){
+    if(q&&!q.review){
+      const progress=[q.scope?'已推演':'推演中',raw.length+' 道原问',s.pool.length+' 道候选',q.audit?'交叉复核':'待审查'];
+      return card(bar(s.taskName||s.brand+' · 提问研究',label('V5.3'))+note('完整复核后开放调权与选题。')+
+        '<div class="q-path">'+['需求与权重','独立出题','去重与选题','查漏补题'].map((t,i)=>button('step','<b>0'+(i+1)+'</b><span>'+t+'<small>'+progress[i]+'</small></span>',i,'',view.step===i)).join('')+'</div>');
+    }
     const counts=[q?.scope?'已推演':'待推演',raw.length+' 道原问',s.pool.filter(x=>!x.supplement&&x.origin==='模拟').length+' 个题簇',(q?.audit?.add?.length||0)+' 道建议',m?m.rows.length+' 道入选':targets.length+' 项目标'];
     const spent=s.cells.filter(j=>j.attempt&&['qScope','generate','classify','qAudit','qReview'].includes(j.kind)).length;
     return card(bar(s.taskName||s.brand+' · 用户提问研究',tail('compare','两种出题方式对照')+label(q?'提问研究':'自然提问')+label(spent?'实发 '+spent+' 次':s.originStage?'沿用历史题库':'尚未执行'))+
@@ -108,11 +113,11 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
     return '<div class="q-grid">'+card(bar('初审发现',label(a.checks.length+' 个目标'))+md(a.summary)+a.checks.map(c=>'<div class="q-sep"><b>'+e(c.target)+'</b>'+note(c.why)+(c.ids.map(idButton).join('')||label('初审缺口'))+'</div>').join(''))+
       card(bar('补题建议',label('采纳 '+(q.review?.keep.length??'待核')+' / '+a.add.length))+a.add.map(x=>'<div class="q-sep">'+label(x.id)+' '+label(!q.review?'待核':q.review.keep.includes(x.id)?'采纳 · 仅用于诊断':'未采纳')+' <b>'+e(x.text)+'</b>'+note(x.why)+'</div>').join('')+
       bar('剔除与人工核对')+uniq([...a.reject,...q.excluded||[]]).map(k=>byId.has(k)?row(byId.get(k),why(byId.get(k))):idButton(k)).join('')+
-      note('初审建议剔除 '+a.reject.length+' 道，最终建议排除 '+(q.excluded?.length||0)+' 道。可在未执行的抽样范围内恢复。')+tail('step','对照最终复核 →',4))+'</div>';
+      note('初审建议剔除 '+a.reject.length+' 道，最终建议排除 '+(q.excluded?.length||0)+' 道。可在未执行的抽样范围内恢复。')+tail('step','对照最终复核 →',2))+'</div>';
   }
   function priorities(){
     if(!ranking().length)return '';
-    return card(bar('模型优先观察什么？',tail('ranks','完整顺位与理由'))+note('编号为模型给出的诊断优先顺位，可点击查看选题理由。模型没有返回数值权重。')+
+    return card(bar('模型优先观察什么？',tail('ranks','完整顺位与理由'))+note('编号为模型给出的诊断优先顺位，可点击查看选题理由。目标的研究权重单独用于诊断选题。')+
       targets.map(t=>'<div class="q-ranks"><span>'+e(t.target)+'</span><div>'+ (ranking().map((r,i)=>t.ids.includes(r.id)?button('question','#'+(i+1)+' · '+e(r.id),r.id,'q-code'):'').join('')||label('未列入优先题'))+'</div></div>').join('')+
       (q?.review?note(q.review.strategy)+note(q.review.limit):''));
   }
@@ -174,7 +179,9 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
     return bar('候选题池 · '+xs.length+' / '+s.pool.length,button('sampling','题池与抽样'))+
       '<div class="q-scroll">'+(xs.map(x=>row(x,[x.intent,x.phase,x.origin].filter(Boolean).join(' · '))).join('')||note('没有匹配的候选。'))+'</div>';
   }
+  const sim=window.Simulation53?.({stage,command,request,path,e,short,card,bar,note,label,btn,opt,box,dialog,redraw,openAnswer,thinkingOptions});
   function explore(){
+    if(sim?.sync())return sim.paint(view.step,{scope,quotas,dist,audit,plans,candidates:()=>bar('已保存候选',tail('compare','历史记录'))+candidateList()});
     return stepper()+[scope,quotas,dist,audit,plans][view.step]()+
       card('<input type="search" data-qfield="filter" value="'+e(view.filter)+'" placeholder="查找题号、原问、意图或阶段" aria-label="查找候选"><div id="q-candidates">'+candidateList()+'</div>');
   }

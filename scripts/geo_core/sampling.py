@@ -51,6 +51,7 @@ def copy_batch(w, conn, path, current, body):
             x['diagnostic']=False
         rows=base+[dict(by_id[k],base=False,diagnostic=True,prob=None,why=strategy,hash=digest(by_id[k]['text'])) for k in ids]
     checked(rows,'请选择非空题单')
+    w.simulation.check_selection(m,rows)
     extra = dict(originManifest=m['id'], design=strategy)
     if t.get('questionSkill'):
         extra.update(coverage=question_skill.coverage(t,active,rows), skillHash=t['questionSkill']['hash'],

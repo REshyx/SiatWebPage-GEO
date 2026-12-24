@@ -126,3 +126,48 @@
 .q52 .q-dim b{display:block;margin:0 0 6px;color:#355590}
 .q52 .q-dim .q-label{font-size:13px;background:#fff;border:1px solid #e0e8f5;margin:3px 5px 3px 0}
 @media(max-width:700px){.q52 .q-dim{grid-template-columns:1fr;gap:5px}.q52 .q-dim>div{padding:8px}.q52 .q-dim b{display:inline-block;margin-right:8px}}
+
+/* Four research views share the same draft and sampling controls. */
+#sim53 .sim-fields,#sim53 .sim-weight,#sim53 .sim-state,#sim53 .sim-item{display:grid;gap:12px;align-items:center}
+#sim53 .sim-fields{grid-template-columns:1fr 1fr 1.4fr;max-width:640px;margin:14px 0 5px}
+#study #sim53 .sim-fields label,#study #sim53 .sim-settings label{display:block;font-size:13px;color:var(--q-muted);margin:0}
+#sim53 .sim-settings{margin:6px 0 14px;font-size:13px}
+#sim53 summary{cursor:pointer}
+#sim53 .sim-settings summary{color:var(--q-active)}
+#sim53 .sim-state{grid-template-columns:minmax(0,1fr) auto;padding:12px 14px;background:var(--q-soft);border-radius:10px}
+#sim53 .sim-state b{font-size:14px}
+#sim53 .sim-weight{grid-template-columns:minmax(160px,1.2fr) minmax(150px,1fr) 94px 72px;padding:10px 0;border-bottom:1px solid var(--q-line)}
+#sim53 .sim-caption{color:var(--q-muted);font-size:12px;padding-bottom:6px}
+#study #sim53 .sim-weight .q-link{font-size:14px;font-weight:600}
+#sim53 .sim-slider{display:flex;gap:10px;align-items:center}
+#study #sim53 input[type=range]{width:100%;margin:0;padding:0;height:30px;border:0;cursor:pointer;accent-color:var(--q-active);box-shadow:none}
+#sim53 output{min-width:32px;background:#edf4ff;color:#2456a8;font-weight:650;text-align:center;border-radius:6px;font-variant-numeric:tabular-nums}
+#study #sim53 label.sim-check,#q52-drawer label.sim-check{display:flex;align-items:center;gap:7px;margin:4px 0;cursor:pointer;font-size:13px}
+#study #sim53 .sim-check input[type=checkbox],#q52-drawer label.sim-check input{width:16px;height:16px;flex:none;margin:0;accent-color:var(--q-active)}
+#q52-drawer textarea{box-sizing:border-box;width:100%;font:inherit;padding:10px;border:1px solid var(--q-line);border-radius:9px;resize:vertical}
+#q52-drawer .sim-check{padding:7px 0}
+#q52-drawer [data-sim]{margin:5px 6px 5px 0}
+#sim53 .sim-item{grid-template-columns:minmax(0,1fr) auto;padding:11px 0;border-bottom:1px solid var(--q-line);font-size:14px}
+#sim53 .sim-item small,#sim53 .sim-state small{margin-top:4px}
+#sim53 .sim-refresh{margin:0 0 14px}
+#sim53 .sim-item .q-flex{gap:4px}
+#sim53 .sim-item button{padding:5px 9px}
+@media(max-width:1000px){#sim53 .sim-state,#sim53 .q-grid{grid-template-columns:1fr}}
+@media(max-width:760px){
+ #sim53 .sim-weight{grid-template-columns:1fr 70px;gap:5px 12px}
+ #sim53 .sim-caption{display:none}
+ #sim53 [data-metric]{grid-column:2;grid-row:1;color:var(--q-muted);font-size:12px}
+ #sim53 .sim-slider{grid-column:1;grid-row:2}
+ #sim53 .sim-fields{gap:6px}
+ #sim53 #sim-items .sim-item,#sim53 #sim-gaps .sim-item{grid-template-columns:1fr;gap:6px}
+ #study #sim53 .q-path button span{font-size:11px;letter-spacing:-.2px}
+ #sim53 .sim-state{padding:10px}
+ #sim53 .sim-state .q-flex{gap:5px}
+ #study #sim53 .sim-state button{font-size:12px;padding:6px 8px}
+}
+
+#sim53 #sim-summary{position:sticky;top:0;z-index:3;margin:0 0 14px;background:white;border:1px solid var(--q-line);border-radius:12px;box-shadow:0 5px 15px #17375709}
+#sim53 .sim-fields+details:not([open]){margin-bottom:0}
+#sim53 :is(input,button,summary){scroll-margin-top:112px}
+@media(max-width:760px){#sim53 .sim-state{gap:6px;padding:8px 10px}#sim53 .sim-state b{font-size:13px}#sim53 :is(input,button,summary){scroll-margin-top:144px}}
+@media(max-height:520px){#sim53 #sim-summary{position:static}}

@@ -147,7 +147,7 @@
   }
   async function send(action,args={},target=''){
     if(pending)return;
-    const newStage=action==='demandHandoff'||action==='create'||action==='missionFork'||action==='suite'&&['batch','fork'].includes(args.op);
+    const newStage=action==='simRefresh'||action==='simSave'&&!!manifest()?.started||action==='demandHandoff'||action==='create'||action==='missionFork'||action==='suite'&&['batch','fork'].includes(args.op);
     if(newStage&&!studio.canLeave())return;
     pending=true;
     clearTimeout(timer);
@@ -166,7 +166,7 @@
       if(action.startsWith('geo')){remember();clearResearchFields();}
       if(action==='researchDecision'||action==='brandStudy')remember();
       if(action.startsWith('lab')||action.startsWith('ed'))draft={};
-      if(['create','edit','preview','candidate','label','questions','start','standardQuestions','standardPlan'].includes(action))draft={};
+      if(['create','edit','preview','candidate','label','questions','start','standardQuestions','standardPlan','simSave','simRefresh'].includes(action))draft={};
       await refresh(false);
       return true;
     }catch(e){
@@ -257,7 +257,7 @@
     return card('提问研究 · '+q.version,h);
   }
 
-  const questions=window.QuestionDesk?.({esc,short,btn,opt,thinkingOptions,request,path,stage:()=>s,
+  const questions=window.QuestionDesk?.({command:send,esc,short,btn,opt,thinkingOptions,request,path,stage:()=>s,
     error:message=>{if($('st-alert'))$('st-alert').textContent=message;},
     async send(args){
       if(pending||$('btn-send').disabled||!studio.canLeave())throw Error('请先保存编辑或等待当前操作完成。');
@@ -353,9 +353,9 @@
     if(questions&&(s.raw.length||s.pool.length||s.questionSkill))return questions.pool();
     if(!s.brief)return card('还需要一段业务简述',note('可以手写简述，也可以先让模型根据现有资料梳理业务。')+btn('tab','前往品牌档案',true,'scope'));
     const sim=s.pool.filter(x=>x.origin==='模拟');
-    let h=!s.raw.length&&!live()&&!s.questionSkill?card('选择出题方式 · 三家轻量模型',field('count','每家生成 5 至 40 条',s.count,'number')+
-      note('三家模型独立拟题，再归纳意图。选择「生成并复核」会增加需求推演、查漏补题和选题复核。')+
-      '<div class="st-row">'+btn('questions','生成自然提问 · 4 次',true)+btn('researchQuestions','生成并复核 · 7 次')+'</div>'):'';
+    let h=!s.raw.length&&!live()&&!s.questionSkill?card('问题仿真 · V5.3',field('count','每家生成 5 至 40 条',s.count,'number')+
+      note('先推演需求，三家模型分别模拟首问，再归纳、查漏与交叉复核。题池生成后可调研究权重、拆并题簇、锁题和补题。采集另行确认。')+
+      '<div class="st-row">'+btn('researchQuestions','开始提问研究 · 7 次',true)+'</div>'):'';
     h+=researchInfo(s.questionSkill);
     if(sim.length){
       const list=intent?sim.filter(x=>x.intent===intent):s.pool;
@@ -374,7 +374,9 @@
     if(!s.pool.length)return card('还没有候选问题',note('先在问题仿真中生成候选题，再选择题目和采集平台。')+btn('tab','前往问题仿真',true,'pool'))+history;
     const m=manifest();
     let h=manager;
-    if(!m?.started){
+    if(m?.simulation&&!m.started){
+      h+=card('问题仿真 · 已保存',note('基准 '+m.simulation.base+' 题 · 诊断 '+m.simulation.diagnostic+' 题 · 锁定 '+m.simulation.locked.length+' 题。调整目标和平台后请重新保存。')+btn('tab','返回调权与选题',false,'pool'));
+    }else if(!m?.started){
       if(m)h+='<details class="q-config"><summary>调整抽样、分层及平台</summary>';
       h+='<details class="q-config"><summary>补充候选题 · 公开联想与人工输入</summary>'+card('独立公开信号',note('联想不能证明真实搜索量或投诉。核实相关性后可将原文加入候选。')+s.signals.map((r,i)=>'<details><summary>'+esc(r.channel)+' · '+(r.error?'未采到':r.items.length+' 条')+'</summary>'+note(r.at+' · '+(r.sha256||r.error))+'<a target="_blank" rel="noopener noreferrer" href="'+esc(r.url)+'">复查来源</a>'+r.items.map((x,n)=>Suite.blocked(r.channel,x)?note(x+' · 已排除'):'<div class="st-row"><span>'+esc(x)+'</span>'+btn('signal',s.pool.some(q=>q.text===x)?'已收录':'加入',false,i+'-'+n)+'</div>').join('')+'</details>').join('')+
       '<details><summary>另加顾问问题</summary>'+field('extra','问题')+field('intent','主意图')+btn('extra','加入候选')+'</details>')+'</details>';
@@ -392,7 +394,7 @@
       if(m.coverage?.length)h+='<details class="q-config"><summary>题单覆盖与选择依据</summary>'+card('本次题单覆盖 · '+m.coverage.filter(c=>c.selected.length).length+' / '+m.coverage.length+' 项',note((m.design?'选题方案 · '+m.design+'。':m.fill?'已按基准题补缺。':m.spread?'诊断优先覆盖不同目标。':'诊断按模型原排序。')+(m.restore?.length?'已恢复 '+m.restore.join('、')+'。':'')+'按复核时标注的题号核对，后加或恢复的题未重新标注。')+
         m.coverage.map(c=>'<div class="st-line">'+esc(c.target)+' '+tag(c.selected.length?'入选 '+c.selected.join('、'):c.candidates.length?'有候选，未入选':'无合格候选')+'</div>').join(''))+'</details>';
       h+=card('清单 '+s.manifests.length+'　·　'+m.rows.length+' 题 × '+m.models.length+' 家',note(m.scope+'　'+m.batches.map(x=>x.length*m.models.length).join(' + ')+' = '+m.calls+' 次')+
-        (m.started?btn('tab','查看已返回的回答',true,'answer'):field('calls','本轮授权上限（请求次数）',m.calls,'number')+btn('start','按清单采集 · '+m.calls+' 次',true))+
+        (m.started?btn('tab','查看已返回的回答',true,'answer'):s.mission?.state==='sample'?btn('simChat','回工作台确认采集',true):field('calls','本轮授权上限（请求次数）',m.calls,'number')+btn('start','按清单采集 · '+m.calls+' 次',true))+
         m.rows.map(x=>'<div class="st-line">'+tag(x.id)+' '+esc(x.text)+note([x.origin,x.intent,x.base?'基准 · 层内入样概率 '+(100*x.prob).toFixed(1)+'%':'',x.diagnostic?'诊断 · '+x.why:''].filter(Boolean).join('　'))+
          (s.status==='paused'&&s.cells.some(j=>j.qid===x.id&&j.state==='queued')?btn('prioritize','优先执行',false,x.id):'')+'</div>').join(''));
     }
@@ -654,6 +656,7 @@
       return;
     }
     if(a==='refresh')return refresh();
+    if(a==='simChat')return Geo5.go('chat');
     if(a==='tab')return switchTab(k);
     if(a==='back'){detail=null;current='';render(true);return;}
     if(a==='open'){
@@ -719,6 +722,7 @@
     }
     if(a==='extra')return send('candidate',{text:val('extra'),intent:val('intent')});
     if(a==='preview')return send(a,{models:s.models?.filter((_,i)=>$('st-platform'+i)?.checked!==false),...(s.questionSkill?{fill:!!$('st-fill')?.checked,spread:$('st-spread').checked,restore:s.questionSkill.excluded.filter(id=>$('st-sel-'+id).checked)}:{}),qwenSearch:val('qwenSearch'),arkSearch:val('arkSearch'),base:num('base'),diagnostic:num('diag'),seed:num('seed'),criteria:val('criteria'),excluded:s.pool.filter(x=>!$('st-sel-'+x.id).checked).map(x=>x.id)});
+    if(a==='start'&&manifest()?.simulation)return send(a,{manifest:manifest().id,calls:num('calls')},'sample');
     if(a==='start'){
       const m=manifest();
       if(num('base')!==m.rows.filter(x=>x.base).length||num('diag')!==m.rows.filter(x=>x.diagnostic).length||

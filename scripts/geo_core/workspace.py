@@ -15,7 +15,7 @@ from urllib.parse import quote
 from . import study as f, specialist as lab, edition as ed, methods
 from .study import dump,digest,checked,now
 from .planning import plan_batches
-from . import question_skill as qs, blackboard as board, strategy_press as press
+from . import simulation, question_skill as qs, blackboard as board, strategy_press as press
 
 G=None
 workers=ThreadPoolExecutor(max_workers=4,thread_name_prefix='study')
@@ -394,6 +394,7 @@ def change(c,p,s,b):
             qs.begin(s)
             jobs=[make('qScope')]+jobs+[make('qAudit',model=s['models'][1]),make('qReview')]
     elif a=='candidate':
+        checked(not s.get('simRoot'),'请在问题仿真内补题，以便保留版本')
         checked(s['pool'] and not s['answers'],'需已完成归纳且尚未启动采集')
         text=checked(str(b.get('text','')).strip(),'请填写问题')
         intent=checked(str(b.get('intent','')).strip(),'请选择意图')
@@ -409,6 +410,7 @@ def change(c,p,s,b):
                               intent=intent,phase='待核',score=1,why='顾问核定相关',members=[k]))
         return
     elif a=='preview':
+        checked(not s.get('simRoot'),'请在问题仿真内调整已保存方案')
         checked(not s['answers'] and not any(m.get('started') for m in s['manifests']),'首答已冻结')
         s['manifests'].append(preview(s,b))
         return
@@ -416,6 +418,7 @@ def change(c,p,s,b):
         m=s['manifests'][-1]
         checked(m['poolHash']==digest([q for q in s['pool'] if q['id'] not in m.get('excluded',[])]) and b['manifest']==m['id'] and not m.get('started'),'请选择当前未启动清单')
         byid={r['id']:r for r in m['rows']}
+        simulation.check_selection(m,m['rows'])
         checked(f.plan_hash(m)==m['hash'],'清单不一致')
         for n,batch in enumerate(m['batches']):
             for q in batch:
@@ -515,7 +518,11 @@ def command(p,b):
                 if track:
                     board.setup(s)
                     start=len(s['cells'])
-                if b['action'] in ('snapshotCreate','researchDecision','demandHandoff')+board.NATIVE+board.ACTIONS+press.ACTIONS:
+                if b['action'] in simulation.ACTIONS:
+                    s=simulation.change(sys.modules[__name__],p,s,b)
+                    if b['action']=='simPreview':
+                        return s
+                elif b['action'] in ('snapshotCreate','researchDecision','demandHandoff')+board.NATIVE+board.ACTIONS+press.ACTIONS:
                     checked(s.get('mission',{}).get('state') not in mission.LIVE,'工作台正在运行')
                     if b['action']=='demandHandoff':
                         s=demand.handoff(sys.modules[__name__],c,p,s,b)
@@ -623,7 +630,7 @@ def drain(sid):
                     return
                 if s.get('questionSkill'):
                     required=dict(generate='scope',qReview='audit').get(j['kind'])
-                    if (required and required not in s['questionSkill']) or (j['kind']=='qAudit' and not s['pool']):
+                    if (required and required not in s['questionSkill']) or (j['kind']=='qAudit' and (not s['pool'] or not s['questionSkill'].get('scope'))):
                         j.update(state='blocked',error='待上一步完成后补齐提问研究')
                         save(c,s,j['error'])
                         continue
@@ -852,6 +859,8 @@ def merge(c,s,j,r):
         return lab.merge(s,j,r)
     if kind in ('qScope','qAudit','qReview'):
         qs.merge(s,kind,r)
+        if kind=='qReview':
+            simulation.reconcile(s)
     elif kind=='discover':
         s.update(r)
     elif kind=='signal':
@@ -945,6 +954,10 @@ def view(p,sid,after=0):
         if not s['attachments'] and s.get('source'):
             s['attachments']=[dict(name=s['source'],chars=len(s['material']),hash=s['sourceHash'])]
         s.pop('material')
+        if s['pool'] and not s.get('fromDemand') and not any(m.get('standard') for m in s['manifests']):
+            s['simDefaults']=simulation.initial(s)
+            s['simPrefix']=simulation.prefix(s)
+        s.pop('simRoot',None)
         if s.get('questionSkill'):
             s['questionSkill'].pop('prompts',None)
             s['questionSkill']['excluded']=sorted(qs.excluded(s))

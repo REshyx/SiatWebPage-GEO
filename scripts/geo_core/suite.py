@@ -112,8 +112,15 @@ def revise(w,s,b):
         checked(not old.get('base') and not any(x['id']==q['id'] for x in r['rows']),'基准不可替换或题目重复')
         r['rows'][r['rows'].index(old)]=dict(q,base=False,diagnostic=True,prob=None,why='人工替换 '+old['id'],hash=digest(q['text']))
         r['batches']=[[q['id'] if k==old['id'] else k for k in batch] for batch in m['batches']]
-        if s.get('questionSkill'):
+        if s.get('questionSkill') and not r.get('simulation'):
             r['coverage']=w.qs.coverage(s,active,r['rows'])
+    if r.get('simulation'):
+        w.simulation.check_selection(r,r['rows'])
+        if b['op']=='swap':
+            r.pop('simulationHash',None)
+            r['design']='人工换题'
+            for t in r['coverage']:
+                t['selected']=[x['id'] for x in r['rows'] if x['id'] in t['candidates']]
     r.update(id=w.uid('plan'),at=now(),revision=s['rev']+1,previous=m['id'],arkSearch=study.ark_search(m))
     r['hash']=study.plan_hash(r)
     s['manifests'].append(r)

@@ -58,7 +58,10 @@ def matches(x,allowed,valid):
     why=string(x,'why')
     if missing:
         why='已忽略 %d 个无法匹配的题号，请核实依据。'%missing+why
-    return dict(target=string(x,'target',90),ids=clean,why=why)
+    row=dict(target=string(x,'target',90),ids=clean,why=why)
+    if type(x.get('weight')) is int and 1<=x['weight']<=10:
+        row['weight']=x['weight']
+    return row
 
 
 def generate(g,s,j,log):
@@ -81,12 +84,18 @@ def run(g,s,j,log):
         log.update(skill=MODE,step='classify',skillHash=q['hash'])
         return f.classify(g,s,log)
     context={k:s.get(k) for k in ('brand','goal','exclude','region','store','matter','counter','aliases')}
+    if s.get('simFocus'):
+        context['focus']=s['simFocus']
     if j.get('mission'):
         context.update(focus=s['mission']['focus'])
     if kind=='qScope':
         obj=ask(g,s,j,log,'scope',dict(context,brief=s['brief']),
-                '{"brief":"给出题者的独立业务简述，300字内","hypothesis":"客群、触发、条件组合和关联假设，300字内","test":"可观察的判断及反例","unknown":"证据不足处","dimensions":{"people":["客群"],"triggers":["触发情境"],"criteria":["选择条件"]}}。每个维度列出至多五条短语，逐字摘自 hypothesis，不预设需求权重。',2200,.3)
+                '{"brief":"给出题者的独立业务简述，300字内","hypothesis":"客群、触发、条件组合和关联假设，300字内","test":"可观察的判断及反例","unknown":"证据不足处","plan":[{"target":"研究判断","weight":5,"why":"投入依据"}],"dimensions":{"people":["客群"],"triggers":["触发情境"],"criteria":["选择条件"]}}。每个维度列出至多五条短语，逐字摘自 hypothesis。plan 按研究目标建议 1 至 8 项观察任务与相对优先级（1 到 10 整数），勿估计人群比例。',2200,.3)
         result={k:string(obj,k,800) for k in ('brief','hypothesis','test','unknown')}
+        if isinstance(obj.get('plan'),list):
+            result['plan']=[dict(target=x['target'][:90],weight=x['weight'],why=x['why'][:200])
+                for x in obj['plan'][:8] if isinstance(x,dict) and isinstance(x.get('target'),str)
+                and isinstance(x.get('why'),str) and type(x.get('weight')) is int and 1<=x['weight']<=10]
         dims=obj.get('dimensions')
         if isinstance(dims,dict):
             excerpts={}
@@ -100,6 +109,8 @@ def run(g,s,j,log):
         return result
     pool={x['id']:x for x in s['pool']}
     context.update(scope=q['scope'],questions={i:[x['text'],x['intent']] for i,x in pool.items()})
+    if s.get('simFocus'):
+        context['focus']=s['simFocus']
     if kind=='qAudit':
         obj=ask(g,s,j,log,'audit',context,
           '{"summary":"整体审查及反例","checks":[{"target":"观察目标","ids":["合格原题号"],"why":"理由或缺口"}],"reject":["建议排除的题号"],"add":[{"text":"建议补题","intent":"主意图","why":"未覆盖的需要"}]}。checks 1至8项，add最多4条。只使用 questions 中的原题编号，区分 D、Q、B 并保留前导零，逐个列出，严禁编号区间。不得引用补题编号。没有就给空数组，不输出占位值。',4200,.25)
@@ -120,7 +131,7 @@ def run(g,s,j,log):
     context.update(audit=audit)
     rules='keep 只能从以下补题编号逐字选取：'+f.dump(sorted(suggested))+'。不采纳或无补题时 keep 必须是 []。reject 只列原题对象，不能填 R 题。所有编号保留前导零，不要数字、分隔说明或编号范围。priority 和 checks 只能引用未剔除原题与 keep 中的编号。'
     obj=ask(g,s,j,log,'review',context,
-       rules+'{"strategy":"取舍策略","limit":"证据或覆盖限制","keep":["采纳的R题号"],"reject":[{"id":"明确剔除的原题号","why":"该题全局无效的具体依据"}],"priority":[{"id":"题号","why":"新增的观察价值"}],"checks":[{"target":"观察目标","ids":["真正合格的题号"],"why":"核对依据或缺口"}]}。priority按优先顺序列代表和备选，最多12题。checks 1至8项。没有对应题号时用空数组。',4600,.15)
+       rules+'{"strategy":"取舍策略","limit":"证据或覆盖限制","keep":["采纳的R题号"],"reject":[{"id":"明确剔除的原题号","why":"该题全局无效的具体依据"}],"priority":[{"id":"题号","why":"新增的观察价值"}],"checks":[{"target":"观察目标","ids":["真正合格的题号"],"why":"核对依据或缺口和研究优先级理由","weight":5}]}。priority按优先顺序列代表和备选，最多12题。checks 1至8项。每项目标给出 1 至 10 的整数 weight，按委托重点和实际候选修正 plan 的研究优先级，不能当作用户占比。没有对应题号时用空数组。',4600,.15)
     keep=refs(obj,'keep',suggested)
     reasons={}
     for row in items(obj,'reject',len(pool)):

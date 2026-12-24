@@ -398,3 +398,36 @@ test('Creative prompts include only the reference dimensions used by that editor
   assert.match(desk.prompt('image'),/构图光色/);
   assert.doesNotMatch(desk.prompt('image'),/节奏逻辑|叙事结构/);
 });
+
+test('Question simulation keeps diagnostic controls across tabs and requires a separate save',async t=>{
+  const w=page(t),d=w.document,requests=[],writes=[];
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  w.eval(read('simulation.js'));
+  w.eval(read('questions.js'));
+  const item={id:'D01',text:'哪家靠谱',members:['D01'],intent:'选择',origin:'模拟'};
+  const cfg={targets:[{target:'选择',weight:1,ids:['D01'],must:false}],models:['m'],groups:[item],
+    base:1,diagnostic:0,seed:1,locked:[],excluded:[],added:[]};
+  const s={id:'demo',rev:1,mode:'live',models:['m'],cells:[],manifests:[],brand:'甲',answers:{},
+    raw:[{id:item.id,text:item.text,model:'m'}],pool:[item],simDefaults:cfg};
+  const desk=w.QuestionDesk({esc:x=>String(x??''),short:x=>x,stage:()=>s,error:console.error,btn:()=>'',opt:()=>'',thinkingOptions:()=>'',path:()=>'/',
+    command:(a,b)=>writes.push([a,b]),request:async(_,body)=>{
+      requests.push(structuredClone(body));
+      return {plan:{rows:[{...item,base:true,prob:1}],simulationHash:'known',coverage:[{selected:['D01']}],calls:1}};
+    }});
+  d.getElementById('study').innerHTML=desk.pool();
+  const slider=d.querySelector('[data-weight]');
+  slider.value=7;slider.dispatchEvent(new w.Event('input',{bubbles:true}));
+  d.querySelector('[data-q52=step][data-key="2"]').click();
+  d.querySelector('[data-sim=lock]').click();
+  await new Promise(resolve=>setTimeout(resolve,260));
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].action,'simPreview');
+  assert.equal(requests[0].config.targets[0].weight,7);
+  assert.deepEqual(requests[0].config.locked,['D01']);
+  assert.equal(writes.length,0);
+  d.querySelector('[data-sim=save]').click();
+  assert.equal(writes[0][0],'simSave');
+  assert.equal(writes[0][1].expected,'known');
+  assert.equal(cfg.targets[0].weight,1);
+});

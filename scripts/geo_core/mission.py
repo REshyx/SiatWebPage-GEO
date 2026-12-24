@@ -13,7 +13,7 @@ TOOLS = {
 LIVE = ('running','paused','sample','risk','blocked')
 TOPICS = ('query','find','identity')
 INSTRUCTION = """
-要求完整标准研究或同时要提问洞察和总体策略时，引导进入采集清单中的完整标准研究，核对40道模拟题后再授权。不要为双册启动小样首报。仅当顾问明确委托做用户提问洞察、要求重做首报或调整未授权的研究计划时，务必调用 plan_insight。对象必须与当前委托相同，没建委托时只能提取用户消息中明确的对象。选用已有证据或重新研究，按目标选重点、题量和停点。默认基准9题、诊断3题，每家生成24条，公开品牌联想开启。用户明确需要提问研究、需求推演或查漏补题时，可在新首报计划中选 questionMode=research-v1，额外3次请求；原版natural-v1不变。若只要出题，不要拟整份报告，引导到用户与提问单独运行。仅问方法、其他类型报告、禁止生成或对象不清时不要拟计划。查询研究任务和用量可用 research_status。工具返回后只写两三句中文，概括研究重点和下一步。不重复卡片参数，不输出内部英文状态。每家生成的24条是模拟问句，实际采集份数按样本去重后题数乘三计算。等待顾问在计划卡明确授权。不能用对话替顾问批准，不声称研究已开始或报告已完成。"""
+要求完整标准研究或同时要提问洞察和总体策略时，引导进入采集清单中的完整标准研究，核对40道模拟题后再授权。不要为双册启动小样首报。仅当顾问明确委托做用户提问洞察、要求重做首报或调整未授权的研究计划时，务必调用 plan_insight。对象必须与当前委托相同，没建委托时只能提取用户消息中明确的对象。选用已有证据或重新研究，按目标选重点、题量和停点。默认基准9题、诊断3题，每家生成24条，公开品牌联想开启。新首报计划优先选 questionMode=research-v1 并在采集前停下供顾问调整权重和锁题。若只要出题，不要拟整份报告，引导到提问与采集的问题仿真单独运行。仅问方法、其他类型报告、禁止生成或对象不清时不要拟计划。查询研究任务和用量可用 research_status。工具返回后只写两三句中文，概括研究重点和下一步。不重复卡片参数，不输出内部英文状态。每家生成的24条是模拟问句，实际采集份数按样本去重后题数乘三计算。等待顾问在计划卡明确授权。不能用对话替顾问批准，不声称研究已开始或报告已完成。"""
 def tools():
     def tool(name,desc,props,required):
         return dict(type='function',function=dict(name=name,description=desc,
@@ -23,7 +23,7 @@ def tools():
             dict(brand=dict(type='string',description='当前品牌原名'),focus=dict(type='string',description='本轮关注的问题，沿用委托范围，不得添加未提供的事实'),
                  strategy=dict(type='string',enum=['auto','refresh','existing'],description='默认auto优先已有成果，明确重做才refresh，只用已有证据则existing'),
                  base=dict(type='integer',minimum=1,maximum=12),diagnostic=dict(type='integer',minimum=0,maximum=6),
-                 questionMode=dict(type='string',enum=[qs.OLD,qs.MODE],description='只影响本轮出题到诊断选题，默认原版'),
+                 questionMode=dict(type='string',enum=[qs.OLD,qs.MODE],description='新研究推荐 research-v1，保留历史模式兼容'),
                  web=dict(type='boolean',description='公开品牌联想'),hold=dict(type='boolean',description='是否要求采集前看题单'),
                  topics=dict(type='array',items=dict(type='string',enum=list(TOPICS)),description='一般均含query需求、find未点名发现、identity主体角色')),
             ['brand','focus','strategy'])]
@@ -175,7 +175,10 @@ def issue(w,c,s,action,params):
     checked(action in steps(m) or action=='retry','操作不在本轮授权中')
     if action=='preview':
         params=dict(params,arkSearch=ark_search(m))
-    w.change(c,None,s,dict(action=action,calls=left,**params))
+    if action=='preview' and m.get('sim53'):
+        w.simulation.automatic(w,s,params)
+    else:
+        w.change(c,None,s,dict(action=action,calls=left,**params))
     if action!='preview':
         group=s['cells'][before:]
         checked(group and len(group)<=left,'整单额度不足')
@@ -277,6 +280,7 @@ def control(w,c,p,s,b):
         used=sum(1 for j in s['cells'] if j.get('attempt') and not j.get('local'))
         checked(cap+used<=int(os.getenv('GEO_V3_STAGE_CALLS','240')),'超出委托可用额度')
         checked(os.getenv('GEO_V3_REPORT','on')=='on','报告功能已停用')
+        m.update(sim53=b.get('sim53') is True and qs.mode(m)==qs.MODE and m['route']=='new')
         m.update(cap=cap,approved=now(),expires=(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat(),
                  scope=digest([s[k] for k in ('id','brand','goal','exclude','sourceHash')]),
                  seed=int(digest(m['id'])[:8],16),actor='内部工作区 · 顾问确认')
