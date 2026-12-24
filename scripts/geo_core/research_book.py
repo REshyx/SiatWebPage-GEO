@@ -1,5 +1,5 @@
 """An editor queries the stage before writing, with a separate trace per volume."""
-from . import artdesk,fieldbook as fb,folio,highlights,study,standard,feature
+from . import outputs,artdesk,fieldbook as fb,folio,highlights,study,standard,feature
 from .research_flow import VOLUMES,safe
 from . import research_agents as agents
 from .study import checked,now,dump
@@ -54,7 +54,7 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
 def design(g,s,r,j,text,log):
     articles={str(i):dict(goal=v['title'],title=v['title']) for i,v in enumerate(text['sections'])}
     draft=dict(articles=articles,opening=dict(basis=text['basis'],decision=text['basis']))
-    return artdesk.design(g,dict(s,standardDraft=draft),j,standard.records(s),log)
+    return artdesk.design(g,dict(s,standardDraft=draft),j,outputs.data(s) if s.get('v6') else standard.records(s),log)
 
 
 def render(s,r,book,draft):
@@ -71,7 +71,12 @@ def render(s,r,book,draft):
     counts=dict(first=r['first'],repeat=r['repeat'],valid=r['valid'])
     data={}
     art=draft.get('art')
-    if art:
+    flexible=bool(art and s.get('v6'))
+    if flexible:
+        data=outputs.data(s)
+        b.groups=outputs.groups(s,data)
+        b.palette=art['palette']
+    elif art:
         data=standard.records(s)
         qs=standard.plan(s)['rows']
         b.groups,_=artdesk.datasets(s,data,book)
@@ -148,7 +153,9 @@ def render(s,r,book,draft):
                 if gap['key']==f['key'] and len(folio.lines(gap['text'],folio.SPAN,11.4))*19+12<=774-b.y:
                     b.para(gap['text'],11.4,19)
     def compose():
-        if art:
+        if flexible:
+            outputs.front(b,art,data,b.groups)
+        elif art:
             fb.cover(b,qs,data,standard.stats(data),plan)
         else:
             b.cover('本次研究覆盖 %d 份首答、%d 份复测。'%(r['first'],r['repeat'])+text['lead'])
@@ -161,8 +168,8 @@ def render(s,r,book,draft):
         b.para('、'.join(v['name'] for v in r['findings'])+'。'+('研究问题为'+r['focus'] if r['focus'] else s['goal']))
         b.para('已采集 %d 份首答，可判定角色 %d 份。另有 %d 份复测，单独对照。'%(r['first'],r['valid'],r['repeat'])+
                '全名出现包括保留、否定与复述。原答与链接记录只表示接口返回情况，不能代替企业事实。')
-        b.note('文中 E 编号对应原始记录。'+('封面题名可跳到原问清单。' if art else '')+'研究版本    '+r['id'][-8:])
-        if art and 'evidence' in findings:
+        b.note('文中 E 编号对应原始记录。'+('封面题名可跳到原问清单。' if art and not flexible else '')+'研究版本    '+r['id'][-8:])
+        if art and not flexible and 'evidence' in findings:
             highlights.audit(b,data)
         elif 'behavior' in findings:
             b.bars('题单按主题覆盖的原问数',[(a,n,0) for a,n,_,_ in findings['behavior']['table'][1:9]],
@@ -193,7 +200,7 @@ def render(s,r,book,draft):
                 measures(findings[k])
         b.section_start('复查计划','哪些结论还需要验证？')
         b.lead(fb.safe(text['close']))
-        if art and 'evidence' in findings:
+        if art and not flexible and 'evidence' in findings:
             q=max(qs,key=lambda q:sum(data[q['id']+c]['refs'] for c in 'ABC'))
             b.note('取首答链接总数最多的原问    '+q['id']+'    '+fb.safe(q['text']))
             highlights.answer_hosts(b,[data[q['id']+c] for c in 'ABC'])
@@ -203,7 +210,11 @@ def render(s,r,book,draft):
         for gap in r['gaps']:
             b.para(findings[gap['key']]['name']+'    '+gap['text'],11.4,19)
         b.note('额外补问只作为定向观察，不计入首答、推荐率或可比复测。')
-        if art:
+        if flexible:
+            b.section_start('附录','原问与平台记录')
+            for item in data.values():
+                b.para(item['code']+'    '+study.short(item['model'])+'    '+fb.safe(item['question']),10.6,17)
+        elif art:
             start=len(b.pages)
             fb.appendix(b,qs,data)
             b.cover_targets=[]

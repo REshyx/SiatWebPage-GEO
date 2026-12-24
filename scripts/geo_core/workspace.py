@@ -956,6 +956,7 @@ def view(p,sid,after=0,selection=None):
             s=get(c,project)
             ps.scope.request(s,selection)
             ps.present(s)
+            s['outputCatalog']=ps.outputs.list_for(sys.modules[__name__],c,p,s)
             ps.scope.focus(s)
         else:
             for i,brand,at,goal,name in c.execute("SELECT id,json_extract(body,'$.brand'),json_extract(body,'$.at'),json_extract(body,'$.goal'),json_extract(body,'$.taskName') FROM stages WHERE project=? ORDER BY rowid DESC",(project,)):

@@ -164,3 +164,44 @@ class Project(TestCase):
         self.assertEqual(len(s['answers']),1)
         self.assertEqual(len(w.board.view(s,'blackboard')['heads']),1)
 
+
+    def test_delivery(self):
+        self.one()
+        self.cmd('snapshotCreate',title='项目快照',calls=0)
+        self.cmd('report',offline=True,calls=0)
+        view=w.view(self.p,'')['workspace']
+        self.assertEqual(len(view['outputCatalog']),2)
+        for item in view['outputCatalog']:
+            for reason in ('观测','资料','判读'):
+                self.cmd('requestGap',source=item['id'],reason=reason,text='附近哪家店',keyword='附近')
+                gap=self.read()['requests'][-1]
+                self.assertTrue(gap['codes'])
+                self.cmd('resolveGap',id=gap['id'],reason='原文已核')
+        self.assertEqual(len(self.sent),1)
+        self.assertEqual(len(self.read()['outputRefs']),2)
+        self.assertIn('scope',view['outputRefs'][view['reports'][0]['id']])
+
+
+    def test_flexible_cover(self):
+        from . import folio,outputs
+        if not folio.available():
+            self.skipTest('requires server font')
+        self.one()
+        self.cmd('manual',texts=['品牌怎么样？','能上门吗？'],models=self.g.DEFAULT_PLATFORMS)
+        self.cmd('start',**self.start())
+        w.drain(self.p.name)
+        for m in self.read()['manifests']:
+            s=self.read()
+            w.ps.scope.select_for_comparison(s,m)
+            rows=outputs.data(s)
+            art=dict(palette=['392842','413890','908641','509867'])
+            def compose():
+                book=folio.Book('测试','洞察','标题','2026.12','GEO','记录')
+                outputs.front(book,art,rows,outputs.groups(s,rows))
+                book.section_start('研究','样本')
+                book.para('观察')
+                return book
+            html,pdf=folio.publish(compose)
+            self.assertIn('实收首答',html)
+            self.assertTrue(pdf.startswith(b'%PDF'))
+

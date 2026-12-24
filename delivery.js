@@ -1,6 +1,6 @@
 /* One brief per commission. Only an explicit action may enqueue work. */
-window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,redraw,press,editions,addon}){
-  const kinds={strategy:'总体策略',edition:'综合报告',volumes:'研究分册',lab:'专项报告'};
+window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,redraw,press,editions,addon,first}){
+  const kinds={strategy:'总体策略',edition:'综合报告',volumes:'研究分册',lab:'专项报告',first:'提问洞察首报'};
   const volumes={insight:'用户搜索洞察',strategy:'GEO 总体策略'};
   const products={find:'可发现性与复测',mind:'认知偏差',market:'推荐与竞品',source:'来源核验',pair:'配对实验'};
   const el=k=>document.getElementById('st-'+k);
@@ -60,13 +60,13 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
   function header(){
     const s=stage(),idx=s.inquiry.index||{},level=tier(cfg.pages);
     const canRank=idx.enabled&&!idx.warning;
-    const simple=cfg.kind==='lab',volume=cfg.kind==='volumes';
+    const simple=['first','lab'].includes(cfg.kind),volume=cfg.kind==='volumes';
     const control=Object.entries(kinds).map(([k,v])=>btn('dcKind',v,k===cfg.kind,k)).join('');
     const search=canRank&&(volume||cfg.kind==='strategy')?menu('dcRetrieval','编制时检索已有记录',
       opt('off','本地检索',cfg.retrieval==='off')+(volume?opt('dense','向量召回',cfg.retrieval==='dense')+opt('hybrid','混合召回',cfg.retrieval==='hybrid'):'')+
       opt('rerank','混合召回与重排',cfg.retrieval==='rerank')):'';
     const plan=s.researchTasks?.combine.levels[level];
-    const count=Object.values(s.answers).filter(x=>x.kind==='collect').length;
+    const count=s.evidenceScope?.counts.primary.first??Object.values(s.answers).filter(x=>x.kind==='collect').length;
     const thin=count<cfg.pages/2?note('当前仅有 '+count+' 份首答。建议先补充样本，实际页数可能少于目标。'):'';
     return '<section id="dc-brief">'+row(control)+
       (simple?note('仅归档所选专项的已完成成果，沿用原始范围和固定版式，无需模型。'):
@@ -112,11 +112,12 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     sync();
     const s=stage();
     if(s.mode!=='live'||!Object.values(s.answers).some(x=>x.kind==='collect'))
-      return card('报告编制',note('请先在在线委托取得首答。')+btn('tab','进入事实采集',false,'sample')+btn('tab','查看历史报告',false,'books'));
+      return card('报告编制',note('请先在本项目取得首答。')+btn('tab','进入事实采集',false,'sample')+btn('tab','查看历史报告',false,'books'));
     const latest=s.researchHistory?.at(-1);
     if(overrides.pending&&latest?.grant===overrides.pending&&latest.run&&runs().some(x=>x.id===latest.run)){
       run=latest.run;overrides.pending='';feedback='研判已完成，已选用最新研究版本';
     }
+    if(cfg.kind==='first')return '<section id="dc-brief">'+row(Object.entries(kinds).map(([k,v])=>btn('dcKind',v,k===cfg.kind,k)).join(''))+'</section>'+first();
     const top=header();
     return top+(cfg.kind==='strategy'?press(source()):cfg.kind==='edition'?editions.body():cfg.kind==='volumes'?volumePanel():labPanel());
   }
@@ -212,7 +213,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
       return mount();
     }
     if(a==='dcSave'){
-      if(await send('deliverySave',brief())){feedback='已保存到本委托';redraw();}
+      if(await send('deliverySave',brief())){feedback='已保存到项目';redraw();}
       return;
     }
     if(a==='dcLab'){

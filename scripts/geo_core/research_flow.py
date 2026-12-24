@@ -21,6 +21,8 @@ def archive(s,r):
 
 
 def full(s):
+    if s.get('v6'):
+        return any(a['kind']=='collect' for a in s['answers'].values())
     m=(s.get('manifests') or [{}])[-1]
     return bool(m.get('standard') and sum(a['kind']=='collect' for a in s['answers'].values())==120
                 and sum(a['kind']=='repeat' for a in s['answers'].values())==24)
@@ -100,7 +102,7 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
             and len(books)==len(set(books)) and (books or jobs),'请选择要生成的报告')
     if books:
         checked(os.getenv('GEO_V3_REPORT','on')=='on' and folio.available(),'报告组件未就绪')
-        if full(s):
+        if full(s) and not s.get('v6'):
             standard.records(s)
         for book in books:
             d=s.get('geoDrafts',{}).get(run+book,{})

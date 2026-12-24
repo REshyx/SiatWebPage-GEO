@@ -56,7 +56,8 @@ def datasets(s,data,book):
 def design(g,s,j,data,log):
     from .study import ask,dump
     from . import surface
-    groups,_=datasets(s,data,j['book'])
+    from . import outputs
+    groups=outputs.groups(s,data) if s.get('v6') else datasets(s,data,j['book'])[0]
     d=s['standardDraft']
     strategy=j['book']=='strategy'
     direction=cover.SKILL.read_text('utf8').split('## 构图')[0]

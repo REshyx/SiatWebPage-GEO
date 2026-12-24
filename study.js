@@ -44,7 +44,7 @@
     clear(){ for(const k of Object.keys(draft))if(k.startsWith('special'))delete draft[k]; }});
   const editions=window.EditionStudy({build:b=>delivery.build(b),focus:v=>delivery.focus(v),files:()=>data.files||[],esc,btn,tag,opt,note,card,field,area,val,num,short,search,send,path,request,render,live,links,stage:()=>s,
     clear(){ for(const k of Object.keys(draft))if(k.startsWith('editions'))delete draft[k]; }});
-  const delivery=window.GeoDelivery({stage:()=>s,esc,btn,card,note,opt,area,tag,links,send,go:switchTab,
+  const delivery=window.GeoDelivery({first:report,stage:()=>s,esc,btn,card,note,opt,area,tag,links,send,go:switchTab,
     press:pressPanel,editions,addon,redraw(){remember();render();}});
   const methods=window.MethodStudy({esc,btn,tag,opt,note,card,field,area,val,num,short,send,render,stage:()=>s,
     clear(){ for(const k of Object.keys(draft))if(k.startsWith('methods'))delete draft[k]; }});
@@ -385,6 +385,16 @@
     return h;
   }
 
+  function feedback(){
+    const cat=s.outputCatalog||[];
+    const items=(s.requests||[]).slice().reverse();
+    if(!cat.length&&!items.length)return '';
+    return '<details class="st-card"><summary>证据回访 · '+items.filter(x=>x.state==='待核对').length+' 条待核对</summary>'+
+      (cat.length?'<label>关联成果<select id="st-result">'+cat.map(x=>opt(x.id,x.kind+' · '+x.title+' · '+x.id.slice(-5))).join('')+'</select></label>'+
+      '<label>缺口类型<select id="st-gapReason">'+['资料','判读','重算','观测','复测'].map(v=>opt(v,v)).join('')+'</select></label>'+field('gapKeyword','查找已有证据的关键词')+area('gapText','待查证的问题')+btn('requestGap','登记并查找已有证据')+note('本次只查项目内记录。新增采集、复测或模型判读需单独确认。'):'')+
+      items.map(x=>'<div class="st-line">'+tag(x.reason)+' '+esc(x.source.title+' · '+x.text)+note('命中资料 '+(x.files.join('、')||'无')+' · 命中原答 '+(x.codes.join('、')||'无'))+
+      (x.resolution?note('已复核 · '+x.resolution):btn('tab','前往处理',false,x.route)+field('res-'+x.id,'复核结果与依据')+btn('resolveGap','保存复核',false,x.id))+'</div>').join('')+'</details>';
+  }
   function scopePicker(){
     const cur=s.evidenceScope,c=cur?.counts;
     const stats=c?'主样本 '+c.primary.first+' 份首答 · 对照 '+c.control.first+' 份 · 补充 '+c.supplement.first+' 份':'暂无观测';
@@ -505,7 +515,7 @@
     const a=answers(), n=a.filter(r=>!r.reviewed||r.label==='主体待核').length;
     const untested=[...new Set(s.pool.filter(r=>!a.some(x=>x.kind==='collect'&&x.qid===r.id)).map(x=>x.intent))].filter(k=>!s.pool.some(r=>r.intent===k&&a.some(x=>x.kind==='collect'&&x.qid===r.id)));
     return card('研究空白',esc(n+' 份回答仍需复核或确认主体。')+note('尚无首答的意图 · '+(untested.join('、')||'无'))+btn('tab','核对回答',false,'answer'))+
-      card('用户提问洞察与初步发现',note('仅使用本次委托快照。AI 根据实际发现组织重点。默认不联网、不补采。新版本保留旧文件。')+
+      card('用户提问洞察与初步发现',note('仅使用当前证据范围。AI 根据实际发现组织重点。默认不联网、不补采。新版本保留旧文件。')+
         (a.length?'<div class="st-row">'+(s.mode==='live'?btn('dual51','主笔与独立审读 · 配置首报',true)+btn('report','快速研判 · 1 次'):'')+(s.canReuse?btn('reuse','复用研判重排 · 0 次'):'')+btn('offline','仅用现有数据 · 0 次')+'</div>':'需先取得可用回答。'))+
       [...s.reports].reverse().map(r=>card('第 '+r.version+' 版 · '+r.at.slice(0,10),(r.stale?'<div class="st-note">此后证据有变化</div>':'')+links(r))).join('');
   }
@@ -547,6 +557,7 @@
       h+=note('有 '+s.unavailableEditions.length+' 份报告未通过当前版本校验，暂时无法显示。原稿已保留，其他批次可继续使用。');
     if(s?.v6&&['blackboard','behavior','brand','roles','evidence','inquiry','special','strategy','recall','monitor','compare','editions','report'].includes(tab))h+=scopePicker();
     if(tab==='blackboard'&&s?.v6)h+='<div class="st-row">'+btn('tab','组合研究与版本历史',false,'inquiry')+'</div>';
+    if(s?.v6&&['content','monitor','compare','books','editions','versions','report','blackboard','plan'].includes(tab))h+=feedback();
     const snapshotPage=s&&['monitor','compare'].includes(tab);
     if(s&&(tab==='blackboard'||research))h+='<div id="bb12"></div>';
     if(!snapshotPage&&tab!=='blackboard')h+=Suite.header(tab,detail);
@@ -670,6 +681,8 @@
     if(confirm(s.brand+' · '+scope+'\n允许总编查阅选定资料和原始记录并逐章编校？最多 '+calls+' 次外部请求，含最多 2 次按需修复及'+(rank?'检索重排和':'')+'写作。不会新增采集或修改监测。'))return r?send(a,{...opts,calls,repair:true,confirmed:true}):delivery.build({...opts,calls,repair:true});
   }
   async function act(a,k){
+    if(a==='requestGap')return send(a,{source:val('result'),reason:val('gapReason'),text:val('gapText'),keyword:val('gapKeyword')});
+    if(a==='resolveGap')return send(a,{id:k,reason:val('res-'+k)});
     if(a==='selectEvidence'){
       if(k)return send(a,{use:k});
       const batches=Object.fromEntries([...dialog.querySelectorAll('[data-batch-role]')].filter(x=>x.value).map(x=>[x.dataset.batchRole,x.value]));

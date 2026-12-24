@@ -6,7 +6,7 @@ import sqlite3
 import time
 import uuid
 from copy import deepcopy
-from . import evidence_scope as scope
+from . import evidence_scope as scope, outputs
 from .study import checked, digest, dump, now, named, plan_hash
 
 SCHEMA = """
@@ -112,6 +112,7 @@ def revision(c,pid,kind,oid,obj,actor=''):
 
 def save(c,s,msg):
     pid=s['project']
+    outputs.register(c,s)
     scope.register(s)
     scope.restore(s)
     if s.get('status') not in ('queued','running','paused','unknown'):
@@ -216,7 +217,9 @@ def start(w,s,b):
 
 def command(w,c,p,s,b):
     a=b['action']
-    if a=='selectEvidence':
+    if a in ('requestGap','resolveGap'):
+        outputs.feedback(w,c,p,s,b)
+    elif a=='selectEvidence':
         scope.select(c,s,b)
     elif a=='profile':
         checked(b.get('profileRev')==s['profileRev'],'品牌资料已更新')
