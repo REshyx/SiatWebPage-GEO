@@ -241,7 +241,24 @@ def start(w,s,b):
 
 def command(w,c,p,s,b):
     a=b['action']
-    if a=='recheckOutput':
+    if a=='deliveryReflow':
+        from . import research_flow, research_book
+        key=b.get('id')
+        source=s.get('outputRefs',{}).get(key,{})
+        checked(source.get('scope') and b.get('confirmed') is True and b.get('calls')==0,'请确认按原版依据另存')
+        row=checked(c.execute('SELECT snapshot FROM reports WHERE id=? AND project_id=?',(key,s['id'])).fetchone(),'找不到报告')
+        snap=json.loads(row[0])
+        checked(snap.get('layout')=='research-v2','仅支持研究分册')
+        checked(source['scope']==s.get('_scope',{}).get('id'),'未找到分册对应的原始范围')
+        outputs.valid(s,snap)
+        run=research_flow.latest(s,snap['research']['id'])
+        checked(run['seal']==snap['research']['seal'],'研究底稿已变化')
+        book=checked(next((k for k,v in research_flow.VOLUMES.items() if v==snap['title']),None),'未知分册')
+        draft=dict(delivery=snap['delivery'],text=snap['article'],art=snap['artwork'])
+        result=research_book.render(s,run,book,draft)
+        result[0]['reflowOf']=key
+        research_flow.merge(w,c,s,dict(kind='geoPrint',run=run['id'],book=book),result)
+    elif a=='recheckOutput':
         changes=outputs.affected(dict(s,outputCatalog=outputs.list_for(w,c,p,s)))
         item=checked(next((x for x in changes if x['id']==b.get('id') and x['seal']==b.get('seal')),None),'依据有变化，请重新核对')
         checked(not item.get('blocked'),'依据失效，需移除或更换依据并生成新版')
@@ -406,7 +423,10 @@ def execute(w,p,b,actor):
         if b['action'] in ('manual','matrix','frameSample') and b.get('profileRev',s['profileRev'])!=s['profileRev']:
             raise w.Conflict('品牌资料有更新，请核对')
         if scope.scoped(b['action']):
-            scope.request(s,b.get('selection'))
+            selected=b.get('selection')
+            if b['action']=='deliveryReflow':
+                selected=checked(s.get('outputRefs',{}).get(b.get('id'),{}).get('scope'),'未找到分册依据')
+            scope.request(s,selected)
         s['_actor']=actor
         n=len(s['grants'])
         if b['action']=='framePreview':

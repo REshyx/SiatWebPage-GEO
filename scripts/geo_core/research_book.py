@@ -269,15 +269,16 @@ def render(s,r,book,draft):
             b.section_start('附录','原问与平台记录')
             b.cover_targets=[]
             targets={g['tracks'][0]['code']:i for i,g in enumerate(b.groups)}
-            for item in data.values():
+            for item in sorted(data.values(),key=lambda x:int(x['code'][1:])):
                 label=item['code']+'    '+study.short(item['model'])+'    '+item['protocol']+'    '+fb.safe(item['question'])
-                b.need(25+17*len(folio.lines(label,folio.SPAN,10.6)))
+                detail=('点名' if item['named'] else '未点名')+' · '+item['topic']+' · '+str(item['refs'])+' 条链接 · '+('、'.join(list(item['hosts'])[:3]) or '未提供可核对域名')
+                b.need(15*len(folio.lines(label,folio.SPAN,10.3))+(13*len(folio.lines(detail,folio.SPAN,9))+5 if detailed else 5))
                 if item['code'] in targets:
                     y=226+102*targets[item['code']]
                     b.cover_targets.append(((folio.L,y-5,folio.R,y+17),len(b.pages)))
-                b.para(label,10.6,17)
+                b.para(label,10.3,15,after=0 if detailed else 5)
                 if detailed:
-                    b.note(('点名' if item['named'] else '未点名')+' · '+item['topic']+' · '+str(item['refs'])+' 条链接 · '+('、'.join(list(item['hosts'])[:3]) or '未提供可核对域名'))
+                    b.para(detail,9,13,folio.GRAY,after=5)
         elif art:
             start=len(b.pages)
             fb.appendix(b,qs,data)

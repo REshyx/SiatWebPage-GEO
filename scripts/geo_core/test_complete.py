@@ -86,6 +86,8 @@ class Complete(TestCase):
                     snap,html,pdf=rb.render(s,r,book,draft)
                     self.assertTrue(pdf.startswith(b'%PDF'))
                     self.assertIn('原问与平台记录',html)
+                    self.assertIn('阅读目录',html)
+                    self.assertGreaterEqual(snap['pages'],6)
 
 
     def test_annotations_and_heads(self):
@@ -330,4 +332,30 @@ class Verification(TestCase):
         self.assertEqual(citations(dict(refs=list(seen)),seen,'总编',True),list(seen))
         for refs in (list(seen),['E99'],['Q01'],[],['E01',{}]):
             with self.assertRaises(ValueError):citations(dict(refs=refs),seen,'章节')
+
+
+    def test_reflow_uses_original(self):
+        from . import research_flow as rf, research_book as rb
+        a=self.wave()
+        self.cmd('selectEvidence',batches={a:'primary'})
+        original=self.selection
+        self.cmd('researchTask',module='roles+evidence',mode='local',calls=0,confirmed=True,focus='对比')
+        with w.db(True) as c:
+            s=w.get(c,self.p.name)
+            scope.request(s,original)
+            scope.focus(s)
+            r=s['researchRuns'][-1]
+            snap=dict(layout='research-v2',title=rf.VOLUMES['strategy'],research=r,article={},delivery={},artwork={},at='today',pages=8,figures=1)
+            rf.merge(w,c,s,dict(kind='geoPrint',run=r['id'],book='strategy'),(snap,'TEST',b'OLD'))
+            key=s['readings'][0]['id']
+            w.save(c,s,'test')
+        other=self.wave(['第二批？'])
+        self.cmd('selectEvidence',batches={other:'primary'})
+        with patch.object(rb,'render',return_value=(snap,'NEW',b'NEW')) as render:
+            self.cmd('deliveryReflow',id=key,confirmed=True,calls=0)
+            self.assertEqual(render.call_args.args[1]['id'],r['id'])
+        s=self.read()
+        self.assertEqual(len(s['readings']),2)
+        self.assertEqual(s['outputRefs'][s['readings'][0]['id']]['scope'],original)
+        with w.db() as c:self.assertEqual(c.execute('SELECT pdf FROM reports WHERE id=?',(key,)).fetchone()[0],b'OLD')
 

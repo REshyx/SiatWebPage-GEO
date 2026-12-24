@@ -6,8 +6,16 @@ ROUTES={'资料':'docs','判读':'answer','重算':'blackboard','观测':'sample
 
 
 def catalog(c,s):
-    items=[dict(id=k,title=t or '提问洞察',kind='报告') for k,t in c.execute(
-        "SELECT id,json_extract(snapshot,'$.title') FROM reports WHERE project_id=? ORDER BY rowid DESC",(s['id'],))]
+    items=[]
+    for k,title,layout,edition,lab,parent in c.execute(
+          "SELECT id,json_extract(snapshot,'$.title'),json_extract(snapshot,'$.layout'),"
+          "json_extract(snapshot,'$.edition'),json_type(snapshot,'$.products'),json_extract(snapshot,'$.reflowOf') "
+          "FROM reports WHERE project_id=? ORDER BY rowid DESC",(s['id'],)):
+        volume=layout=='research-v2'
+        label=title or ('专项诊断' if lab else '综合报告' if edition else '提问洞察')
+        if volume:label+=' · 研究分册'
+        if parent:label+=' · 排版修订'
+        items.append(dict(id=k,title=label,kind='报告',volume=volume,reflowOf=parent))
     items.extend(dict(id=k,title=t,kind='监测') for k,t in c.execute(
         'SELECT id,title FROM geo_frames WHERE project_id=? ORDER BY rowid DESC',(s['id'],)))
     return items
@@ -216,6 +224,7 @@ def front(b,art,rows,panels):
                                   ('含链接记录',sum(bool(x['refs']) for x in rows.values()))]):
         b.label(f.L+i*160,725,str(val),20,color[0],True)
         b.label(f.L+i*160,756,key,10,f.GRAY)
+    b.page('阅读目录')
 
 
 def affected(s):

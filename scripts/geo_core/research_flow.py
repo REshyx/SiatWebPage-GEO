@@ -278,7 +278,10 @@ def merge(w,c,s,j,result):
         s.setdefault('readings',[]).insert(0,dict(id=rid,name=s['brand']+' · '+snap['title'],standard=snap['title'],
             research=j['run'],coverage=snap['article'].get('coverage'),pdf=True,at=snap['at'],note='GEO 研究 · %d 个方向 · %d 页 · %d 幅正文图'%(
             len(snap['research']['keys']),snap['pages'],snap['figures'])))
-        s.get('geoDrafts',{}).pop(j['run']+j['book'],None)
+        if snap.get('reflowOf'):
+            s['readings'][0]['name']+=' · 排版修订'
+        else:
+            s.get('geoDrafts',{}).pop(j['run']+j['book'],None)
 
 
 class _Preview:

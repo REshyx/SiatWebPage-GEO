@@ -308,6 +308,9 @@ class Book:
 
 
     def finish(self):
+        # The cover reserves an empty contents page. Never paint over the first chapter.
+        if len(self.pages)<2 or self.pages[1][1]:
+            raise ValueError('排版缺少独立目录页，请检查封面与第一章的分页')
         # Additional contents pages are inserted before chapter starts are numbered.
         per_page=getattr(self,'contents_limit',18) if getattr(self,'compact_contents',False) else 16
         extra=(max(1,len(self.contents))-1)//per_page
