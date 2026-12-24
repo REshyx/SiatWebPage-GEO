@@ -61,6 +61,22 @@ def named(s, text):
     return any(v.casefold() in text.casefold() for v in [s['brand'],*s.get('aliases',[])] if v.strip())
 
 
+def decode_response(text,discovery=False):
+    body=text[text.index('{'):text.rindex('}')+1]
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError:
+        if not discovery:raise
+        # Some providers close the business summary before the final industry field.
+        first,pos=json.JSONDecoder().raw_decode(body)
+        if not isinstance(first,dict) or 'brief' not in first or set(first)-{'brief','lines','gaps'}:raise
+        tail=body[pos:].strip()
+        if tail.startswith(','):tail='{'+tail[1:]
+        second=json.loads(tail)
+        if not isinstance(second,dict) or set(second)!={'industry'} or not isinstance(second['industry'],list):raise
+        return dict(first,**second)
+
+
 def ask(g, model, prompt, limit, temperature, log):
     if log.get('previousError','').startswith('ValueError '):
         prompt+='\n上次返回未通过格式核对，请重点检查并完整重答。'+log['previousError'][:100]
@@ -76,7 +92,7 @@ def ask(g, model, prompt, limit, temperature, log):
     data = g.provider_post(route['base']+'/chat/completions', route['key'], payload)
     text = data['choices'][0]['message']['content'] or ''
     log.update(usage=data.get('usage'), raw=text)
-    obj = json.loads(text[text.index('{'):text.rindex('}')+1])
+    obj = decode_response(text,log.get('schema')=='discover')
     checked(isinstance(obj,dict),'回复格式不符')
     return obj
 
@@ -87,7 +103,12 @@ def discover(g,s,log):
     if s.get('mission',{}).get('state')=='running':
         info['本轮关注']=s['mission']['focus']
     from . import business_case as case
-    if s.get('v6'):prompt+=case.DISCOVER
+    if s.get('v6'):
+        log.update(schema='discover')
+        prompt=prompt.split('输出 {')[0]+case.DISCOVER+'''
+只输出一个完整的 JSON 对象，四个键必须并列，不要分段。形状如下
+{"brief":"面向生成模型的简述，约二百字","lines":[{"name":"业务","basis":"资料依据或待核","uncertain":"需核查"}],"gaps":["研究空白"],"industry":[{"buyer":"","occasion":"","unit":"","criterion":"","record":"","alternative":"","falsifier":"","basis":""}]}。
+输入\n'''
     obj = ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump(info),3100,.2,log)
     checked(isinstance(obj.get('brief'),str) and obj['brief'].strip(),'简述缺失')
     fields={}
@@ -302,7 +323,7 @@ def entities(brand, text, other):
 def review(g,s,ids,log):
     a=s['answers']
     inputs=[[i,a[k]['question'],a[k]['answer'][:6000]] for i,k in enumerate(ids)]
-    prompt='''辨别答复是否真正涉及目标对象。每个答案一行，返回 {"rows":[[序号,标签,原答连续原文摘录,理由,其他同类品牌名数组,作为这位用户的下一步,自然追问]]}。标签仅限 未提及、提及、候选、明确推荐、劝退、主体待核。能够获取、如何下单或如何操作均为提及，质疑宣传并不等于劝退。明确劝阻选择才是劝退。只复述提问或介绍品牌为提及，列为可选对象为候选，只有明确正向建议选择目标才算明确推荐。否定或无法确认不构成推荐。地理、品类、主体可能混淆时优先主体待核。摘录限原答内连续原文一百字内，包含目标名和判断措辞，未提及留空。其他同类品牌必须在原文出现。模拟用户根据实际答复决定 继续问、另查、结束，只有仍有明确缺口且有必要时才继续问一句。目标及企业自述仅用于辨别主体。'''
+    prompt='''辨别答复是否真正涉及目标对象。每个答案一行，依次填入序号、标签、原答连续原文摘录、理由、其他同类品牌名数组、作为这位用户的下一步、自然追问。照此 JSON 类型输出 {"rows":[[0,"标签","摘录","理由",["名称"],"下一步","追问"]]}。第五项无品牌时填空数组 []，其他五个文字字段都必须用英文双引号包住。标签仅限 未提及、提及、候选、明确推荐、劝退、主体待核。能够获取、如何下单或如何操作均为提及，质疑宣传并不等于劝退。明确劝阻选择才是劝退。只复述提问或介绍品牌为提及，列为可选对象为候选，只有明确正向建议选择目标才算明确推荐。否定或无法确认不构成推荐。地理、品类、主体可能混淆时优先主体待核。摘录限原答内连续原文一百字内，包含目标名和判断措辞，未提及留空。其他同类品牌必须在原文出现。模拟用户根据实际答复决定 继续问、另查、结束，只有仍有明确缺口且有必要时才继续问一句。目标及企业自述仅用于辨别主体。'''
     obj=ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump([s['brand'],s['brief'],inputs,dict(aliases=s.get('aliases',[]),region=s.get('region',''))]),4000,.1,log)
     rows={int(x[0]):x for x in obj['rows']}
     checked(set(rows)==set(range(len(ids))),'评审漏答，请重试')

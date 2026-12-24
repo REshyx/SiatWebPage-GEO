@@ -4,7 +4,7 @@ from collections import Counter
 from .study import dump, digest
 VERSION='6.3'
 DISCOVER='''
-再输出 industry 数组。由材料判断交易单位、交付形态和作决定的人，选出二至四个不同决策，不要套行业模板。
+在同一对象内填写 industry 数组。由材料判断交易单位、交付形态和作决定的人，选出二至四个不同决策，不要套行业模板。
 每项结构 {"buyer":"作决定的人","occasion":"可观察的使用情境","unit":"一次选择中要比较的最小对象","criterion":"一个会令选择改变的条件","record":"要向企业索取的具体原件或现场凭据","alternative":"另一种做法","falsifier":"哪种真实行为会推翻判断","basis":"从产品或资料连续照录的依据片段"}。
 每个值为不超过三十二字的短语。只给名称和品类时，只能把品类作为线索，其余均作待验证的研究假设，不预设场所、系统、流程或官方承诺。不要把愿景当成能力。不要含个人信息。'''
 def short(t,n):

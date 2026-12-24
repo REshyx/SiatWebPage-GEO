@@ -1,5 +1,6 @@
 """End-to-end through persisted jobs. No real network."""
-import traceback
+import traceback,json
+from . import study
 from unittest import TestCase
 from unittest.mock import patch
 from . import test_complete, briefing, workspace as w, commission as co, source_audit6 as audit
@@ -25,6 +26,17 @@ class Commission(TestCase):
     @patch('geo_core.folio.available',return_value=True)
     def test_resume_failed_collection(self,_):
         self.run_commission(True)
+    @patch('geo_core.folio.available',return_value=True)
+    def test_resume_discovery(self,_):
+        self.run_commission('discover')
+    def test_split_response(self):
+        a='{"brief":"项目","gaps":[]}'
+        b='{"industry":[{"buyer":"顾客"}]}'
+        for t in (a+'\n'+b,a+','+b[1:]):
+            self.assertEqual(study.decode_response(t,True),{**json.loads(a),**json.loads(b)})
+            with self.assertRaises(json.JSONDecodeError):study.decode_response(t)
+        for t in (a+a,a+'x'+b,a+'{"industry":1}',b+b,a+b+a):
+            with self.assertRaises(json.JSONDecodeError):study.decode_response(t,True)
     def run_commission(self,recover):
         bad=[]
         self.g.log.exception.side_effect=lambda *a:traceback.print_exc()
@@ -36,10 +48,13 @@ class Commission(TestCase):
         orig=w.execute
         def act(s,j,log):
             k=j['kind']
-            if recover and k=='collect':
+            if recover=='discover' and k=='discover' and not j.get('retryOf'):
+                if not bad:bad.append(j['id'])
+                raise json.JSONDecodeError('invalid','',0)
+            if recover is True and k=='collect':
                 if not bad:bad.append(j['id'])
                 if j['id']==bad[0]:raise RuntimeError('HTTP 500')
-            if k=='discover' and not j.get('failures'):raise ValueError('缺项')
+            if k=='discover' and recover!='discover' and not j.get('failures'):raise ValueError('缺项')
             if k=='discover':return dict(lines=[],brief='品类')
             if k=='qScope':return dict(dimensions=[])
             if k=='generate':return ['同名好不好'+str(i) if i%2 else '哪家牌子比较好'+str(i) for i in range(s['count'])]
@@ -59,14 +74,14 @@ class Commission(TestCase):
                     q=self.view()['plans'][-1]['preview']
                     self.assertEqual(q['ids'],bad)
                     self.assertEqual(q['calls'],p['commission']['cap']-co.pending(s,p)-len(p['retries']))
-                    with self.assertRaises(ValueError):self.cmd('runStep',position=4,plan=p['id'],confirmed=True,hash='bogus')
-                    self.step(4)
+                    with self.assertRaises(ValueError):self.cmd('runStep',position=p['index'],plan=p['id'],confirmed=True,hash='bogus')
+                    self.step(p['index'])
                     continue
                 if p['index']==8 or s['status']!='queued':break
                 w.drain(self.p.name)
         self.assertEqual((p['index'],p['state']),(8,'执行中'),(p.get('warning'),[(j['kind'],j.get('error')) for j in s['cells'] if j['state']!='done'][:6]))
-        self.assertEqual(len(p['retries']),3 if recover else 1)
-        self.assertEqual(sum(x['action']=='resumeCommission' for x in p['history']),int(recover))
+        self.assertEqual(len(p['retries']),2 if recover=='discover' else 3 if recover else 1)
+        self.assertEqual(sum(x['action']=='resumeCommission' for x in p['history']),int(bool(recover)))
         d=p['design']
         self.assertEqual(len(s['answers']),(d['questions']+d['repeat'])*3)
         self.assertEqual(len(s['grants'][-1]['evidence']),len(s['answers']))

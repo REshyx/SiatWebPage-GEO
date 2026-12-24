@@ -247,17 +247,23 @@ def pending(s,plan):
     return sum(not j.get('local') and (bool(j.get('attempt')) or j['state']=='queued')
                for j in s['cells'] if j.get('planId')==plan['id'])
 def recovery(s,plan):
-    """Only failures in the original observation grid qualify for scoped continuation."""
+    """Allow scoped continuation of an untouched discovery or the original observation grid."""
     if (plan['state']!='需处理' or s.get('status') in ('running','paused','queued') or
-            not matches(s,plan) or not s['manifests'] or s['plans'][-1]['id']!=plan['id'] or
+            not matches(s,plan) or s['plans'][-1]['id']!=plan['id'] or
             any(m.get('commission')!=plan['id'] for m in s['manifests'])):return
     step=plan['steps'][plan['index']]
-    kind={'start':'collect','repeatSet':'repeat','review':'review'}.get(step['action'])
+    kind={'discover':'discover','start':'collect','repeatSet':'repeat','review':'review'}.get(step['action'])
+    if kind=='discover':
+        if plan['index'] or s['manifests'] or s['pool'] or s['answers'] or s['raw']:return
+    elif not s['manifests']:return
     if not kind or step.get('state')!='需处理':return
     if any(j.get('planId')!=plan['id'] for j in s['cells']):return
     missing=[j for j in s['cells'] if j.get('grant') in step['grants'] and not j.get('replaced') and j['state']!='done']
-    if not missing or any(j['kind']!=kind or j['state']!='failed' or not re.search(
-        r'HTTP (?:5\d\d|429|408)\b|TimeoutError|timed out|ConnectionResetError',j.get('error','')) for j in missing):return
+    def transient(j):
+        error=j.get('error','')
+        return (kind=='discover' and error=='JSONDecodeError') or re.search(
+            r'HTTP (?:5\d\d|429|408)\b|TimeoutError|timed out|ConnectionResetError',error)
+    if not missing or any(j['kind']!=kind or j['state']!='failed' or not transient(j) for j in missing):return
     ids=[j['id'] for j in missing]
     left=plan['commission']['cap']-pending(s,plan)-len(plan.get('retries',[]))
     if len(ids)>left:return

@@ -5,12 +5,12 @@
   <desc id="geo-detail">
     蓝色实线表示正向驱动。品牌与资料、提问与采集汇入项目事实数据库，保留资料原件、原问、平台返回的检索词、原答和引用。
     GEO 监测从已有观测保存快照、对照变化，不发起采集。GEO 研究可以直接选取项目事实，也可按需读取监测快照。
-    每次研究分别确定主样本、对照与补充，锁定所用证据和判读版本。
+    按业务材料推演行业场景、选择条件、替代方案和反证。选题数量随项目与报告需要调整。每次研究分别确定主样本、对照与补充，锁定所用证据和判读版本。
     扁平化指提问洞察、AI 召回、品牌与竞品、信源研究、优化策略、专项拓展研究共用项目事实，可单独开展或组合。
     图标旁的 V1、V2、V3 是各项研究的成果版本示例。各方向可单独刷新并保留历史版本。
     单项研究和组合研究都可采用多 Agent 协同与迭代训练，将缺陷记录为评测样例，用独立项目复验新版本。模型表现与经营反馈分别记录。
     专项拓展研究位于最右侧，虚线框和省略号表示能按需增设研究方向，排列不代表执行顺序。
-    共享黑板按适用范围采用成果，引用锁定具体版本。研究支撑面向平台的内容生产和面向客户的交付中心。发布前核对事实与适用范围，签发前复核结论并逐页渲染检查。提问洞察和总体策略可分别委托，专项按需添加。
+    共享黑板按适用范围采用成果，引用锁定具体版本。研究支撑面向平台的内容生产和面向客户的交付中心。核对回答引文、原页与主体，区分对品牌的直接支持和行业旁证。经营试验注明责任、凭据和停止条件。发布前核对事实与适用范围，签发前复核结论并逐页渲染检查。独立视觉模型比较候选封面和内页样张，缺评或低分时标记复看。提问洞察和总体策略可分别委托，专项按需添加。
     橙色虚线表示反向驱动。监测缺对照、创作缺依据或报告缺证据时，回到研究，先查已有资料和原答。证据够用就复核判读或重算。
     仍缺企业证明时回到品牌与资料补原件，缺平台观测时回到提问与采集，经授权再定向补问、补采或同题复测。
     新证据入库后，复核受影响的结论，已签发报告保留原版本。图中箭头表示证据与需求的流向，各项工作可按需开始。
@@ -162,12 +162,12 @@
       <rect class="card" x="40" y="146" width="380" height="82" rx="13"/>
       <use xlink:href="#geo-folder" class="glyph" transform="translate(69 164) scale(1.15)"/>
       <text x="139" y="181" class="label">品牌与资料</text>
-      <text x="139" y="207" class="note">品牌档案、资料原件与事实核验</text>
+      <text x="139" y="207" class="note">行业场景、资料原件与事实核验</text>
 
       <rect class="card" x="460" y="146" width="380" height="82" rx="13"/>
       <use xlink:href="#geo-query" class="glyph" transform="translate(489 164) scale(1.15)"/>
       <text x="559" y="181" class="label">提问与采集</text>
-      <text x="559" y="207" class="note">问题仿真、选题与多平台采集</text>
+      <text x="559" y="207" class="note">问题仿真、按需选题与多平台采集</text>
       <path class="line" d="M230 228v11q0 8 8 8H642q8 0 8-8v-11"/>
       <path class="line" d="M300 247v23" marker-end="url(#geo-tip)"/>
     </g>
@@ -231,14 +231,14 @@
           <rect class="version-bg" x="24" y="501" width="34" height="22" rx="7"/>
           <text class="version" x="41" y="517">V2</text>
           <text y="562" class="bold">信源研究</text>
-          <text y="586" class="small">引用哪些来源</text>
+          <text y="586" class="small">原文支撑什么</text>
         </g>
         <g transform="translate(598 0)">
           <use xlink:href="#geo-tune" class="glyph" x="-20" y="498"/>
           <rect class="version-bg" x="24" y="501" width="34" height="22" rx="7"/>
           <text class="version" x="41" y="517">V3</text>
           <text y="562" class="bold">优化策略</text>
-          <text y="586" class="small">优先改什么</text>
+          <text y="586" class="small">先做什么试验</text>
         </g>
         <g id="extension" transform="translate(738 0)">
           <rect x="-65" y="495" width="152" height="105" rx="12" fill="#fff" stroke="#639ccc" stroke-width="1.5" stroke-dasharray="5 4"/>
@@ -272,7 +272,7 @@
       <use xlink:href="#geo-book" transform="translate(482 721) scale(.68)"/>
       <text x="577" y="734" class="label">交付中心</text>
       <text x="577" y="759" class="note">洞察、策略与按需添加的专项</text>
-      <text x="577" y="783" class="warm small">签发前核对结论与逐页版面</text>
+      <text x="577" y="783" class="warm small">逐页查版，独立评审封面与样页</text>
     </g>
     <!-- 橙线自下而上。先用现有证据，仅将未解决的缺口送回相应入口。 -->
     <g id="evidence-review">
