@@ -239,7 +239,7 @@ def profile_changed(s,item,baseline):
         # The monitor reads brand identity and registered claims, never the entire folder.
         return any(old.get(k)!=s.get(k) for k in ('brand','aliases','region'))
     if item['kind']=='作品' and not item.get('indirect') and 'materials' in item:
-        if any(old.get(k)!=s.get(k) for k in old if k not in ('sourceHash','sourceCopies')):
+        if any(old.get(k)!=s.get(k) for k in old if k not in ('profileRev','sourceHash','sourceCopies')):
             return True
         current={x['name']:digest(x['text']) for x in s.get('sourceCopies',[])}
         return any(current.get(name)!=sha for name,sha in item['materials'].items())

@@ -362,7 +362,7 @@ class Verification(TestCase):
 
     def test_material_impact(self):
         from .study import digest
-        old=dict(brand='甲',sourceHash='v1')
+        old=dict(brand='甲',profileRev=1,sourceHash='v1')
         s=dict(brand='甲',profileRev=2,_profiles={1:old},sourceCopies=[dict(name='A',text='same'),dict(name='B',text='updated')])
         frozen=dict(profile=1)
         affected=lambda name:outputs.profile_changed(s,dict(kind='作品',materials={name:digest('same')}),frozen)
