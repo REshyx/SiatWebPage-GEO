@@ -89,17 +89,17 @@
     Geo5.draw(s,project);Suite.draw(s,project,data);
     GeoOverview.draw(s,project);
     const side=$('study-side'),picker=$('st-switch');
-    picker.hidden=!s;
+    picker.hidden=!!s?.v6||!s;
     $('composer').querySelector('.ed-brief').hidden=!s;
     $('proj-title').textContent=s?.brand||project;
-    picker.replaceChildren(...data.stages.map(x=>new Option((x.name||x.brand)+' · '+x.goal,x.id,false,x.id===s?.id)));
+    picker.replaceChildren(...(data.stages||[]).map(x=>new Option((x.name||x.brand)+' · '+x.goal,x.id,false,x.id===s?.id)));
     picker.title=s?.goal||'';
     const holder=$('thread').querySelector(':scope > .g-start');
     if(holder)holder.innerHTML=home(s,project);
     if(!s){side.innerHTML='<h2>研究概览</h2><p>先选择研究对象，也可以稍后补充资料。</p>'+open('create','建立委托');return;}
     const r=s.editions?.filter(x=>x.report).at(-1),lab=s.labs?.at(-1);
     const calls=s.cells.filter(x=>x.attempt&&!x.local).length;
-    const link=(o,title)=>o?'<a rel="noopener" href="/geo/api/v3/projects/'+encodeURIComponent(project)+'/reports/'+o.id+'/'+(o.pdf?'pdf':'html')+'?stage='+encodeURIComponent(s.id)+'" target="_blank">'+esc(title)+' ↗</a>':'';
+    const link=(o,title)=>o?'<a rel="noopener" href="/geo/api/v6/projects/'+encodeURIComponent(project)+'/reports/'+o.id+'/'+(o.pdf?'pdf':'html')+'?stage='+encodeURIComponent(s.id)+'" target="_blank">'+esc(title)+' ↗</a>':'';
     const counts=[['模拟问句',s.raw.length,'pool'],['首答记录',Object.values(s.answers).filter(x=>x.kind==='collect').length,'answer'],['方法版本',s.methods?.versions.length||0,'methods']];
 
     side.innerHTML='<div class="g-summary"><h2>研究概览</h2><small>当前研究问题</small><h3>'+esc(s.goal)+'</h3>'+

@@ -18,6 +18,10 @@ def iso(b,k):
 
 
 def rows(c,s,ids=None):
+    if s.get('v6'):
+        if ids is None or s['id'] in ids:
+            yield s
+        return
     for sid,body in c.execute('SELECT id,body FROM stages WHERE project=? ORDER BY rowid DESC',(s['project'],)):
         if ids is None or sid in ids:
             yield json.loads(body)

@@ -13,8 +13,8 @@ def main():
     a.add_argument('--project',action='append',default=[])
     p=a.parse_args()
     config.load_settings()
-    w.G=SimpleNamespace(PROJECTS=config.project_root())
-    with w.db(True) as c:
+    w.G=SimpleNamespace(V6=True,PROJECTS=config.project_root())
+    with w.db(True,team=True) as c:
         if p.action=='revoke':
             c.execute('DELETE FROM team_sessions WHERE owner IN (SELECT id FROM team_identity WHERE subject=?)',(p.subject,))
             c.execute('INSERT INTO team_audit VALUES(?,?,?,?)',(o.now(),p.subject,'revoke',''))

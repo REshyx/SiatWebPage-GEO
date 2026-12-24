@@ -48,6 +48,7 @@ WORKSPACE_ORIGINS = {office.ORIGIN} | {
     origin.strip().rstrip("/") for origin in os.environ.get("GEO_WORKSPACE_ORIGINS", "").split(",")
     if origin.strip()
 }
+V6 = "--self-test" not in sys.argv
 PROJECTS = config.project_root()
 LLM_BASE = (
     os.environ.get("GEO_LLM_BASE")
@@ -1213,12 +1214,14 @@ def create_project(name: str) -> dict:
     name = name.strip()
     if not project_id_ok(name):
         raise ValueError("项目名只接受中文、字母、数字、点、下划线和短横线，且不超过 48 字")
-    path = project_dir(name)
+    path = project_dir(v3.uid("p") if V6 else name)
     if path.exists():
         raise FileExistsError("项目已存在")
     path.mkdir(parents=True)
     ensure_layout(path)
-    meta = {"id": name, "name": name, "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "files": {}, "models": []}
+    meta = {"id": path.name, "name": name, "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "files": {}, "models": []}
+    if V6:
+        v3.ps.create(v3,path,name)
     write_meta(path, meta)
     return meta
 
@@ -2811,6 +2814,8 @@ def new_chat_id(project: Path) -> str:
 def chat_stage(project, requested):
     if not v3.managed(project):
         return ""
+    if V6:
+        return v3.marker(project)
     with v3.db() as c:
         marker=v3.marker(project)
         if requested:
@@ -5250,7 +5255,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise access.Denied(401, "请先登录")
             if parts[:1] == ["projects"] and len(parts) >= 2:
                 store.require(self.user, parts[1])
-            elif parts[:2] == ["v3", "projects"] and len(parts) >= 3:
+            elif parts[:2] == ["v6", "projects"] and len(parts) >= 3:
                 store.require(self.user, parts[2])
             return True
         except access.Denied as err:
@@ -5465,7 +5470,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, dict(ok=True, accounts=self.server.access.accounts(self.session)))
             except access.Denied as err:
                 return self._json(err.status, dict(ok=False, error=str(err)))
-        if parts[:1] == ["v3"]:
+        if parts == ["v6","projects"]:
+            parts=["projects"]
+        if parts[:1] == ["v6"]:
             return v3.http(self,parts,qs)
         if parts == ["health"]:
             self._json(200, {
@@ -5500,11 +5507,8 @@ class Handler(BaseHTTPRequestHandler):
                     marker=v3.marker(project_dir(item["id"]))
                     if not marker:
                         continue
-                    row=c.execute("SELECT body FROM stages WHERE project=? ORDER BY rowid DESC LIMIT 1",(marker,)).fetchone()
-                    if row:
-                        s=json.loads(row[0])
-                        item["research"]=dict(brand=s['brand'],goal=s['goal'],answers=len(s['answers']),
-                            reports=len(s['reports'])+sum(len(x['reports']) for x in s.get('labs',[]))+sum(bool(x['report']) for x in s.get('editions',[])))
+                    if V6:
+                        item["research"]=v3.ps.summary(c,marker)
             self._json(200, dict(ok=True, **listing))
             return
         if len(parts) == 2 and parts[0] == "projects":
@@ -5700,7 +5704,9 @@ class Handler(BaseHTTPRequestHandler):
                 except access.Denied as err:
                     return self._json(err.status, dict(ok=False, error=str(err)))
             return office.http(self,parts,payload)
-        if parts[:1] == ["v3"]:
+        if parts == ["v6","projects"]:
+            parts=["projects"]
+        if parts[:1] == ["v6"]:
             return v3.http(self,parts,_qs,payload)
         if parts == ["projects"]:
             try:

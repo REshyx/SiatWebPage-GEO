@@ -424,7 +424,7 @@ def change(w,c,p,s,b):
         for j in jobs(s,v['id']):
             if j['kind']!='strategyDesign' or j['state']!='done':
                 continue
-            result=c.execute('SELECT detail FROM attempts WHERE stage=? AND id=?',(s['id'],j['attempt'])).fetchone()
+            result=c.execute('SELECT detail FROM attempts WHERE project_id=? AND id=?',(s['id'],j['attempt'])).fetchone()
             if not result:
                 continue
             try:

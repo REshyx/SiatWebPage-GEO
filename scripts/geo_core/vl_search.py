@@ -14,7 +14,7 @@ DIM=1024
 TOP=20
 INSTRUCTION='Given a Chinese search query, retrieve relevant answers that address the intent, including synonyms and contrasting opinions.'
 SCHEMA="""CREATE TABLE IF NOT EXISTS geo_vectors(
- stage TEXT NOT NULL, fingerprint TEXT NOT NULL, vector BLOB NOT NULL, PRIMARY KEY(stage,fingerprint))"""
+ project_id TEXT NOT NULL, fingerprint TEXT NOT NULL, vector BLOB NOT NULL, PRIMARY KEY(project_id,fingerprint))"""
 PATH={EMBED:'embeddings/multimodal-embedding/multimodal-embedding',RANK:'rerank/text-rerank/text-rerank'}
 
 
@@ -89,7 +89,7 @@ def cache(c,sid,docs):
         return {}
     found={}
     for k,t in docs.items():
-        row=c.execute('SELECT vector FROM geo_vectors WHERE stage=? AND fingerprint=?',(sid,fingerprint(t))).fetchone()
+        row=c.execute('SELECT vector FROM geo_vectors WHERE project_id=? AND fingerprint=?',(sid,fingerprint(t))).fetchone()
         if row and len(row[0])==4*DIM:
             found[k]=row[0]
     return found

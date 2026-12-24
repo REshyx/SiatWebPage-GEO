@@ -16,6 +16,7 @@ from . import study as f, specialist as lab, edition as ed, methods
 from .study import dump,digest,checked,now
 from .planning import plan_batches
 from . import delivery, research_tasks
+from . import project_store as ps
 from . import simulation, question_skill as qs, blackboard as board, strategy_press as press
 
 G=None
@@ -25,13 +26,13 @@ running=set()
 ACTIVE=('queued','running','paused','unknown')
 OBS=('collect','follow','repeat')
 SCHEMA=monitor.SCHEMA+"""
-CREATE TABLE IF NOT EXISTS method_reads (stage TEXT, at TEXT, queryhash TEXT, hits TEXT);
+CREATE TABLE IF NOT EXISTS method_reads (project_id TEXT, at TEXT, queryhash TEXT, hits TEXT);
 CREATE TABLE IF NOT EXISTS stages (id TEXT PRIMARY KEY, project TEXT, body TEXT);
 CREATE TABLE IF NOT EXISTS commands (project TEXT, key TEXT, hash TEXT, response TEXT, PRIMARY KEY(project,key));
-CREATE TABLE IF NOT EXISTS events (n INTEGER PRIMARY KEY, stage TEXT, at TEXT, data TEXT);
-CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, stage TEXT, detail TEXT);
-CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, stage TEXT, snapshot TEXT, html TEXT, pdf BLOB);
-CREATE INDEX IF NOT EXISTS stage_events ON events(stage,n);
+CREATE TABLE IF NOT EXISTS events (n INTEGER PRIMARY KEY, project_id TEXT, at TEXT, data TEXT);
+CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, project_id TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, project_id TEXT, snapshot TEXT, html TEXT, pdf BLOB);
+CREATE INDEX IF NOT EXISTS stage_events ON events(project_id,n);
 PRAGMA user_version=1;
 """
 
@@ -40,13 +41,18 @@ class Conflict(Exception):
     pass
 
 
+def six():
+    return getattr(G,"V6",False)
+
+
 def uid(prefix):
     return prefix+'-'+uuid.uuid4().hex
 
 
 @contextlib.contextmanager
-def db(write=False):
-    conn=sqlite3.connect(str(G.PROJECTS.parent/'geo-v3.sqlite3'),timeout=15)
+def db(write=False,team=False):
+    file="geo-v3.sqlite3" if team or not six() else "geo-v6.sqlite3"
+    conn=sqlite3.connect(str(G.PROJECTS.parent/file),timeout=15)
     try:
         with conn:
             if write:
@@ -59,12 +65,16 @@ def db(write=False):
 def save(c,s,msg):
     if s.get('blackboard',{}).get('pending'):
         board.sync(s)
+    if s.get('v6'):
+        return ps.save(c,s,msg)
     c.execute('INSERT INTO stages VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
               (s['id'],s['project'],dump(s)))
-    c.execute('INSERT INTO events(stage,at,data) VALUES(?,?,?)',(s['id'],now(),msg))
+    c.execute('INSERT INTO events(project_id,at,data) VALUES(?,?,?)',(s['id'],now(),msg))
 
 
 def get(c,sid,project=None):
+    if six():
+        return ps.load(c,sid,project)
     row=c.execute('SELECT body,project FROM stages WHERE id=?',(sid,)).fetchone()
     if not row or (project and project!=row[1]):
         raise FileNotFoundError
@@ -72,6 +82,8 @@ def get(c,sid,project=None):
 
 
 def marker(p):
+    if six():
+        return p.name if (p/'meta.json').is_file() and not p.is_symlink() else None
     path=p/'.research-v3'
     return path.read_text('ascii').strip() if path.is_file() and not path.is_symlink() else None
 
@@ -80,13 +92,15 @@ def managed(p):
     if G is None or not marker(p):
         return False
     with db() as c:
+        if six():
+            return bool(c.execute('SELECT 1 FROM projects WHERE id=?',(marker(p),)).fetchone())
         return bool(c.execute("SELECT 1 FROM stages WHERE project=? AND json_extract(body,'$.mode')='live' LIMIT 1",(marker(p),)).fetchone())
 
 
 def protect(p):
     if managed(p):
         with db() as c:
-            states=c.execute("SELECT json_extract(body,'$.status') FROM stages WHERE project=?",(marker(p),))
+            states=c.execute("SELECT status FROM projects WHERE id=?" if six() else "SELECT json_extract(body,'$.status') FROM stages WHERE project=?",(marker(p),))
             if any(row[0] in ACTIVE for row in states):
                 raise ValueError('研究任务进行中，请先处理研究任务')
 
@@ -98,12 +112,14 @@ def guard(p):
 
 def event_list(c,sid,after):
     return [dict(n=i,at=t,text=x) for i,t,x in c.execute(
-        'SELECT n,at,data FROM events WHERE stage=? AND n>? ORDER BY n LIMIT 200',(sid,after))]
+        'SELECT n,at,data FROM events WHERE project_id=? AND n>? ORDER BY n LIMIT 200',(sid,after))]
 
 
 def recover(g):
     global G
     G=g
+    if six():
+        return ps.init(sys.modules[__name__],g)
     wake=[]
     with db(True) as c:
         c.executescript(SCHEMA)
@@ -176,7 +192,7 @@ def authorize(s,b,jobs):
     checked(os.getenv('GEO_V3_EXEC','on')=='on','服务端暂停了新执行')
     # Server-side per-stage guard in addition to each explicit batch approval.
     ceiling=int(os.getenv('GEO_V3_STAGE_CALLS','240'))
-    used=sum(1 for j in s['cells'] if not j.get('local') and (j.get('attempt') or j['state']=='queued'))
+    used=0 if s.get("v6") else sum(1 for j in s['cells'] if not j.get('local') and (j.get('attempt') or j['state']=='queued'))
     checked(used+len(jobs)<=ceiling,'超出阶段请求上限，剩余 '+str(max(0,ceiling-used))+' 次')
     grant=uid('grant')
     s['grants'].append(dict(id=grant,at=now(),reserved=len(jobs),cap=int(b['calls']),scope='委托研究',
@@ -350,7 +366,7 @@ def change(c,p,s,b):
         for j in s['cells']:
             if j['kind']!='review' or j['state']!='done':
                 continue
-            raw=json.loads(c.execute('SELECT detail FROM attempts WHERE id=? AND stage=?',(j['attempt'],s['id'])).fetchone()[0])['raw']
+            raw=json.loads(c.execute('SELECT detail FROM attempts WHERE id=? AND project_id=?',(j['attempt'],s['id'])).fetchone()[0])['raw']
             for row in json.loads(raw[raw.index('{'):raw.rindex('}')+1])['rows']:
                 item=s['answers'][j['ids'][int(row[0])]]
                 item['other']=f.entities(s['brand'],item['answer'],row[4])
@@ -375,7 +391,7 @@ def change(c,p,s,b):
             from . import publication
             last=next((j for j in reversed(s['cells']) if j['kind']=='report' and j['state']=='done'),None)
             checked(last and last.get('inputHash')==digest(s['answers']),'没有匹配当前证据的研判')
-            raw=json.loads(c.execute('SELECT detail FROM attempts WHERE id=? AND stage=?',(last['attempt'],s['id'])).fetchone()[0])['raw']
+            raw=json.loads(c.execute('SELECT detail FROM attempts WHERE id=? AND project_id=?',(last['attempt'],s['id'])).fetchone()[0])['raw']
             return publish(c,s,publication.compose(s,None,json.loads(raw[raw.index('{'):raw.rindex('}')+1])))
         if b.get('offline'):
             from . import publication
@@ -495,7 +511,9 @@ def change(c,p,s,b):
     authorize(s,b,jobs)
 
 
-def command(p,b):
+def command(p,b,actor='operator'):
+    if six():
+        return ps.execute(sys.modules[__name__],p,b,actor)
     with lock:
         project=marker(p)
         key=checked(b.get('key'),'缺少请求键')
@@ -881,6 +899,8 @@ def merge(c,s,j,r):
     elif kind=='classify':
         s['pool']=r
     elif kind in OBS:
+        if s.get('v6'):
+            r['batchId']=j.get('manifest') or s['answers'].get(j.get('parent'),{}).get('batchId')
         s['answers'][r['id']]=r
     elif kind=='review':
         for k,v in r.items():
@@ -922,13 +942,18 @@ def view(p,sid,after=0):
     if not project:
         return response
     with db() as c:
-        for i,brand,at,goal,name in c.execute("SELECT id,json_extract(body,'$.brand'),json_extract(body,'$.at'),json_extract(body,'$.goal'),json_extract(body,'$.taskName') FROM stages WHERE project=? ORDER BY rowid DESC",(project,)):
-            response['stages'].append(dict(id=i,brand=brand,at=at,goal=goal,name=name))
-        if not response['stages']:
-            return response
-        s=get(c,sid or response['stages'][0]['id'],project)
-        if not sid and s.get('fromDemand'):
-            s=get(c,s['fromDemand']['stage'],project)
+        if six():
+            sid=project
+            s=get(c,project)
+            ps.present(s)
+        else:
+            for i,brand,at,goal,name in c.execute("SELECT id,json_extract(body,'$.brand'),json_extract(body,'$.at'),json_extract(body,'$.goal'),json_extract(body,'$.taskName') FROM stages WHERE project=? ORDER BY rowid DESC",(project,)):
+                response['stages'].append(dict(id=i,brand=brand,at=at,goal=goal,name=name))
+            if not response['stages']:
+                return response
+            s=get(c,sid or response['stages'][0]['id'],project)
+            if not sid and s.get('fromDemand'):
+                s=get(c,s['fromDemand']['stage'],project)
         s.pop('featureDraft',None)
         index=vl.status(c,G,s)
         references=source_study.menu(s)+competition.menu(s)+recall.menu(s)+demand.menu(s)+br.menu(s)
@@ -957,7 +982,7 @@ def view(p,sid,after=0):
             s['pendingStandard']=standard.pending(d) if d.get('version')==3 else 19
         for reading in s.get('readings',[]):
             if reading.get('edition'):
-                row=c.execute("SELECT json_extract(snapshot,'$.layout') FROM reports WHERE id=? AND stage=?",(reading['id'],sid)).fetchone()
+                row=c.execute("SELECT json_extract(snapshot,'$.layout') FROM reports WHERE id=? AND project_id=?",(reading['id'],sid)).fetchone()
                 reading['coverEligible']=bool(row and row[0]=='feature-v3')
         s['attachments']=[dict(name=x['name'],chars=len(x['text']),hash=x['sha']) for x in s.pop('sourceCopies',[])]
         if not s['attachments'] and s.get('source'):
@@ -974,7 +999,7 @@ def view(p,sid,after=0):
         s['events']=event_list(c,s['id'],after)
         if not after and len(s['events'])==200:
             s['events']=[dict(n=i,at=t,text=x) for i,t,x in reversed(c.execute(
-                'SELECT n,at,data FROM events WHERE stage=? ORDER BY n DESC LIMIT 200',(s['id'],)).fetchall())]
+                'SELECT n,at,data FROM events WHERE project_id=? ORDER BY n DESC LIMIT 200',(s['id'],)).fetchall())]
         mission.present(s)
         methods.view(c,s)
         sizes={item['id']:depth.coverage(item['pack']) for item in s.get('editions',[]) if item.get('pack')}
@@ -998,7 +1023,12 @@ def view(p,sid,after=0):
             r['refN']=len(r.pop('refs'))
             r.pop('answer')
             r.pop('trace')
-        response['stage']=s
+        if six():
+            response.pop('stages')
+            s.pop('engagement',None)
+            response['workspace']=s
+        else:
+            response['stage']=s
     return response
 
 
@@ -1006,12 +1036,15 @@ def chat(p,stage_id='',question=''):
     if not managed(p):
         return ''
     with db() as c:
-        row=c.execute('SELECT body FROM stages WHERE project=? ORDER BY rowid DESC LIMIT 1',(marker(p),)).fetchone()
-        if not row:
-            return ''
-        s=get(c,stage_id,marker(p)) if stage_id else json.loads(row[0])
-        if not stage_id and s.get('fromDemand'):
-            s=get(c,s['fromDemand']['stage'],marker(p))
+        if six():
+            s=get(c,marker(p))
+        else:
+            row=c.execute('SELECT body FROM stages WHERE project=? ORDER BY rowid DESC LIMIT 1',(marker(p),)).fetchone()
+            if not row:
+                return ''
+            s=get(c,stage_id,marker(p)) if stage_id else json.loads(row[0])
+            if not stage_id and s.get('fromDemand'):
+                s=get(c,s['fromDemand']['stage'],marker(p))
         from .publication import facts
         stats,ev=facts(s)
         special=None
@@ -1038,14 +1071,19 @@ def http(h,parts,qs,body=None):
         origin=h.headers.get('Origin')
         if origin and origin not in G.WORKSPACE_ORIGINS:
             return h._json(403,dict(ok=False,error='仅限内部工作区'))
+        if six():
+            qs=dict(qs,stage=[marker(p)])
         if op=='content':
             return content.http(sys.modules[__name__],h,p,parts,qs,body)
         if body is not None:
             checked(h.headers.get_content_type()=='application/json','必须使用 JSON')
+            if op=='preview' and six() and isinstance(body,dict):
+                with db() as c:
+                    return h._json(200,ps.preview(sys.modules[__name__],get(c,marker(p)),body))
             checked(isinstance(body,dict) and op=='commands','无效命令')
             if str(body.get('action','')).startswith('mission') and h.headers.get('X-Geo-Action')!='consultant':
                 return h._json(403,dict(ok=False,error='请从顾问工作台确认'))
-            return h._json(200,command(p,body))
+            return h._json(200,command(p,body,h.user['name']))
         sid=qs.get('stage',[''])[0]
         after=int(qs.get('after',['0'])[0])
         if op=='workspace':
@@ -1133,7 +1171,7 @@ def http(h,parts,qs,body=None):
             if op=='observations':
                 return h._json(200,dict(ok=True,item=s['answers'][parts[4]]))
             if op=='reports' and parts[-1]=='evidence':
-                row=c.execute('SELECT snapshot FROM reports WHERE stage=? AND id=?',(sid,parts[4])).fetchone()
+                row=c.execute('SELECT snapshot FROM reports WHERE project_id=? AND id=?',(sid,parts[4])).fetchone()
                 if not row:
                     raise FileNotFoundError
                 snapshot=json.loads(row[0])
@@ -1156,7 +1194,7 @@ def http(h,parts,qs,body=None):
                     return h.wfile.write(data)
                 if special:
                     suffix=lab.PRODUCTS[special['products'][0]] if len(special['products'])==1 else '专项诊断'
-                row=c.execute('SELECT html,pdf FROM reports WHERE stage=? AND id=?',(sid,parts[4])).fetchone()
+                row=c.execute('SELECT html,pdf FROM reports WHERE project_id=? AND id=?',(sid,parts[4])).fetchone()
                 if not row:
                     raise FileNotFoundError
                 pdf=parts[-1]=='pdf'

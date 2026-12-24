@@ -16,6 +16,8 @@ class Studio(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         g = self.g = importlib.import_module('geo-api')
+        self.addCleanup(setattr,g,'V6',g.V6)
+        g.V6=False  # historical multi-assignment fixtures
         self.addCleanup(setattr,w,'G',w.G)
         self.addCleanup(setattr,g,'PROJECTS',g.PROJECTS)
         g.PROJECTS = Path(self.tmp.name)/'projects'

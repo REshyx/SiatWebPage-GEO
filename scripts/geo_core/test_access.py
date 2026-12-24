@@ -17,6 +17,7 @@ class AccountTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('access_fixture', Path(__file__).parents[1]/'geo-api.py')
         self.g = g = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(g)
+        g.V6=False  # historical name-based ACL fixtures
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         g.PROJECTS = Path(tmp.name)/'projects'
@@ -36,6 +37,21 @@ class AccountTest(unittest.TestCase):
         threading.Thread(target=server.serve_forever,daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
+
+    def test_project_v6(self):
+        self.g.V6=True
+        workspace.recover(self.g)
+        who=self.login('owner')
+        entry=self.call('v6/projects',who,dict(name='同名客户'))[0]['project']
+        self.assertNotEqual(entry['name'],entry['id'])
+        url='v6/projects/'+entry['id']+'/'
+        s=self.call(url+'workspace',who)[0]['workspace']
+        self.assertEqual(s['brand'],entry['name'])
+        args=dict(action='manual',texts=['哪家比较好？'],models=s['models'][:1])
+        self.assertEqual(self.call(url+'preview',who,args)[0]['calls'],1)
+        self.call(url+'commands',who,dict(args,key='one',rev=s['rev']))
+        self.call(url+'workspace',self.login('member'),status=403)
+        self.assertEqual(self.call(url+'workspace',who)[0]['workspace']['estimate']['calls'],1)
 
     def test_individual_project_can_be_private(self):
         self.store.shared=True
@@ -200,7 +216,7 @@ class AccountTest(unittest.TestCase):
         self.call('projects/旧项目',status=401)
         self.call('projects/未登记',m,status=403)
         self.call('projects/旧项目',m)
-        self.call('v3/projects/客户/workspace',m)
+        self.call('v6/projects/客户/workspace',m)
         self.call('projects/客户/chats',m,{})
         self.call('projects',o,dict(name='新项目'))
         self.call('accounts',a,dict(action='create',name='新人',password='fixture-pass'))
@@ -234,17 +250,17 @@ class AccountTest(unittest.TestCase):
         self.call('projects/旧项目',o,status=403)
         self.call('projects',o,dict(name='客户'))
         for prefix in ('projects/客户','projects/客户/chats','projects/客户/sources/file',
-                       'v3/projects/客户/workspace','v3/projects/客户/reports/id/pdf',
-                       'v3/projects/客户/content/plans','v3/projects/客户/content/plans/sample/delivery',
-                       'v3/projects/客户/content/file'):
+                       'v6/projects/客户/workspace','v6/projects/客户/reports/id/pdf',
+                       'v6/projects/客户/content/plans','v6/projects/客户/content/plans/sample/delivery',
+                       'v6/projects/客户/content/file'):
             self.call(prefix,m,status=403)
-        for endpoint in ('projects/客户/sources','projects/客户/chat','v3/projects/客户/commands'):
+        for endpoint in ('projects/客户/sources','projects/客户/chat','v6/projects/客户/commands'):
             self.call(endpoint,m,{},403)
         self.call('projects/客户/chats/test',m,method='DELETE',status=403)
         self.call('office',m,dict(action='read',context=dict(project='客户')),403)
         self.call('membership',m,dict(action='join',project='客户'))
         self.call('projects/客户',m,status=403)
-        self.call('v3/projects/客户/content/plans',m,dict(action='save'),403)
+        self.call('v6/projects/客户/content/plans',m,dict(action='save'),403)
         self.assertEqual(self.call('projects',m)[0]['pending'],['客户'])
         self.call('membership',m,dict(action='cancel',project='客户'))
         self.assertFalse(self.call('projects',m)[0]['pending'])
@@ -254,11 +270,11 @@ class AccountTest(unittest.TestCase):
         self.call('membership',o,dict(change,owner='admin'),403)
         self.call('membership',o,change)
         self.call('membership',a,change,409)
-        self.call('v3/projects/客户/workspace',m)
+        self.call('v6/projects/客户/workspace',m)
         self.call('projects/客户/chats',m,{})
         self.call('membership',a,dict(change,rev=4,owner='admin',members=[]))
         for old in (o,m):
             self.call('projects/客户',old,status=403)
-            self.call('v3/projects/客户/content/plans',old,status=403)
+            self.call('v6/projects/客户/content/plans',old,status=403)
         self.store.register(self.g.list_projects())
         self.call('projects/客户',a)

@@ -250,7 +250,7 @@ def next_study(s,t):
 
 
 def dispatch():
-    with w.db(True) as c:
+    with w.db(True,team=True) as c:
         s=load(c)
         pair=claim(s)
         if not pair:
@@ -263,7 +263,7 @@ def dispatch():
         patch=dict(state='done',result=r)
     except Exception as ex:
         patch=dict(state='failed',error=type(ex).__name__)
-    with w.db(True) as c:
+    with w.db(True,team=True) as c:
         s=load(c)
         t=get(s['topics'],t['id'])
         unit=get(t['jobs'],j['id'])
@@ -288,7 +288,7 @@ def worker():
 
 
 def recover():
-    with w.db(True) as c:
+    with w.db(True,team=True) as c:
         c.executescript(SCHEMA)
         s=load(c)
         changed=False
@@ -330,6 +330,9 @@ def target(c,user,b):
     marker=w.marker(w.G.project_dir(name))
     if not marker or marker not in user['projects']:
         raise PermissionError('未授权此项目')
+    if w.six():
+        with w.db() as live:
+            return w.get(live,marker)
     return w.get(c,b['stage'],marker)
 
 
@@ -492,7 +495,7 @@ def http(h,parts,body=None):
         op=body['action']
         cookie=None
         data={}
-        with w.db(op!='read') as c:
+        with w.db(op!='read',team=True) as c:
             if op=='login':
                 cookie=exchange(c,text(body['ticket'],100),binding)
             elif op=='logout':

@@ -679,7 +679,7 @@ def archive(c,s,rid):
     e=next((x for x in s.get('editions',[]) if (x.get('report') or {}).get('id')==rid),None)
     if not e:
         raise FileNotFoundError
-    snap,html,pdf=c.execute('select snapshot,html,pdf from reports where id=? and stage=?',(rid,s['id'])).fetchone()
+    snap,html,pdf=c.execute('select snapshot,html,pdf from reports where id=? and project_id=?',(rid,s['id'])).fetchone()
     frozen=json.loads(snap)
     checked(frozen['audit']==audit(e),'报告快照不一致')
     # Only deliver cited extracts and published facts. No prompts, reviews or raw pages.

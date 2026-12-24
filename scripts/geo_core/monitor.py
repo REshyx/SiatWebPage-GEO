@@ -11,12 +11,12 @@ VERSION='snapshot-v1'
 JOB='snapshotRead'
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS geo_frames (
- stage TEXT NOT NULL, id TEXT PRIMARY KEY, created TEXT, title TEXT, seal TEXT, body BLOB);
-CREATE INDEX IF NOT EXISTS frame_history ON geo_frames(stage,created);
+ project_id TEXT NOT NULL, id TEXT PRIMARY KEY, created TEXT, title TEXT, seal TEXT, body BLOB);
+CREATE INDEX IF NOT EXISTS frame_history ON geo_frames(project_id,created);
 CREATE TABLE IF NOT EXISTS geo_frame_reviews (
- stage TEXT, frame TEXT, job TEXT, body TEXT, PRIMARY KEY(stage,frame,job));
+ project_id TEXT, frame TEXT, job TEXT, body TEXT, PRIMARY KEY(project_id,frame,job));
 CREATE TABLE IF NOT EXISTS geo_frame_cache (
- stage TEXT, signature TEXT, body TEXT, PRIMARY KEY(stage,signature));
+ project_id TEXT, signature TEXT, body TEXT, PRIMARY KEY(project_id,signature));
 """
 TASKS=('role','claim','source')
 BATCH=6
@@ -158,7 +158,7 @@ def plan(c,s,f,model,modes):
         todo=[]
         for r in entries:
             key=signature(f,r,t,model)
-            old=c.execute('SELECT body FROM geo_frame_cache WHERE stage=? AND signature=?',(s['id'],key)).fetchone()
+            old=c.execute('SELECT body FROM geo_frame_cache WHERE project_id=? AND signature=?',(s['id'],key)).fetchone()
             if old:
                 saved.setdefault(r['code'],{})[t]=json.loads(old[0])
             else:
@@ -188,7 +188,7 @@ def create(w,c,s,b):
 
 
 def frozen(c,sid,fid):
-    item=c.execute('SELECT seal,body FROM geo_frames WHERE stage=? AND id=?',(sid,fid)).fetchone()
+    item=c.execute('SELECT seal,body FROM geo_frames WHERE project_id=? AND id=?',(sid,fid)).fetchone()
     if not item:
         raise FileNotFoundError
     f=json.loads(zlib.decompress(item[1]))
@@ -262,7 +262,7 @@ def merge(c,s,j,results):
 
 def history(c,s):
     return [dict(id=i,at=a,title=t) for i,a,t in c.execute(
-        'SELECT id,created,title FROM geo_frames WHERE stage=? ORDER BY rowid DESC',(s['id'],))]
+        'SELECT id,created,title FROM geo_frames WHERE project_id=? ORDER BY rowid DESC',(s['id'],))]
 
 
 def read(c,s,fid):
@@ -272,7 +272,7 @@ def read(c,s,fid):
         return f
     f=frozen(c,s['id'],fid)
     tasks={j['id']:j for j in s['cells'] if j.get('frame')==fid and j['kind']==JOB}
-    for key,result in c.execute('SELECT job,body FROM geo_frame_reviews WHERE stage=? AND frame=?',(s['id'],fid)):
+    for key,result in c.execute('SELECT job,body FROM geo_frame_reviews WHERE project_id=? AND frame=?',(s['id'],fid)):
         t=tasks[key]['reader']
         for code,item in json.loads(result).items():
             f['marks'].setdefault(code,{})[t]=item

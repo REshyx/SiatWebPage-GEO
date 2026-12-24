@@ -216,7 +216,7 @@ def recover_final(c,s,past,d):
         aid=attempts.get(t)
         if not aid:
             continue
-        record=c.execute('SELECT detail FROM attempts WHERE id=? AND stage=?',(aid,s['id'])).fetchone()
+        record=c.execute('SELECT detail FROM attempts WHERE id=? AND project_id=?',(aid,s['id'])).fetchone()
         if not record:
             continue
         try:

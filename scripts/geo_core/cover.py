@@ -125,7 +125,7 @@ def enqueue(w,s,b,report=None,after=None):
 
 def source(c,s,rid,edition):
     checked(any(x['id']==rid and x.get('edition')==edition for x in s.get('readings',[])),'未找到本版自动长文')
-    row=c.execute('SELECT snapshot,html FROM reports WHERE id=? AND stage=?',(rid,s['id'])).fetchone()
+    row=c.execute('SELECT snapshot,html FROM reports WHERE id=? AND project_id=?',(rid,s['id'])).fetchone()
     checked(row,'原报告不存在')
     snap=json.loads(row[0])
     checked(snap.get('layout')=='feature-v3' and snap['edition']==edition,'该快照不支持独立换封')

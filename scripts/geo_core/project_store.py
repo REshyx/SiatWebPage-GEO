@@ -1,0 +1,327 @@
+"""Project data, immutable evidence and revisioned work. No external calls."""
+import json
+import os
+import re
+import sqlite3
+import time
+import uuid
+from copy import deepcopy
+from .study import checked, digest, dump, now, named, plan_hash
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS projects(
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, created TEXT, rev INTEGER, status TEXT);
+CREATE TABLE IF NOT EXISTS components(
+ project_id TEXT, field TEXT, data TEXT NOT NULL, PRIMARY KEY(project_id,field));
+CREATE TABLE IF NOT EXISTS jobs(
+ project_id TEXT, id TEXT, task TEXT, state TEXT, position INTEGER, body TEXT,
+ PRIMARY KEY(project_id,id));
+CREATE TABLE IF NOT EXISTS observations(
+ project_id TEXT,id TEXT,batch_id TEXT,question_id TEXT,kind TEXT,parent TEXT,model TEXT,
+ at TEXT,body TEXT NOT NULL,PRIMARY KEY(project_id,id));
+CREATE INDEX IF NOT EXISTS batch_lookup ON observations(project_id,batch_id,kind);
+CREATE TABLE IF NOT EXISTS revisions(
+ project_id TEXT,kind TEXT,object_id TEXT,version INTEGER,at TEXT,actor TEXT,seal TEXT,body TEXT,
+ PRIMARY KEY(project_id,kind,object_id,version));
+CREATE TABLE IF NOT EXISTS batches(
+ project_id TEXT,id TEXT,started TEXT,name TEXT,seal TEXT,body TEXT,PRIMARY KEY(project_id,id));
+CREATE TABLE IF NOT EXISTS tasks(
+ project_id TEXT,id TEXT,action TEXT,actor TEXT,created TEXT,cap INTEGER,selection TEXT,body TEXT,
+ PRIMARY KEY(project_id,id));
+CREATE TABLE IF NOT EXISTS selections(
+ project_id TEXT,id TEXT,created TEXT,body TEXT,PRIMARY KEY(project_id,id));
+CREATE TABLE IF NOT EXISTS approvals(
+ project_id TEXT,seal TEXT,reply TEXT,PRIMARY KEY(project_id,seal));
+CREATE TABLE IF NOT EXISTS events(n INTEGER PRIMARY KEY,project_id TEXT,at TEXT,data TEXT);
+CREATE INDEX IF NOT EXISTS project_events ON events(project_id,n);
+CREATE TABLE IF NOT EXISTS commands(project TEXT,key TEXT,hash TEXT,response TEXT,PRIMARY KEY(project,key));
+CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,project_id TEXT,snapshot TEXT,html TEXT,pdf BLOB);
+CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,project_id TEXT,detail TEXT);
+CREATE TABLE IF NOT EXISTS method_reads(project_id TEXT,at TEXT,queryhash TEXT,hits TEXT);
+"""
+MARKS = {'label','quote','other','reviewed','suggested','reason','previous','next',
+         'action','offset','judgedAt','judge','geo','override'}
+PROFILE = ('brand','aliases','counter','goal','region','exclude','matter','store','brief','sourceHash','sourceCopies')
+TRANSIENT = {'id','project','engagement','cells','answers','rev','status'}
+BUDGET = 180
+
+
+def new_id(prefix):
+    return prefix+'-'+uuid.uuid4().hex
+
+
+def init(w,g):
+    with w.db() as c:
+        c.executescript(SCHEMA+w.monitor.SCHEMA+w.vl.SCHEMA)
+        ids=[x[0] for x in c.execute('SELECT id FROM projects WHERE status IN ("running","queued")')]
+    for pid in ids:
+        with w.db(True) as c:
+            s=load(c,pid)
+            unknown=False
+            for j in s['cells']:
+                if j['state']=='running':
+                    j['state']='unknown'
+                    unknown=True
+            s.update(status='unknown' if unknown else 'queued',rev=s['rev']+1)
+            save(c,s,'服务恢复，结果未知的请求已挂起' if unknown else '继续未发出的任务')
+        if not unknown:
+            w.kick(pid)
+
+
+def create(w,p,name):
+    pid=p.name
+    s=w.new(p,pid,dict(brand=name))
+    s['engagement']=pid
+    s.update(v6=True,id=pid,project=pid,version='research-v1',brief=name,rev=1,
+             taskName='',collections=[],working=1,activeScope=[],profileRev=1)
+    with w.db(True) as c:
+        c.execute('INSERT INTO projects VALUES(?,?,?,?,?)',(pid,name,now(),1,'ready'))
+        save(c,s,'新建项目')
+    return pid
+
+
+def load(c,pid,project=None):
+    if not pid or (project and pid!=project):
+        raise FileNotFoundError
+    row=c.execute('SELECT rev,status FROM projects WHERE id=?',(pid,)).fetchone()
+    if not row:
+        raise FileNotFoundError
+    s={field:json.loads(data) for field,data in c.execute('SELECT field,data FROM components WHERE project_id=?',(pid,))}
+    s.update(id=pid,project=pid,rev=row[0],status=row[1],engagement=pid)
+    s['cells']=[json.loads(body) for body, in c.execute('SELECT body FROM jobs WHERE project_id=? ORDER BY position',(pid,))]
+    s['answers']={aid:json.loads(body) for aid,body in c.execute('SELECT id,body FROM observations WHERE project_id=? ORDER BY rowid',(pid,))}
+    for k,v in c.execute("""SELECT object_id,body FROM revisions WHERE project_id=? AND kind='judgment'
+                            AND version=(SELECT max(r.version) FROM revisions r WHERE r.project_id=revisions.project_id
+                            AND r.kind='judgment' AND r.object_id=revisions.object_id)""",(pid,)):
+        s['answers'][k].update(json.loads(v))
+    return s
+
+
+def revision(c,pid,kind,oid,obj,actor=''):
+    seal=digest(obj)
+    prev=c.execute('SELECT version,seal FROM revisions WHERE project_id=? AND kind=? AND object_id=? ORDER BY version DESC LIMIT 1',
+                   (pid,kind,oid)).fetchone()
+    if prev and prev[1]==seal:
+        return prev[0]
+    n=prev[0]+1 if prev else 1
+    c.execute('INSERT INTO revisions VALUES(?,?,?,?,?,?,?,?)',(pid,kind,oid,n,now(),actor,seal,dump(obj)))
+    return n
+
+
+def save(c,s,msg):
+    pid=s['project']
+    actor=s.pop('_actor','system')
+    c.execute('UPDATE projects SET rev=?,status=? WHERE id=?',(s['rev'],s['status'],pid))
+    if msg:
+        c.execute('INSERT INTO events(project_id,at,data) VALUES(?,?,?)',(pid,now(),msg))
+    revision(c,pid,'profile',pid,{k:s.get(k) for k in PROFILE},actor)
+    for i,j in enumerate(s['cells']):
+        c.execute("""INSERT INTO jobs VALUES(?,?,?,?,?,?) ON CONFLICT(project_id,id) DO UPDATE SET
+                     state=excluded.state,position=excluded.position,body=excluded.body
+                     WHERE jobs.body<>excluded.body OR jobs.position<>excluded.position""",
+                  (pid,j['id'],j.get('grant'),j['state'],i,dump(j)))
+    stored={x[0] for x in c.execute('SELECT id FROM observations WHERE project_id=?',(pid,))}
+    for k,a in s['answers'].items():
+        if k not in stored:
+            checked(a['id']==k and digest(a['answer'])==a['sha'],'原答摘要不一致')
+            body={f:v for f,v in a.items() if f not in MARKS}
+            c.execute('INSERT INTO observations VALUES(?,?,?,?,?,?,?,?,?)',
+                      (pid,k,a.get('batchId'),a['qid'],a['kind'],a.get('parent'),a['model'],a['at'],dump(body)))
+        revision(c,pid,'judgment',k,{f:v for f,v in a.items() if f in MARKS},actor)
+    for m in s['manifests']:
+        if 'started' in m:
+            c.execute('INSERT OR IGNORE INTO batches VALUES(?,?,?,?,?,?)',
+                      (pid,m['id'],m['started'],m.get('name',''),m['hash'],dump(m)))
+    for k,v in s.items():
+        if k not in TRANSIENT and not k.startswith('_'):
+            c.execute("""INSERT INTO components VALUES(?,?,?) ON CONFLICT(project_id,field)
+                         DO UPDATE SET data=excluded.data WHERE components.data<>excluded.data""",(pid,k,dump(v)))
+    for k, in c.execute('SELECT field FROM components WHERE project_id=?',(pid,)).fetchall():
+        if k not in s:
+            c.execute('DELETE FROM components WHERE project_id=? AND field=?',(pid,k))
+
+
+def summary(c,pid):
+    fields={k:json.loads(v) for k,v in c.execute("SELECT field,data FROM components WHERE project_id=? AND field IN ('brand','goal')",(pid,))}
+    for key,table in [('answers','observations'),('reports','reports'),('batches','batches')]:
+        fields[key]=c.execute('SELECT COUNT(*) FROM '+table+' WHERE project_id=?',(pid,)).fetchone()[0]
+    return fields
+
+
+def question(s,text,origin='顾问指定',intent='指定问题'):
+    checked(isinstance(text,str) and 4<=len(text.strip())<=240,'原问限 4 至 240 字')
+    text=text.strip()
+    key='M'+digest([text,origin])[:12]
+    return dict(id=key,text=text,origin=origin,intent=intent,named=named(s,text),members=[key],
+                phase='指定',base=False,diagnostic=True,prob=None,why='人工指定',score=1)
+
+
+def manual(w,s,b):
+    texts=b.get('texts')
+    checked(isinstance(texts,list) and 1<=len(texts)<=60,'请指定 1–60 道问题')
+    origin=b.get('origin','顾问指定')
+    checked(origin in ('顾问指定','用户提供','真实采集'),'来源无效')
+    rows=[question(s,x,origin) for x in texts]
+    checked(len(set(x['text'] for x in rows))==len(rows),'原问有重复')
+    return freeze(w,s,b,rows,'指定题')
+
+
+def freeze(w,s,b,rows,design):
+    models=b.get('models') or []
+    checked(isinstance(models,list) and models and len(set(models))==len(models)
+            and set(models)<=set(s['models']),'至少选一个可用平台')
+    m=w.freeze_plan(s,b,deepcopy(rows),rows,[],b.get('seed',0),dict(design=design))
+    m.pop('stage',None)
+    m.update(name=str(b.get('name') or design)[:70],purpose=b.get('purpose','initial'))
+    checked(m['purpose'] in ('initial','supplement','resample'),'采集用途无效')
+    return m
+
+
+def plan_spec(m):
+    return {k:m.get(k) for k in ('rows','models','arkSearch','qwenSearch','mode','purpose','design','name','matrix','seed','repeatRows','originManifest','simulationHash')}
+
+
+def collection_preview(s,m):
+    checked(not m.get('started') and m['hash']==plan_hash(m),'请使用尚未执行的有效题单')
+    jobs=[(r['id'],model) for r in m['rows'] for model in m.get('matrix',{}).get(r['id'],m['models'])]
+    checked(0<len(jobs)<=BUDGET,'本次请求超出限制')
+    return dict(manifest=m['id'],calls=len(jobs),scope=m['scope'],positions=jobs,
+                seal=digest([s['project'],m['id'],plan_spec(m),jobs]))
+
+
+def start(w,s,b):
+    m=s['manifests'][-1]
+    x=collection_preview(s,m)
+    checked(x['manifest']==b.get('manifest') and x['seal']==b.get('seal') and x['calls']==b.get('calls')
+            and b.get('confirmed') is True,'题单或授权有变化，请重新预演')
+    rows={r['id']:r for r in m['rows']}
+    jobs=[]
+    for i,ids in enumerate(m['batches']):
+        for q in ids:
+            for model in m.get('matrix',{}).get(q,m['models']):
+                jobs.append(w.make('collect',model=model,qid=q,text=rows[q]['text'],batch=i,manifest=m['id']))
+    checked([(x['qid'],x['model']) for x in jobs]==x['positions'],'执行清单不一致')
+    m['started']=now()
+    w.authorize(s,b,jobs)
+
+
+def command(w,c,p,s,b):
+    a=b['action']
+    if a=='profile':
+        checked(b.get('profileRev')==s['profileRev'],'品牌资料已更新')
+        s.update(w.documents(p,b))
+        for k in ('brand','goal','region','exclude','brief'):
+            s[k]=w.suite.line(b,k,50 if k=='brand' else 800,k=='brand')
+        s['brief']=s['brief'] or s['brand']
+        s['aliases']=list(dict.fromkeys(x.strip() for x in re.split('[、，,]',w.suite.line(b,'aliases',300)) if x.strip()))
+        s['profileRev']+=1
+    elif a=='manual':
+        m=manual(w,s,b)
+        s['manifests'].append(m)
+    elif a=='start':
+        w.guard_wave(s)
+        start(w,s,b)
+    elif a=='countEvidence':
+        ids=b.get('ids')
+        checked(isinstance(ids,list) and ids and len(ids)==len(set(ids)) and set(ids)<=set(s['answers']),'选择项目内的原答')
+        o=dict(id=new_id('count'),at=now(),ids=ids,first=sum(s['answers'][k]['kind']=='collect' for k in ids),
+               cited=sum(bool(s['answers'][k]['refs']) for k in ids),hash=digest([s['answers'][k]['sha'] for k in ids]))
+        s.setdefault('counts',[]).append(o)
+        revision(c,s['project'],'count',o['id'],o,s.get('_actor',''))
+    else:
+        return False
+    return True
+
+
+def preview(w,s,b):
+    if b['action']=='manual':
+        m=manual(w,s,b)
+        return dict(ok=True,calls=m['calls'],scope=m['scope'],plan=plan_spec(m),seal=digest(plan_spec(m)))
+    if b['action']=='start':
+        return dict(ok=True,**collection_preview(s,s['manifests'][-1]))
+    raise ValueError('未知预演动作')
+
+
+def capture(c,s,b,begin):
+    for grant in s['grants'][begin:]:
+        grant['actor']=s.get('_actor','system')
+        grant['scope']=s.get('brand','')
+        c.execute('INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)',
+                  (s['project'],grant['id'],b['action'],grant['actor'],grant['at'],grant['cap'],
+                   dump(b.get('scopeIds',[])),dump(grant)))
+
+
+def present(s):
+    if s.get('manifests') and not s['manifests'][-1].get('started'):
+        s['estimate']=collection_preview(s,s['manifests'][-1])
+    s['batches']=[dict(id=m['id'],at=m['started'],name=m.get('name') or m.get('design') or '问题仿真',
+                       count=len(m['rows']),calls=m['calls'],purpose=m.get('purpose','initial')) for m in s['manifests'] if m.get('started')]
+
+
+
+def reduce(w,c,p,s,b):
+    a=b['action']
+    checked(isinstance(a,str) and not a.startswith(('standard','mission')) and
+            a not in ('create','geoReport','labPublish','strategyBook','edNew','edit','documents','collect')
+            and not (a=='geoRun' and b.get('books')),'请使用项目工作区的对应入口')
+    track=a in ('deliveryResearch','researchTask','geoRun','geoResume')+w.board.ACTIONS+w.board.NATIVE or (a.startswith('lab') and a!='label')
+    if track:
+        w.board.setup(s)
+    begin=len(s['cells'])
+    if a not in ('pause','resume','cancel','resolve','prioritize','countEvidence','manual','simPreview'):
+        w.guard_wave(s)
+    if command(w,c,p,s,b):
+        pass
+    elif a in w.simulation.ACTIONS:
+        s=w.simulation.change(w,p,s,b)
+        if a=='simPreview':
+            return s
+    elif a=='demandHandoff':
+        s=w.demand.handoff(w,c,p,s,b)
+    elif a=='suite':
+        s=w.suite.change(w,c,p,s,b)
+    else:
+        w.change(c,p,s,b)
+    checked(s['id']==p.name,'请在本项目中创建新版本')
+    if track:
+        w.board.capture(s,b,begin)
+    return s
+
+
+def execute(w,p,b,actor):
+    pid=w.marker(p)
+    if not pid:
+        raise FileNotFoundError
+    key=checked(b.get('key'),'缺少请求键')
+    checked(isinstance(key,str) and len(key)<=150,'请求键无效')
+    fingerprint=digest([actor,b])
+    approval=digest([pid,actor,b.get('seal'),b.get('calls'),b.get('manifest')]) if b.get('action')=='start' and b.get('confirmed') is True else ''
+    with w.lock,w.db(True) as c:
+        old=c.execute('SELECT hash,response FROM commands WHERE project=? AND key=?',(pid,key)).fetchone()
+        if old:
+            if old[0]!=fingerprint:
+                raise w.Conflict('同一请求键的内容或操作人发生变化')
+            return json.loads(old[1])
+        if approval:
+            old=c.execute('SELECT reply FROM approvals WHERE project_id=? AND seal=?',(pid,approval)).fetchone()
+            if old:
+                return json.loads(old[0])
+        s=load(c,pid)
+        if b.get('rev')!=s['rev'] and b['action'] not in ('profile','start','countEvidence'):
+            raise w.Conflict('项目已更新，请刷新后核对差异')
+        s['_actor']=actor
+        n=len(s['grants'])
+        s=reduce(w,c,p,s,b)
+        if b['action']=='simPreview':
+            return s
+        capture(c,s,b,n)
+        s['rev']+=1
+        w.save(c,s,'操作 · '+b['action']+' · '+actor)
+        result=dict(ok=True,project=pid,rev=s['rev'],taskId=s['taskId'] if len(s['grants'])>n else None)
+        c.execute('INSERT INTO commands VALUES(?,?,?,?)',(pid,key,fingerprint,dump(result)))
+        if approval:
+            c.execute('INSERT INTO approvals VALUES(?,?,?)',(pid,approval,dump(result)))
+    if s['status']=='queued':
+        w.kick(pid)
+    return result
+

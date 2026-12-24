@@ -14,11 +14,12 @@ def codes(s):
 def facts(s):
     rows=s['manifests'][-1]['rows'] if s['manifests'] else s['pool']
     targets={x['id']:x for x in rows}
+    by_batch={(m['id'],q['id']):q for m in s['manifests'] for q in m['rows']} if s.get('v6') else {}
     groups=defaultdict(list)
     evidence={}
     identity=codes(s)
     for k,a in s['answers'].items():
-        q=targets[a['qid']]
+        q=by_batch.get((a.get('batchId'),a['qid'])) or targets[a['qid']]
         if digest(a['answer'])!=a['sha'] or (a.get('quote') and a['quote'] not in a['answer']):
             raise ValueError('证据校验未通过')
         ref=identity[k]

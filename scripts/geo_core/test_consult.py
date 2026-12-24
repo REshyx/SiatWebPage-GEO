@@ -77,6 +77,8 @@ class Conversation(TestCase):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
         g=importlib.import_module("geo-api")
+        self.addCleanup(setattr,g,'V6',g.V6)
+        g.V6=False  # historical multi-assignment fixtures
         owner=consult.DEFAULT
         other="qwen/qwen3.8-flash"
         requests=[]
