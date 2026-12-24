@@ -102,7 +102,8 @@ class Search(unittest.TestCase):
         w.change(self.c,None,s,dict(action='geoRun',mode='local',keys=['behavior'],calls=0))
         run=s['researchRuns'][0]['id']
         with patch.object(flow.folio,'available',return_value=True):
-            w.change(self.c,None,s,dict(action='geoReport',run=run,books=['insight'],calls=4))
+            w.change(self.c,None,s,dict(action='deliveryBuild',kind='volumes',writer=s['models'][0],judge=s['models'][-1],
+                                        pages=20,confirmed=True,retrieval='rerank',run=run,books=['insight'],calls=4))
         a,v,r,end=s['cells'][-5:-1]
         self.assertEqual(end['kind'],'geoWrite')
         with patch.object(study,'ask',return_value=dict(plans=[dict(key='insight',hypothesis='核对需求',semanticQuery='取衣',queries=[dict(op='read',code='E01')])])):

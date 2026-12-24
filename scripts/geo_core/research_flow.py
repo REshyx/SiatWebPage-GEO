@@ -27,6 +27,13 @@ def full(s):
 
 
 def change(w,s,b,c=None,snapshot=None):
+    checked(b['action'] in ('geoRun','geoResume','geoProbe') and not b.get('books'),
+            '研究只生成研究版本，请到交付中心编制报告')
+    return schedule(w,s,b,c,snapshot)
+
+
+def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
+    # Only the delivery desk and the authorized standard study pass volumes.
     action=b['action']
     live=s['mode']=='live'
     retrieval=b.get('retrieval',vl.default(w.G,s))
@@ -52,10 +59,10 @@ def change(w,s,b,c=None,snapshot=None):
         checked(p.get('hash')==iq.fingerprint(s),'依据已变，请重新运行研究')
         jobs=research_jobs(w,run,p)
         books=[]
-    elif action=='geoReport':
+    elif action=='deliveryBuild':
         r=latest(s,b.get('run'))
         run=r['id']
-        books=b.get('books')
+        books=volumes
     else:
         from . import brand_research, demand, recall, competition, source_study
         if str(b.get('reference','')).startswith('board-'):
@@ -88,7 +95,7 @@ def change(w,s,b,c=None,snapshot=None):
                         for i in range(0,len(ids),BATCH))
         p=dict(keys=keys,snapshot=snapshot,reference=ref,retrieval=retrieval,depth=b.get('depth','joint'),focus=focus,plans={},finished={})
         jobs.extend(research_jobs(w,run,p))
-        books=b.get('books',[])
+        books=volumes or []
     checked(live and isinstance(books,list) and all(isinstance(k,str) and k in VOLUMES for k in books)
             and len(books)==len(set(books)) and (books or jobs),'请选择要生成的报告')
     if books:
@@ -97,6 +104,11 @@ def change(w,s,b,c=None,snapshot=None):
             standard.records(s)
         for book in books:
             d=s.get('geoDrafts',{}).get(run+book,{})
+            if b.get('delivery'):
+                checked(not d.get('delivery') or d['delivery']==b['delivery'],
+                        '该分册已有未完成底稿，请沿用原参数续做或选择另一版研究')
+                if not d or d.get('delivery'):
+                    s.setdefault('geoDrafts',{}).setdefault(run+book,{})['delivery']=b['delivery']
             if not d.get('text'):
                 if not d.get('plan'):
                     jobs.append(w.make('geoEditor',run=run,book=book))
@@ -107,6 +119,10 @@ def change(w,s,b,c=None,snapshot=None):
                 jobs.append(w.make('geoWrite',run=run,book=book,retrieval=retrieval))
             if full(s) and not d.get('art'):
                 jobs.append(w.make('geoArt',run=run,book=book))
+    if action=='deliveryBuild' and b.get('delivery'):
+        for job in jobs:
+            if job['kind'] in ('geoEditor','geoWrite','geoArt'):
+                job['model']=b['delivery']['judge' if job['kind']=='geoEditor' else 'writer']
     if any(j['kind'] in ('geoVector','geoRerank') for j in jobs):
         checked(vl.default(w.G,s)!='off','百炼不可用，请检查配置或选择本地检索')
         if any(j['kind']=='geoVector' for j in jobs):
@@ -192,6 +208,12 @@ def finish(s,j,p):
             n['passages']={k:result['examples'][k]['quote'] for k in n['refs']}
             r['notes'].append(n)
     archive(s,r)
+    for item in reversed(s.get('researchHistory',[])):
+        if item.get('grant') and item['grant']==j.get('grant'):
+            item['run']=r['id']
+            if item['origin']=='交付中心':
+                s.setdefault('deliveryOptions',{})['run']=r['id']
+            break
     del s['geoPending'][j['run']]
 
 
@@ -217,6 +239,9 @@ def execute(g,s,j,log):
         a.update(source=r['id'],origin=j['origin'],gap=r['gaps'][j['gap']]['text'] if j['gap']>=0 else j['text'])
         return a
     key=r['id']+j['book']
+    cfg=s.get('geoDrafts',{}).get(key,{}).get('delivery')
+    if cfg:
+        j=dict(j,delivery=cfg)
     if k=='geoEditor':
         return agents.make_plan(g,s,r,j,log,j['book'])
     draft=s.get('geoDrafts',{}).get(key,{})
@@ -276,6 +301,7 @@ def present(s,batches=0):
                    extra={v:{m:0 if s.get('geoDrafts',{}).get(r['id']+v,{}).get('text') else
                            len(vl.remaining(s.get('geoDrafts',{}).get(r['id']+v,{}).get('plan',{}),m))
                            for m in ('dense','hybrid','rerank')} for v in VOLUMES},
+                   briefs={v:s.get('geoDrafts',{}).get(r['id']+v,{}).get('delivery') for v in VOLUMES},
                    costs={v:book_cost(s,r['id'],v) for v in VOLUMES},coverage=r.get('coverage',[]),depth=r.get('depth'),
                    **{k:r[k] for k in ('focus','findings','gaps','notes','valid','first','repeat')}) for r in reversed(runs)])
     s.pop('geoDrafts',None)

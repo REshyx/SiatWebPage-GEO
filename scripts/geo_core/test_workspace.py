@@ -44,6 +44,38 @@ class TestStage(TestCase):
         self.cmd('preview',seed=19,base=15,diagnostic=0,excluded=['22','23'])
         return self.load()['manifests'][-1]
 
+    def test_research_and_delivery_commands(self):
+        from .test_evidence_store import dataset
+        s=self.load()
+        for name,value in dataset().items():
+            if name not in ('id','models','sourceCopies'):
+                s[name]=value
+        for q in s['pool']:
+            q.update(score=1,origin='模拟',members=[q['id']])
+        for a in s['answers'].values():
+            a.update(trace=[],at='2026-12-24')
+        with w.db(True) as c:
+            w.save(c,s,'test')
+        for action in ('geoRun','geoReport','labPublish','strategyBook'):
+            with self.assertRaisesRegex(ValueError,'交付中心'):
+                self.cmd(action,books=['insight'])
+        self.cmd('researchTask',module='roles+evidence',calls=0,confirmed=True)
+        self.assertEqual(self.load()['researchRuns'][0]['keys'],['roles','evidence'])
+        cfg=dict(kind='strategy',writer=s['models'][0],judge=s['models'][1],focus='选购',pages=32)
+        self.cmd('deliverySave',options=dict(hold=True,frame=''),**cfg)
+        v=w.view(self.p,self.sid)['stage']
+        self.assertTrue(v['deliveryOptions']['hold'])
+        self.assertEqual(v['delivery']['level'],2)
+        self.assertEqual(v['researchHistory'][0]['origin'],'专项研究')
+        self.cmd('deliveryResearch',module='combine',calls=0,confirmed=True,**cfg)
+        v=w.view(self.p,self.sid)['stage']
+        self.assertEqual(len(v['inquiry']['runs']),2)
+        self.assertFalse(v['grants'])
+        self.assertEqual(v['researchHistory'][-1]['origin'],'交付中心')
+        with patch.object(w.press.folio,'available',return_value=True):
+            self.cmd('deliveryBuild',confirmed=True,calls=16,run=v['inquiry']['runs'][0]['id'],**cfg)
+        self.assertEqual(self.load()['cells'][-1]['kind'],'pressPrint')
+
     def test_fork_revision_preserves_original(self):
         self.g.list_sources=lambda p:[dict(name='范围')]
         self.g.source_text=lambda p,n:'存档摘录'

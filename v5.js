@@ -56,7 +56,7 @@ window.Geo5=(()=>{
     ['GEO 研究','scan-search',{blackboard:'共享黑板',brand:'品牌研究',behavior:'提问洞察',recall:'AI 召回研究',roles:'竞争研究',evidence:'信源研究',special:'专项研究',strategy:'优化策略',inquiry:'研究组合'}],
     ['内容生产','clapperboard',{library:'作品库',copy:'图文创作',image:'图片生成',video:'视频制作',assets:'素材与标杆'}],
     ['GEO 监测','chart-no-axes-combined',{monitor:'监测快照',compare:'复测对照'}],
-    ['交付中心','files',{books:'报告库',press:'总体策略报告',standard:'标准双册',editions:'报告编制',report:'提问洞察首报',versions:'版本与审读'}],
+    ['交付中心','files',{books:'报告库',editions:'报告编制',standard:'标准双册',report:'提问洞察首报',versions:'版本与审读'}],
     ['研究工具','flask-conical',{methods:'研究工具',log:'研究记录'}],
     ['行业研究','library-big',{team:'行业课题',add:'新建课题',libraryTeam:'行业库',leads:'商机与售前'}],
     ['项目管理','settings',{projects:'客户项目',members:'项目成员',accounts:'账号管理',manual:'操作手册'}]
@@ -84,7 +84,8 @@ window.Geo5=(()=>{
     if(['qReview','qScope','classify','generate','qAudit'].includes(kind))return 'pool';
     if(['review','repeat','follow'].includes(kind))return 'answer';
     if(['discover','signal'].includes(kind))return 'scope';
-    const routes={press:'press',std:'standard',lab:'special',ed:'editions',brand:'brand',demand:'behavior',recall:'recall',compete:'roles',source:'evidence',
+    if(['geoEditor','geoWrite','geoArt','geoPrint'].includes(kind))return 'editions';
+    const routes={press:'editions',std:'standard',lab:'special',ed:'editions',brand:'brand',demand:'behavior',recall:'recall',compete:'roles',source:'evidence',
       board:'blackboard',strategy:'strategy',snapshot:'monitor',geo:'inquiry',method:'methods',collect:'sample',report:'report'};
     return routes[Object.keys(routes).find(prefix=>kind.startsWith(prefix))]||'log';
   }
@@ -140,6 +141,7 @@ window.Geo5=(()=>{
   async function go(k){
     if(more.open)more.close();
     if(!k||k==='close')return;
+    if(k==='press')return Study.open('press');
     const directory=items=>'<div class="directory5">'+Object.keys(items).map(id=>buttons(id)).join('')+'</div>';
     if(k==='more')return modal('全部功能',nav.map(([t,i,c])=>'<h4>'+icon(i)+t+'</h4>'+directory(c)).join(''));
     if(k==='find')return search();
@@ -361,7 +363,7 @@ window.Geo5=(()=>{
   function extra(k){
     if(k==='pool')return simulation();
     if(k==='books')return '<div class="delivery-start">'+
-      [['press','总体策略报告','基于已有首答和研究成果编制 PDF'],['standard','标准双册','按标准题单完成洞察与策略两册'],['editions','综合报告','按客户问题选材、分章编制'],['form:brief','周报与简报','按时间范围汇总已选批次']].map(([id,name,desc])=>
+      [['editions','报告编制','总体策略、综合报告、研究分册与专项报告'],['standard','标准双册','按标准题单完成洞察与策略两册'],['form:brief','周报与简报','按时间范围汇总已选批次']].map(([id,name,desc])=>
         '<button type="button" data-go5="'+id+'">'+icon(subIcons[id]||'calendar')+'<span><b>'+name+'</b><small>'+desc+'</small></span></button>').join('')+'</div>';
     if(k==='sample'&&s.manifests.length>1)return '<details class="q-config"><summary>历史预演对照</summary>'+s.manifests.slice(-3).map(m=>row(esc((m.fill?'基准补缺':m.spread?'分散覆盖':'原顺位')+' · '+m.rows.length+' 道 / '+m.calls+' 次 · '+(m.coverage?'目标覆盖 '+m.coverage.filter(c=>c.selected.length).length+'/'+m.coverage.length:'')+' · '+m.rows.map(q=>q.id).join('、')))).join('')+'</details>';
     return '';

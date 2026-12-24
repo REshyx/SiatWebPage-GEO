@@ -40,7 +40,7 @@ window.EditionStudy=function(ctx){
       repeat:l.matches.length||extras(l.plan.id).some(x=>x.answers),pair:l.plan.template});
     return card('本次要交付什么',tabs(modes,mode,'edMode')+
       note(({first:'侧重用户需求、直接影响和限制。仅使用首期记录。',full:'由 AI 根据证据决定章节顺序、挑选图表和代表案例。',brief:'围绕一个发现延伸研究，保留原报告，单独交付 PDF。'})[mode])+
-      area('eFocus','研究问题'+(mode==='brief'?'（必填）':'（可选）'),focus,2))+
+      (mode==='brief'?note('请在上方填写研究问题。'):''))+
       (basic?'':primaryChoice())+
       card('研究范围','<div class="ed-choices">'+Object.keys(topics).filter(k=>flags[k]).map(k=>check('et-'+k,topics[k],mode!=='brief')).join('')+'</div>'+
       (basic?'':extraChoice(l.plan.id))+
@@ -148,7 +148,7 @@ window.EditionStudy=function(ctx){
   }
   function body(){
     if(stage().mode!=='live'||!Object.keys(stage().answers).length)return card('报告与交付',note('先取得在线委托的首答。'));
-    const e=edition(),tab=panel||(e?'edit':'new');
+    const e=edition(),tab=panel==='edit'&&!e?'history':panel||'new';
     if(detail)return btn('edBack','← 返回')+card(detail.question||detail.title||'核验原页',note([detail.label,detail.model,detail.at,detail.hash].filter(Boolean).join(' · '))+GeoText.evidence(detail.answer||detail.text||detail.error||detail.status))+ruling(e);
     return tabs({...e?{edit:'报告审阅'}:{},new:'新建报告',history:'版本库',more:'复测与补证'},tab,'edPanel')+
       (tab==='new'?create():tab==='history'?library():tab==='more'?supplement():longform(e)+editor(e));
@@ -160,7 +160,8 @@ window.EditionStudy=function(ctx){
     const picked=prefix=>Array.from(document.querySelectorAll('#st-scroll input[id^="st-'+prefix+'"]:checked'),x=>x.id.slice(3+prefix.length));
     async function cmd(action,b={},target=''){
       const rev=stage().rev,sid=stage().id;
-      await send(action,{edition:e?.id,...b},'editions');
+      if(action==='edNew')await ctx.build(b);
+      else await send(action,{edition:e?.id,...b},'editions');
       if(stage()?.id!==sid||stage().rev===rev)return;
       diff=null;
       if(target){chosen='';goto(target);}
@@ -181,7 +182,7 @@ window.EditionStudy=function(ctx){
     if(a==='edPrimary'){primary=k;return goto(panel);}
     if(a==='edOpen'){chosen=k;return goto('edit');}
     if(a==='edMode'){focus=val('eFocus');mode=k;return goto('new');}
-    if(a==='edBrief'){focus='为什么会出现“'+r.title+'”？哪些解释有依据？';mode='brief';primary=e.spec.primary;goto('new');const x=el('et-'+e.charts[r.key].topic);if(x)x.checked=true;return;}
+    if(a==='edBrief'){focus='为什么会出现“'+r.title+'”？哪些解释有依据？';ctx.focus(focus);mode='brief';primary=e.spec.primary;goto('new');const x=el('et-'+e.charts[r.key].topic);if(x)x.checked=true;return;}
     if(a==='edDeep'||a==='edMake'||a==='edOffline'){
       const offline=a==='edOffline';
       return cmd('edNew',{mode,primary:mode==='first'?'':l?.plan.id,topics:picked('et-'),batches:picked('eb-'),focus:val('eFocus'),offline,deep:a==='edDeep',calls:offline?0:a==='edDeep'?12:mode==='full'?3:2},'edit');
@@ -222,7 +223,7 @@ window.EditionStudy=function(ctx){
     }
   }
   function fromChat(){
-    reset();panel='new';mode='brief';focus=(document.getElementById('input')?.value||'').trim().slice(0,240);
+    reset();panel='new';mode='brief';focus=(document.getElementById('input')?.value||'').trim().slice(0,240);ctx.focus(focus);
   }
   return {body,action,reset,fromChat,download};
 };

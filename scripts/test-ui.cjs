@@ -36,6 +36,7 @@ test('Doubao search choice reaches both approval and manual preview',async t=>{
   w.SpecialStudy=w.EditionStudy=w.MethodStudy=w.ContentStudio=()=>({reset:noop,canLeave:()=>true});
   for(const file of ['research-ui','monitor','brand-study','demand','recall','competition','source-study','blackboard','mission'])w.eval(read(file+'.js'));
   w.eval(read('suite.js'));
+  w.eval(read('delivery.js'));
   w.eval(read('study.js'));
   await w.Study.openProject('P');
   const el=id=>w.document.getElementById(id);
@@ -339,6 +340,7 @@ test('Standard study previews the question mix and sends an explicit bounded gra
   w.SpecialStudy=w.EditionStudy=w.MethodStudy=w.ContentStudio=()=>({reset:noop,canLeave:()=>true});
   for(const file of ['research-ui','monitor','brand-study','demand','recall','competition','source-study','blackboard','mission'])w.eval(read(file+'.js'));
   w.eval(read('suite.js'));
+  w.eval(read('delivery.js'));
   w.eval(read('study.js'));
   await w.Study.openProject('P');
   w.Suite.draw(stage,'P');
@@ -378,7 +380,7 @@ test('Recent tasks open the page responsible for the task',t=>{
   const w=page(t);
   w.eval(read('v5.js'));
   for(const [kind,page] of Object.entries({collect:'sample',review:'answer',generate:'pool',
-    pressPlan:'press',pressPrint:'press',stdQuestions:'standard',edWrite:'editions',boardRead:'blackboard',
+    pressPlan:'editions',pressPrint:'editions',geoWrite:'editions',stdQuestions:'standard',edWrite:'editions',boardRead:'blackboard',
     competePage:'roles',sourceRead:'evidence',demandMap:'behavior',snapshotRead:'monitor',other:'log'})){
     assert.equal(w.Geo5.taskPage(kind),page);
   }
@@ -430,4 +432,61 @@ test('Question simulation keeps diagnostic controls across tabs and requires a s
   assert.equal(writes[0][0],'simSave');
   assert.equal(writes[0][1].expected,'known');
   assert.equal(cfg.targets[0].weight,1);
+});
+
+
+test('Delivery owns authoring, reuses the brief, and separates paid follow-up',async t=>{
+  const w=page(t),sent=[],d=w.document;
+  w.HTMLElement.prototype.scrollIntoView=noop;
+  w.HTMLDialogElement.prototype.show=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  const modules={behavior:['提问洞察','混合','需求'],recall:['召回','混合','首答']};
+  const run={id:'R',at:'2026-12-24',keys:['behavior'],focus:'场景',gaps:[],findings:[],notes:[],
+    first:1,repeat:0,valid:0,costs:{strategy:2,insight:2},extra:{strategy:{},insight:{}}};
+  const levels=Array.from({length:3},()=>({keys:Object.keys(modules),ready:false,items:[],run:'R'}));
+  const stage={id:'S',brand:'甲',mode:'live',rev:1,goal:'测试',cells:[],events:[],models:['deepseek/a','qwen/b'],
+    answers:{E:{kind:'collect',model:'deepseek/a',code:'E01',id:'E',question:'场景',qid:'q',refN:0}},
+    editions:[],attachments:[],pool:[],manifests:[],signals:[],raw:[],labs:[],supplements:[],geoExtras:[],
+    press:[],frames:[],pressTopics:1,callLimit:240,researchTasks:{probe:{levels},combine:{levels},revisit:{levels}},
+    inquiry:{modules,judgeKeys:['recall'],batch:6,index:{enabled:false},runs:[run],images:[],pending:0}};
+  w.confirm=()=>true;
+  w.GeoAccess={request:async (url,init)=>{
+    if(init.body){sent.push(JSON.parse(init.body));stage.rev++;}
+    return {ok:true,json:async()=>({ok:true,stage:init.body?'S':stage})};
+  }};
+  w.GeoOverview={filterAnswers:noop,offline:noop};
+  w.GeoHome={draw:noop,active:noop};
+  w.Guide={title:()=>''};
+  w.MethodStudy=w.ContentStudio=()=>({reset:noop,canLeave:()=>true});
+  for(const file of ['special','editions','research-ui','monitor','brand-study','demand','recall','competition','source-study','blackboard','mission','suite','delivery','study'])w.eval(read(file+'.js'));
+  await w.Study.openProject('P');
+  w.Suite.draw(stage,'P');
+  const find=(a,k)=>d.querySelector('[data-act="'+a+'"]'+(k?'[data-key="'+k+'"]':''));
+  const click=async(a,k)=>{assert.ok(find(a,k),a);find(a,k).click();await flush();assert.equal(d.getElementById('st-alert').textContent,'',a);};
+  await w.Study.open('inquiry');
+  assert.equal(find('geoReport'),null);
+  await click('dcUseRun','R');
+  assert.equal(sent.length,0);
+  await click('dcSize','32');
+  assert.equal(sent.length,0);
+  await click('dcLocal');
+  assert.equal(sent.at(-1).action,'deliveryResearch');
+  assert.equal(sent.at(-1).calls,0);
+  await click('dcVolumes');
+  assert.equal(sent.at(-1).calls,4);
+  assert.equal(sent.at(-1).run,'R');
+  assert.equal(sent.at(-1).kind,'volumes');
+  await click('dcKind','strategy');
+  await click('strategyBook');
+  assert.equal(sent.at(-1).action,'deliveryBuild');
+  assert.equal(sent.at(-1).pages,32);
+  assert.equal(sent.at(-1).kind,'strategy');
+  await click('dcKind','edition');
+  await click('edOffline');
+  assert.equal(sent.at(-1).action,'deliveryBuild');
+  assert.equal(sent.at(-1).kind,'edition');
+  assert.equal(sent.at(-1).calls,0);
+  await w.Study.open('special');
+  assert.equal(find('lxPublish'),null);
+  assert.equal(find('dcVolumes'),null);
 });

@@ -19,6 +19,11 @@ def write(g,s,r,j,log,plan):
 "sections":[{"key":"所选方向键","title":"具体判断","body":"约二百字的证据和业务情境","contrast":"约二百字，差异、原因与相反解释",
 "next":"约二百字，可操作示例、验收与改向条件","refs":["E01","E02"]}],"close":"约一百六十字，判断优先级与下一轮验证条件"}。
 synthesis 使用至少两条不同证据（只有一条时除外），所有正文段落必须提供新信息。"""
+    if j.get('delivery'):
+        cfg=j['delivery']
+        data['editorialQuestion']=cfg['focus']
+        target=max(len(r['keys']),min(12,cfg['pages']-5-len(r['keys'])))
+        prompt+='本册优先围绕editorialQuestion。按篇幅预算建议写%d章，证据不足时每个方向只写一章，不重复。'%target
     obj=agents.budgeted(g,j,log,prompt+dump(data)+standard.DENSITY,'editor',.25)
     coverage['inputAnalysis']=log['inputChars']
     out={k:safe(obj.get(k),36 if k=='title' else 450) for k in ('title','lead','basis','close')}
@@ -53,6 +58,7 @@ def design(g,s,r,j,text,log):
 
 
 def render(s,r,book,draft):
+    cfg=draft.get('delivery',{})
     text=draft['text']
     plan=book=='strategy'
     title=VOLUMES[book]
@@ -149,6 +155,8 @@ def render(s,r,book,draft):
         b.section_start('执行摘要' if plan else '核心发现',text['title'])
         b.lead(fb.safe(text['lead']))
         b.para(fb.safe(text['basis']))
+        if cfg.get('focus'):
+            b.note('本册问题    '+fb.safe(cfg['focus']))
         b.sub('本次研究范围')
         b.para('、'.join(v['name'] for v in r['findings'])+'。'+('研究问题为'+r['focus'] if r['focus'] else s['goal']))
         b.para('已采集 %d 份首答，可判定角色 %d 份。另有 %d 份复测，单独对照。'%(r['first'],r['valid'],r['repeat'])+
@@ -173,14 +181,15 @@ def render(s,r,book,draft):
                 b.note('总编取证    检索范围 %d 份，读到 %d 份原答的节选，涉及 %d 道原问。'%(
                        cov['indexed'],cov['seen'],cov['questions']))
             fb.fit(b,'综合研判',syn['title'],joint)
+        detailed=cfg.get('pages',999)>=5+len(text['sections'])+len(r['keys'])
         seen=set()
         for i,row in enumerate(text['sections'],1):
             section(row,i)
-            if row['key'] not in seen:
+            if detailed and row['key'] not in seen:
                 measures(findings[row['key']])
                 seen.add(row['key'])
         for k in r['keys']:
-            if k not in seen:
+            if detailed and k not in seen:
                 measures(findings[k])
         b.section_start('复查计划','哪些结论还需要验证？')
         b.lead(fb.safe(text['close']))
@@ -207,5 +216,5 @@ def render(s,r,book,draft):
                 b.cover_targets.append(((x,y-3,x+223,y+17),page))
         return b
     html,pdf=folio.publish(compose)
-    return dict(layout='research-v2',title=title,at=stamp,research=r,article=text,artwork=art,
+    return dict(layout='research-v2',delivery=cfg,title=title,at=stamp,research=r,article=text,artwork=art,
                 stats=counts,evidence=evidence,pages=len(b.pages),figures=b.fig),html,pdf

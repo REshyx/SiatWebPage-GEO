@@ -1,7 +1,6 @@
 /* Research add-ons share the parent stage, queue, evidence and report transport. */
 window.SpecialStudy = function (ctx) {
   const {esc,btn,tag,opt,note,card,field,area,val,num,short,search,send,path,request,render,live,stage}=ctx;
-  const products={find:'可发现性与复测',mind:'认知偏差',market:'推荐与竞品',source:'来源核验',pair:'配对实验'};
   const types={labAsk:'同题采集',labVote:'独立盲审',labPage:'抓取原页',labVerify:'主张核验',labMind:'认知对照',labMarket:'比较同业',labNext:'模拟决策',labReply:'自然追问'};
   const $=id=>document.getElementById('st-'+id);
   let panel='home',which='',item='',data=null,origin='',lastStage='',viewId=0;
@@ -112,13 +111,6 @@ window.SpecialStudy = function (ctx) {
       note(search(x.search)+'　'+x.refs+' 条来源　'+(k.startsWith('F')?'不计入首答':d.via));
     })));
   }
-  function reports(l){
-    return card('选择本次交付范围',note('只使用本专项已有证据，保留原文件，无新增模型请求。')+
-      Object.entries(products).filter(([k])=>k!=='pair'||l.plan.template).map(([k,t])=>'<label><input checked type="checkbox" id="st-lxProduct-'+k+'"> '+esc(t)+'</label>').join('')+btn('lxPublish','生成专项报告',true))+
-      l.reports.slice().reverse().map((r,i)=>card('版本 '+(l.reports.length-i)+' · '+r.at.slice(0,10),
-      esc(r.products.map(x=>products[x]).join(' / '))+note(r.stale?'生成后证据有变化':'已冻结')+ctx.links(r))).join('');
-  }
-
   function inspect(l){
     const a=data.answer,d=data.decision;
     const back=btn('lxBack','← 返回专项');
@@ -143,18 +135,30 @@ window.SpecialStudy = function (ctx) {
       area('lxClaim','原答中的具体主张',c.claim||'')+area('lxQuote','原页中的依据',c.quote||'')+field('lxReason','地域、时点与核验依据')+btn('lxSaveSource','保存核验',true)+'</details>')+
       card('已抓取的正文',GeoText.evidence(p.text||p.error||'无可读原文'));
   }
+  function modules(s){
+    const entries=Object.entries(s.researchTasks||{}).filter(([,v])=>v.levels[1].preset);
+    if(!entries.length||s.mode!=='live')return '';
+    const latest=(s.researchHistory||[]).slice(-4).reverse();
+    return card('按问题新建专项',note('每项都可以单独运行，结果保存在研究组合。下方实验另有复测、盲审和原页核验。')+
+      '<div class="dc-grid">'+area('lxQuestion','专项要回答的问题（可选）','',2)+
+      '<label>研究模块<select id="st-lxModule">'+entries.map(([k,v])=>opt(k,v.title)).join('')+'</select></label></div>'+
+      '<div class="st-row">'+btn('lxTask','复算已有记录 · 0 次',true,'local')+btn('lxTask','联合研判 · 2 次',false,'analyse')+
+      btn('tab','自选模块组合',false,'inquiry')+'</div>'+
+      (latest.length?'<details><summary>最近的研究任务</summary>'+latest.map(x=>note(x.at.slice(0,16).replace('T',' ')+' · '+x.origin+' · '+(s.researchTasks[x.module]?.title||x.module)+' · '+x.calls+' 次上限')).join('')+'</details>':''));
+  }
   function body(){
     const s=stage();fresh(s);
     const l=current();
-    if(!l)return draftPlan(s);
+    const tools=modules(s);
+    if(!l)return tools+draftPlan(s);
     const all=s.labs;
     if(data)return inspect(l);
-    const panes=[['home','计划'],['find','复测与追问'],['mind','认知'],['market','推荐'],['source','证据链'],['pair','实验'],['list','原答'],['reports','交付']];
-    const header='<div class="st-row"><span><b>'+esc(s.brand)+' / 专项验证</b></span>'+buttons(all.map((r,i)=>[r.plan.id,'专项 '+(i+1)]),'lxSelect',panel==='new'?'':l.plan.id)+btn('lxNew','＋ 新专项')+'</div>'+
+    const panes=[['home','计划'],['find','复测与追问'],['mind','认知'],['market','推荐'],['source','证据链'],['pair','实验'],['list','原答']];
+    const header=tools+'<div class="st-row"><span><b>'+esc(s.brand)+' / 专项验证</b></span>'+buttons(all.map((r,i)=>[r.plan.id,'专项 '+(i+1)]),'lxSelect',panel==='new'?'':l.plan.id)+btn('lxNew','＋ 新专项')+'</div>'+
       '<div class="st-row">'+buttons(panes,'lxPanel',panel)+'</div>';
     if(panel==='new')return header+draftPlan(s);
     if(!l.started&&panel!=='home')return header+note('请先在计划中核定范围并授权。');
-    return header+({home:overview,find,mind,market,source,pair:pairs,list:listing,reports})[panel](l);
+    return header+(l.started?btn('dcUseLab','带到交付中心',false,l.plan.id):'')+({home:overview,find,mind,market,source,pair:pairs,list:listing})[panel](l);
   }
   async function action(a,k){
     const l=current();
@@ -163,6 +167,11 @@ window.SpecialStudy = function (ctx) {
       data=null;item='';panel=tab;viewId++;
       ctx.clear();
       render(true);
+    }
+    if(a==='lxTask'){
+      const calls=k==='local'?0:2;
+      if(calls&&!confirm('只研判已有证据，确认授权两次外部请求？'))return;
+      return send('researchTask',{module:val('lxModule'),focus:val('lxQuestion'),mode:k,level:1,confirmed:true,calls},'inquiry');
     }
     if(a==='lxPanel')return goto(k);
     if(a==='lxSelect'){which=k;return goto('home');}
@@ -197,10 +206,6 @@ window.SpecialStudy = function (ctx) {
     if(a==='lxAnalyze')return cmd('labInterpret',{calls:2});
     if(a==='lxContinue')return cmd('labContinue',{phase:k,calls:9});
     if(a==='lxPath')return cmd('labPath',{turns:num('lxTurns'),calls:2*num('lxTurns'),unit:val('lxRoot')});
-    if(a==='lxPublish'){
-      const productsSelected=Object.keys(products).filter(k=>$('lxProduct-'+k)?.checked);
-      await cmd('labPublish',{products:productsSelected});return;
-    }
     if(a==='lxSaveSource'||a==='lxCorrect'){
       const version=stage().rev;
       if(a==='lxCorrect')await cmd('labCorrect',{unit:item,identity:val('lxI'),choice:val('lxChoice'),grade:val('lxGrade'),quote:val('lxQuote'),reason:val('lxReason')});

@@ -67,7 +67,7 @@ const actions={
  plan:'tasks budget scope', log:'budget tasks', behavior:'bank map', recall:'trace compare external', roles:'entities verify compare',
  special:'trace entities convert', strategy:'tasks convert review online stats external', evidence:'trace sources verify impact',
  library:'convert attach bind review online',copy:'convert attach bind review',image:'convert attach review',video:'convert attach bind review',assets:'attach',
- books:'reports',versions:'reports review',editions:'models brief',report:'models',methods:'tasks budget'
+ books:'reports',versions:'reports review',editions:'brief',report:'models',methods:'tasks budget'
 },titles={history:'选择批次与回放',geo:'地域与改判记录',scope:'范围与修订',signals:'联想去噪',batch:'新建批次',tasks:'关联任务',budget:'用量与预算',bank:'真实原问与漏题',questions:'导出题单',reuse:'复用题目',map:'原问反查',swap:'替换与回退',export:'批量导出',compare:'两期对照',external:'App / Web 样本',entities:'实体归并',trace:'检索路径',sources:'同源与主张',fact:'核验事实',verify:'自动取证',impact:'变更影响',models:'模型分工',brief:'跨批次简报',reports:'简报与审读',convert:'发现转创作',review:'验收与退改',attach:'补挂依据',bind:'片段与事实',online:'上线回查',schedule:'计划与限额',stats:'引荐与播放',trend:'平台趋势',assistant:'请 AI 建议下一步'};
 function draw(stage,p){
  if(project!==p||s?.id!==stage?.id){box.close();chosen=[stage?.id].filter(Boolean);batches=[];works=[];pickDate=pickTask='';}

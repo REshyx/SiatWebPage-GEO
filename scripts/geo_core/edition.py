@@ -94,7 +94,8 @@ def materials(s,e,keys,limit=34000,*,reviewing=False):
     ids=list(dict.fromkeys(ids))
     answers={}
     if s:
-        cap=min(3200,limit//max(1,len(ids)))
+        level=e['spec'].get('delivery',{}).get('level',1)
+        cap=min((1400,3200,4400)[level],limit//max(1,len(ids)))
         names=numeric_names(e,keys)
         def excerpt(text):
             if reviewing:
@@ -106,7 +107,7 @@ def materials(s,e,keys,limit=34000,*,reviewing=False):
             answers[k]=dict(model=short(x['model']),question=safe(x['question']),label=x['label'],
                             search=SEARCH.get(x['search'],x['search']),quote=excerpt(x['quote']),
                             opening=excerpt(raw[:cap]),truncated=len(raw)>cap)
-    return dict(brand=safe(pack['brand']),focus=safe(e['spec']['focus']),materials=cards,answers=answers)
+    return dict(targetPages=e['spec'].get('delivery',{}).get('pages'),brand=safe(pack['brand']),focus=safe(e['spec']['focus']),materials=cards,answers=answers)
 
 
 def plan(g,e,model,log,s):
@@ -347,7 +348,10 @@ def change(w,c,s,b):
     checked(os.getenv('GEO_V3_REPORT','on')=='on','报告暂时停用')
     checked(not b.get('externalCheck'),'外部核验必须单独建批')
     if act=='edNew':
-        e=add_version(w,s,select(s,b))
+        spec=select(s,b)
+        if b.get('delivery'):
+            spec['delivery']=b['delivery']
+        e=add_version(w,s,spec)
         if b.get('offline'):
             return
     else:
@@ -410,8 +414,9 @@ def change(w,c,s,b):
         return
     if act in ('edNew','edWrite','edWeave','edReview','edRepair'):
         jobs=[]
-        writer=s.get('writer') or s['models'][0]
-        judge=s.get('judge') or s['models'][1]
+        cfg=e['spec'].get('delivery',{})
+        writer=cfg.get('writer') or s.get('writer') or s['models'][0]
+        judge=cfg.get('judge') or s.get('judge') or s['models'][1]
         if act=='edRepair' or (act in ('edNew','edWrite') and b.get('deep') is True):
             for past in s['cells']:
                 if past.get('edition')==e['id'] and past['state']=='failed' and not past.get('replaced') and (act!='edRepair' or past['kind']=='edRevise'):

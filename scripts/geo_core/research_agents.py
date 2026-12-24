@@ -51,7 +51,9 @@ def make_plan(g,s,r,j,log,book=None):
         data.update(inventory=db.index(),profile=db.profile(),duties=duties)
     if book:
         data['prior']=[{k:n[k] for k in ('key','finding','counter','refs')} for n in r['notes']]
-    limit=6 if book else 4 if len(keys)==1 else 2
+    if book and j.get('delivery'):
+        data['editorialQuestion']=j['delivery']['focus']
+    limit=(3,6,6)[j.get('delivery',{}).get('level',1)] if book else 4 if len(keys)==1 else 2
     prompt=PROTOCOL+'\n每个计划最多 %d 次本地查询。\n'%limit+dump(data)
     obj=budgeted(g,j,log,prompt,'plan')
     plans={}

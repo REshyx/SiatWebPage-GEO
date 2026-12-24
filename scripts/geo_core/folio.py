@@ -439,8 +439,9 @@ def edition_book(e,date,title,links=(),design=None):
     n=sum(map(len,groups.values()))
     subtitle=e['spec'].get('focus') or '用户如何提问，模型给出哪些答案，还有什么需要核实？'
     b=Book(brand,title,subtitle,date,'第 %d 版    /    '%e['number']+title,'用户搜索与回答研究')
+    target=e['spec'].get('delivery',{}).get('pages',999)
     deck=f'本版覆盖 {len(groups)} 道首答原题、{n} 份独立首答。' if n else ''
-    deck+=f'各章共关联 {len(ev)} 份去重回答，原问与记录编号见附录。' if ev else '本版整理候选问句，未使用回答样本。'
+    deck+=f'各章共关联 {len(ev)} 份去重回答，完整依据保留在证据快照中。' if ev else '本版整理候选问句，未使用回答样本。'
     b.cover(deck,design)
     b.section_start('研究摘要','从用户的问题看品牌选择')
     if e['spec']['focus']:
@@ -455,7 +456,7 @@ def edition_book(e,date,title,links=(),design=None):
             b.sub(row['title'])
             b.para(row['finding'])
     b.note(deck+' 模型接口样本反映当时的回答，问句频次不代表真实搜索量。')
-    if groups:
+    if groups and target>10:
         b.section_start('同题对照','同一道问题，回答给了用户什么选择？')
         models=list(dict.fromkeys(a['model'] for items in groups.values() for _,a in items))
         if len(models)<=4:
@@ -472,7 +473,7 @@ def edition_book(e,date,title,links=(),design=None):
                     level=3 if any(w in label for w in ('存疑','不明','待核','待复核','混合','错位')) else 0 if '未提及' in label else 2 if '推荐' in label and '不推荐' not in label else 1
                     cells.append((label.split(' · ')[-1],level))
                 rows.append((q+'  '+compact(items[0][1]['question'],11),cells))
-            b.matrix('回答中的品牌角色',[short(x) for x in models],rows,'按题目顺序展示前 %d 道。浅杏色表示待核或角色不明，深绿表示带推荐的标签。原文节选见附录。'%len(rows))
+            b.matrix('回答中的品牌角色',[short(x) for x in models],rows,'按题目顺序展示前 %d 道。浅杏色表示待核或角色不明，深绿表示带推荐的标签。原文可按编号回查。'%len(rows))
         if links:
             if b.y+26*min(len(links),9)+128>774:
                 b.section_start('检索线索','引用和检索结果来自哪些地方？')
@@ -533,19 +534,25 @@ def edition_book(e,date,title,links=(),design=None):
             b.sub(r['title'])
             b.para(r['gap'])
     queries=[(c,c['source']['questions']) for c in charts.values() if c['topic']=='query']
+    if len(b.pages)>=target:
+        return b
     if queries:
         b.section_start('附录 A','候选问句与来源')
         b.note('按来源分列。模拟与补题用于设计研究，不并入真实用户搜索量。')
         for c,qs in queries:
-            b.sub(c['title']+'  /  '+str(len(qs))+' 条')
+            limit=max(1,(target-len(b.pages)+1)*10)
+            b.sub(c['title']+'  /  共 '+str(len(qs))+' 条，列出前 '+str(min(limit,len(qs)))+' 条')
+            qs=qs[:limit]
             b.table(['编号','候选问句','意图','阶段'],[[q['id'],compact(q['text'],165),q.get('intent','—'),q.get('phase','—')] for q in qs],[11,57,20,12],size=9.3,lead=13,pad=4.4)
-    if ev:
+    if ev and len(b.pages)<target:
         b.section_start('附录 B' if queries else '附录 A','原答摘录与检索记录')
         b.note('引文选自复核片段或原文开头。检索未确认表示接口没有返回足够的轨迹。不同检索条件下的回答不能直接用于模型排名。')
         grouped={}
         for code,a in ev.items():
             grouped.setdefault((a['batch'],a['qid']),[]).append((code,a))
         for (batch,qid),items in grouped.items():
+            if len(b.pages)>=target and b.y>420:
+                break
             question=items[0][1]['question']
             for off in range(0,len(items),4):
                 chunk=items[off:off+4]

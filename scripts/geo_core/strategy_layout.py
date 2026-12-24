@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 from . import folio as f
 from .folio import L,R,SPAN,INK,GRAY,LINE
 from .study import now
+from .standard import public_text
 
 def mix(a,b,t):
     return ''.join('%02X'%round(int(a[i:i+2],16)*(1-t)+int(b[i:i+2],16)*t) for i in (0,2,4))
@@ -114,6 +115,8 @@ def render(s,d):
     full=lambda rows:sum(bool(x['full']) for x in rows)
     rec=lambda rows:sum(x['valid'] and x['role']=='明确推荐' for x in rows)
     raw={x['code']:x for x in d['rows']}
+    cfg=d.get('delivery',{})
+    target=cfg.get('pages',999)
     inputs=d['input']
     frame=d['frame']
     plan=d['plan']
@@ -369,29 +372,64 @@ def render(s,d):
         p('S 编号对应问题，E 编号对应一次具体回答。相同题号下不同平台的答案分开保存。监测、原始采集和研究版本分别留档，可在交付中心核对本次查询与产物。模型接口能观察到的检索和引用范围各异，不能直接代表各消费端应用的展示。')
         if d.get('autoProof'):
             b.note('编校范围    %d 个专题逐一回查首答，按题号和平台核对证据。引用 %d 项上游研究成果。'%(len(d['proofs']),len(d['refs'])))
+        if inputs.get('combination'):
+            b.note('参考研究组合    '+inputs['combination']['id']+'。定向补问单独参考，不计入首答。')
         b.note('样本指纹    '+d['hash'][:16]+'        总编稿    '+d['id'][-10:]+'        策略    '+(d['version'][-10:] or '未绑定')+'\n')
     def compose():
         cover(b,questions,models,e['art'])
-        for tag,title,fn in [
+        # Reserve space for the conclusions and provenance, then allocate
+        # optional diagnostics. A short edition still covers every topic.
+        detail=max(0,target-6-len(d['topics']))
+        for pos,(tag,title,fn) in enumerate([
             ('决策摘要',e['title'],opener),('品牌研究','哪些信息可以让用户认准品牌',identity),
             ('提问与召回','拿掉品牌名，还能进入选择吗',matrix),('竞争研究','谁占据了用户的备选名单',competition),
             ('信源路径','从发起检索到正文引用',sources),('逐句核验','打开原页，核对回答中的关键断言',checks),
-            ('稳定性','再问一次，建议发生了什么变化',repeat)]:
+            ('稳定性','再问一次，建议发生了什么变化',repeat)]):
+            if pos>detail:
+                continue
             section(b,tag,title,fn)
-        section(b,'专题对照','哪些场景有页面可查',panorama)
+        if detail>=7:
+            section(b,'专题对照','哪些场景有页面可查',panorama)
         chapters={}
+        compact=target<6+len(d['topics'])
+        if compact:
+            b.section_start('专题要点','各场景的差异与验证建议')
         for i,t in enumerate(d['topics']):
-            chapter(t,i)
-            chapters[t]=b.contents[-1][-1]
+            if compact:
+                ch=d['chapters'][t]
+                b.need(180)
+                chapters[t]=len(b.pages)
+                b.sub(t+'    '+ch['title'])
+                b.para(ch['finding'])
+                b.para(ch['action'])
+                b.note(ch['counter'])
+            else:
+                chapter(t,i)
+                chapters[t]=b.contents[-1][-1]
         b.cover_targets=[(box,chapters[t]) for box,t in b.question_links]
-        if d['cards']:
+        if detail>=8 and d['cards']:
             section(b,'执行分工','按专题认领核验与复问任务',owners)
         section(b,'试点计划','四周内验证一项可执行的改变',pilot)
-        section(b,'业务验收','把模型表现与真实业务结果分开记录',metrics)
+        if not compact:
+            section(b,'业务验收','把模型表现与真实业务结果分开记录',metrics)
+        else:
+            b.sub('验收与边界')
+            b.para(e['business'])
+            b.note(e['guard'])
+        if cfg and cfg['level']==2:
+            for q,rows in questions.items():
+                if len(b.pages)+1+(len(b.contents)//20)>=target:
+                    break
+                b.section_start('原答复查    '+q,rows[0]['question'][:36])
+                b.note('按题号回看同题的平台首答。以下仅为原文节选，不能代替企业事实核验。')
+                for row in rows:
+                    b.sub(row['model']+'    '+row['code'])
+                    b.para(public_text(s['answers'][row['aid']])[:260])
+                    b.note('候选页面 %d，正式引用 %d。'%(row['retrieved'],row['cited']))
         section(b,'方法与版本','样本、监测与证据索引',audit)
         return b
     html,pdf=f.publish(compose)
-    snap=dict(layout='strategy-v3' if d.get('verifiedEdition') else 'strategy-v2' if d.get('finalPass') else 'strategy-v1',title=b.title,at=date,pages=len(b.pages),figures=b.fig,evidence=raw,
+    snap=dict(delivery=cfg,layout='strategy-v3' if d.get('verifiedEdition') else 'strategy-v2' if d.get('finalPass') else 'strategy-v1',title=b.title,at=date,pages=len(b.pages),figures=b.fig,evidence=raw,
               stats=dict(questions=len(questions),first=len(first),repeats=len(repeats),eligible=len(opened),
                          valid=len(valid),recommended=rec(valid),matched=len(good),changed=len(flips)),draft=d['id'],proofs=d.get('proofs',{}),manual=d.get('manual',False),
               version=d['version'],refs=d['refs'],plan=plan,frame=frame,editor=e,chapters=d['chapters'],input=inputs)

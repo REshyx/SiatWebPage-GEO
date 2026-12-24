@@ -15,6 +15,7 @@ from urllib.parse import quote
 from . import study as f, specialist as lab, edition as ed, methods
 from .study import dump,digest,checked,now
 from .planning import plan_batches
+from . import delivery, research_tasks
 from . import simulation, question_skill as qs, blackboard as board, strategy_press as press
 
 G=None
@@ -259,6 +260,10 @@ def change(c,p,s,b):
         s['cells']=queue+[x for x in s['cells'] if x not in queue]
         return
     guard_wave(s)
+    if a=='researchTask':
+        return research_tasks.run(sys.modules[__name__],c,s,b,b.get('level',1))
+    if a in delivery.ACTIONS:
+        return delivery.change(sys.modules[__name__],c,s,b)
     if a in press.ACTIONS:
         return press.change(sys.modules[__name__],c,s,b)
     if a in board.ACTIONS:
@@ -279,7 +284,7 @@ def change(c,p,s,b):
         return monitor.create(sys.modules[__name__],c,s,b)
     if a in ('geoIndex','geoSearch'):
         return vl.change(sys.modules[__name__],c,s,b,p)
-    if a in ('geoRun','geoReport','geoProbe','geoResume'):
+    if a in ('geoRun','geoProbe','geoResume'):
         if a=='geoRun' and b.get('snapshot'):
             return rf.change(sys.modules[__name__],s,b,c,monitor.reference(c,s,b['snapshot']))
         return rf.change(sys.modules[__name__],s,b,c)
@@ -300,8 +305,8 @@ def change(c,p,s,b):
         if s.get('standardDraft'):
             return standard.begin(sys.modules[__name__],s,b)
         standard.records(s)
-        return rf.change(sys.modules[__name__],s,dict(b,action='geoRun',mode='review',
-                         keys=list(rf.iq.MODULES),books=list(rf.VOLUMES)),c)
+        return rf.schedule(sys.modules[__name__],s,dict(b,action='geoRun',mode='review',
+                         keys=list(rf.iq.MODULES)),c,volumes=list(rf.VOLUMES))
     if a=='standardRepeat':
         return authorize(s,b,standard.repeat_jobs(sys.modules[__name__],s))
     if a=='record5':
@@ -444,7 +449,7 @@ def change(c,p,s,b):
         for j in failed:
             checked(j['kind'] not in press.JOBS+board.JOBS+br.JOBS+demand.JOBS+recall.JOBS+competition.JOBS+source_study.JOBS,'请从对应研究页新建调查')
             checked(j['kind']!=monitor.JOB,'请新建快照，自动复用成功的判读')
-            checked(j['kind'] not in rf.JOBS,'请在研究组合中按缺项继续')
+            checked(j['kind'] not in rf.JOBS,'请在报告编制中继续未完成的分册' if j.get('book') else '请在研究组合中按缺项继续')
             checked(j['kind'] not in standard.JOBS,'请用标准研究补齐缺少的主题')
             checked(j['kind'] not in (cover.JOB,graphics.JOB),'原文保留，请从报告编制重新设计')
             checked(j['kind'] not in feature.STEPS,'请从报告编制重新生成自动长文')
@@ -514,7 +519,10 @@ def command(p,b):
                 s=get(c,b['stage'],project)
                 if b.get('rev')!=s['rev']:
                     raise Conflict('计划已变更，请刷新后操作')
-                track=b['action'] in board.ACTIONS+board.NATIVE+('geoRun','geoResume') or (b['action'].startswith('lab') and b['action']!='label')
+                checked(b['action'] not in ('geoReport','labPublish','strategyBook','edNew')
+                        and not (b['action']=='geoRun' and b.get('books')),
+                        '请刷新页面，到交付中心的报告编制生成报告')
+                track=b['action'] in ('deliveryResearch','researchTask') or b['action'] in board.ACTIONS+board.NATIVE+('geoRun','geoResume') or (b['action'].startswith('lab') and b['action']!='label')
                 if track:
                     board.setup(s)
                     start=len(s['cells'])
@@ -926,6 +934,7 @@ def view(p,sid,after=0):
         references=source_study.menu(s)+competition.menu(s)+recall.menu(s)+demand.menu(s)+br.menu(s)
         references=board.menu(s,references)
         s['boardHeads']=s.get('blackboard',{}).get('heads',{})
+        s['researchTasks']=research_tasks.plans(s)
         press.present(s)
         s.pop('blackboard',None)
         for field in ('sourceStudies','sourceFrames','competitions','recallStudies','demandRuns','demandLog','demandBindings'):

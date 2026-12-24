@@ -89,8 +89,8 @@ def advance(w,s,c=None):
                 checked(batches<=flow['reserve'],'索引批次超过预留，请在研究组合确认实际调用次数')
                 count+=batches+len(rf.vl.remaining({},retrieval))*(len(rf.units(keys,flow['depth']))+len(rf.VOLUMES))
             checked(count<=flow['cap']-144,'原授权范围不足，请到研究组合重新确认')
-            rf.change(w,s,dict(action='geoRun',keys=keys,depth=flow.get('depth','joint'),mode=flow['mode'],focus=flow['focus'],
-                               books=list(rf.VOLUMES),retrieval=retrieval,calls=count),c)
+            rf.schedule(w,s,dict(action='geoRun',keys=keys,depth=flow.get('depth','joint'),mode=flow['mode'],focus=flow['focus'],
+                               retrieval=retrieval,calls=count),c,volumes=list(rf.VOLUMES))
             flow.update(phase='reports',grant=s['taskId'])
         else:
             flow['phase']='done'

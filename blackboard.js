@@ -105,7 +105,7 @@ window.GeoBoard=({stage,read,send,go,answer,esc:e,short,tasks,selectNative})=>{
        desc(v.reason||v.summary)+(data.units?.length?'<details><summary>查看版本内容 · '+data.units.length+' 项</summary><div class="bb-scroll">'+data.units.map(u=>row((/^E\d+$/.test(u.key)?btn('answer',u.key,u.key):tag(u.key))+e(readable(u.value)))).join('')+'</div></details>':'')+(issue(a)?'<div class="bb-warn">'+e(issue(a))+'</div>':'')+
        (locked&&!own?desc('采用版已锁定。切回采用版解锁后才能切换。'):'')+
        row(field('reason','复核理由','','text')+actions)+
-       (v.id.startsWith('board-')&&own?btn('report',v.cards?'带入研究组合 · 优先当前实验及另五组':'带入研究组合与报告',v.id):'')+
+       (v.id.startsWith('board-')&&own?btn('report',v.cards?'带入研究组合 · 优先当前实验及另五组':'带入研究组合',v.id):'')+
        (all(k).length>1?row(pick('compare','对照基版',[['','选择对照版本'],...versions(k).filter(x=>x[0]!==v.id)],data.compare)+tag(data.diffs.length+' 项变化'))+
        '<div class="bb-scroll">'+changed+'</div>':''))+history();
   }

@@ -133,7 +133,8 @@ class Research(unittest.TestCase):
         s['status']='done'
         job['state']='done'
         r=s['researchRuns'][0]
-        args=dict(action='geoReport',books=['strategy'],calls=2,run=r['id'])
+        args=dict(action='deliveryBuild',kind='volumes',writer=s['models'][0],judge=s['models'][-1],
+                  pages=20,confirmed=True,books=['strategy'],calls=2,run=r['id'])
         w.change(None,None,s,args)
         editor,write,render=s['cells'][-3:]
         with patch.object(study,'ask',return_value=plan('strategy')):
