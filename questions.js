@@ -171,7 +171,7 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
   function candidateList(){
     const term=view.filter.trim().toLowerCase();
     const xs=s.pool.filter(x=>[x.id,x.text,x.intent,x.phase,...x.members||[]].join(' ').toLowerCase().includes(term));
-    return bar('候选题池 · '+xs.length+' / '+s.pool.length,button('sampling','题池与抽样')+go('bank','真实原问')+go('reuse','复用题目')+go('questions','导出题单'))+
+    return bar('候选题池 · '+xs.length+' / '+s.pool.length,button('sampling','题池与抽样'))+
       '<div class="q-scroll">'+(xs.map(x=>row(x,[x.intent,x.phase,x.origin].filter(Boolean).join(' · '))).join('')||note('没有匹配的候选。'))+'</div>';
   }
   function explore(){
@@ -247,14 +247,19 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
   }
   function sample(){
     sync();
+    if(!s.pool.length)return '';
+    const batch=m?button('batch','新建批次'):'';
     return '<div class="q52" id="q-collect">'+
-      card(bar(s.taskName||s.brand+' · 采集题单',button('sampling','题池与抽样')+button('batch','＋ 新建批次','','q-primary'))+
+      card(bar(s.taskName||s.brand+' · 采集题单',button('sampling','题池与抽样')+batch)+
         note((s.taskGroup||s.brand+'研究')+' · '+(s.taskDate||day(s.at))+' · '+s.pool.length+' 道候选 · '+(m?(m.started?'已冻结':'预演中')+' · '+m.rows.length+' 道入选':'等待抽样')))+
-      (m&&!m.started?matrix():'')+'<div id="q-batches">'+(periods.length?listBatches():card(note('正在读取同项目批次…')))+'</div>'+(m?.started?matrix()+card(queue()):'')+'</div>';
+      (m?.started?matrix()+card(queue()):m?'<details class="q-config"><summary>查看各平台采集预演</summary>'+matrix()+'</details>':'')+'</div>';
+  }
+  function batches(){
+    return '<div class="q52"><div id="q-batches">'+(periods.length?listBatches():card(note('正在读取同项目批次…')))+'</div></div>';
   }
   function listBatches(){
     const rows=periods.filter(x=>x.manifest&&(!view.task||x.task===view.task)&&(!view.from||x.date>=view.from)&&(!view.until||x.date<=view.until)).sort((a,b)=>b.date.localeCompare(a.date));
-    const controls=bar('采集批次 · '+rows.length,chip('group','按时间','date',view.group==='date')+chip('group','按任务','task',view.group==='task'))+
+    const controls=bar('采集批次 · '+rows.length,(m?'':button('batch','新建批次'))+chip('group','按时间','date',view.group==='date')+chip('group','按任务','task',view.group==='task'))+
       '<div class="q-flex q-filter"><select aria-label="所属任务" data-qfield="task">'+opt('','全部任务',!view.task)+uniq(periods.map(x=>x.task)).map(x=>opt(x,x,x===view.task)).join('')+'</select>'+
       '<input aria-label="开始日期" type="date" data-qfield="from" value="'+e(view.from)+'"><span>至</span><input aria-label="截止日期" type="date" data-qfield="until" value="'+e(view.until)+'">'+tail('clear','重置')+'</div>';
     const group=uniq(rows.map(x=>x[view.group])).map(name=>'<div class="q-day">'+e(name)+'</div>'+rows.filter(x=>x[view.group]===name).map(x=>{
@@ -263,6 +268,7 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
         '<div class="q-flex">'+x.models.map(r=>'<div class="q-count">'+source(r)+' <b>'+r.done+'/'+x.questions.length+'</b><small>'+r.cited+' 答有引用'+(r.failed?' · '+r.failed+' 异常':'')+'</small></div>').join('')+'</div>'+
         '<div class="q-flex">'+button('switch',x.started?'查原答':'看预演',x.id)+tail('research','用于研究 →',x.id)+'</div></div>';
     }).join('')).join('');
+    if(!periods.some(x=>x.manifest))return '';
     return card(controls+(group||note(view.from&&view.until&&view.from>view.until?'开始日期不能晚于截止日期。':'暂无匹配批次。可先预演题单或重置筛选条件。')));
   }
   async function fetchIndex(){
@@ -413,5 +419,5 @@ window.QuestionDesk = function({esc:e,short,btn,opt,thinkingOptions,request,path
     view.filter=event.target.value;
     $('q-candidates').innerHTML=candidateList();
   });
-  return {pool,sample,after};
+  return {pool,sample,batches,after};
 };

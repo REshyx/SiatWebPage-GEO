@@ -52,35 +52,39 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
       if(!brief.manual[k])brief.values[k]=suggestion(k);
     }
   }
-  function prompt(){
-    const lines=Object.entries(dimensions).filter(([k])=>brief.selected[k]&&brief.values[k]?.trim())
-      .map(([k,[label]])=>label+' · '+brief.values[k].trim());
+  const fieldsFor=kind=>({copy:['story','tone'],image:['light']})[kind]||Object.keys(dimensions);
+  const labelFor=(kind,k)=>kind==='copy'&&k==='tone'?'文案语气':dimensions[k][0];
+  function prompt(kind){
+    const lines=fieldsFor(kind).filter(k=>brief.selected[k]&&brief.values[k]?.trim())
+      .map(k=>labelFor(kind,k)+' · '+brief.values[k].trim());
     return ['主体 · '+defaultBrief(),brief.goal.trim()?'需求 · '+brief.goal.trim():'',
       ...(lines.length?['以下只借鉴表现手法，另写原创内容。以自己的产品与资料为准。',...lines]:[])].filter(Boolean).join('\n');
   }
   function briefBox(kind,existing,subject,extras){
     const j=job(brief.reference);
-    const picks=Object.keys(dimensions).filter(k=>brief.selected[k]);
-    const controls=Object.entries(dimensions).map(([k,[name]])=>'<label class="fm-pill">'+
-        '<input type="checkbox" data-f="pick.'+k+'" '+(brief.selected[k]?'checked':'')+'>'+name+'</label>').join('');
+    const video=kind==='video'||kind==='script';
+    const example=({copy:'例如，介绍手工陶杯的工艺和使用场景',image:'例如，自然光下的陶杯产品特写'})[kind]||'例如，15 秒讲清手作釉色的特点';
+    const picks=fieldsFor(kind).filter(k=>brief.selected[k]);
+    const controls=fieldsFor(kind).map(k=>'<label class="fm-pill">'+
+        '<input type="checkbox" data-f="pick.'+k+'" '+(brief.selected[k]?'checked':'')+'>'+labelFor(kind,k)+'</label>').join('');
     const examples=picks.map(k=>{
       const origin=extract(j,k)?'标杆建议':'通用建议';
-      return group('<b>'+dimensions[k][0]+' · '+(brief.manual[k]?'自定义':origin)+'</b>',
+      return group('<b>'+labelFor(kind,k)+' · '+(brief.manual[k]?'自定义':origin)+'</b>',
         brief.manual[k]?button('Suggest','使用'+origin,k):'')+
         area('custom.'+k,brief.values[k],dimensions[k][2],1200);
     }).join('');
-    return '<details class="st-card fm-brief" data-brief '+(!existing||brief.open?'open':'')+'><summary>创作需求'+
+    return '<details class="st-card fm-brief" data-brief '+(!existing&&video||brief.open?'open':'')+'><summary>'+ (video?'创作需求':kind==='copy'?'辅助起草文案':'辅助编写图片提示词')+
       (picks.length?' · 已选 '+picks.length+' 项参考':'')+'</summary>'+
       '<div class="fm-pair">'+field('我们的产品或主体',input('b.product',defaultBrief(),'例如，一只青釉手工陶杯',100))+
-      field('这次要做什么',input('b.goal',brief.goal,'例如，15 秒讲清手作釉色的特点',600))+'</div>'+
-      '<div class="fm-ref">'+options('b.reference',brief.reference,[['','不使用标杆 · 自由创作'],...refs()])+
-      button('Board','拆解标杆视频')+'</div>'+
+      field('这次要做什么',input('b.goal',brief.goal,example,600))+'</div>'+
+      (video||refs().length?'<div class="fm-ref">'+options('b.reference',brief.reference,[['','不使用标杆 · 自由创作'],...refs()])+
+      (video?button('Board','拆解标杆视频'):'')+'</div>':'')+
       '<div class="fm-pills">'+controls+'</div>'+examples+
       (kind==='script'?extras:'')+
-      '<details><summary>查看将追加的提示词</summary><div class="st-answer" data-prompt>'+esc(prompt())+'</div></details>'+
-      group(action('Ask','交给工作台起草 →','',true),kind==='script'?'':button('Insert',kind==='copy'?'填入文案区':'填入提示词'),
+      '<details><summary>查看将追加的提示词</summary><div class="st-answer" data-prompt>'+esc(prompt(kind))+'</div></details>'+
+      group(action('Ask',kind==='image'?'起草图片提示词':kind==='copy'?'起草文案':'在工作台起草','',true),kind==='script'?'':button('Insert',kind==='copy'?'填入文案区':'填入提示词'),
         check('web',false,'允许联网核实'))+
-      note('只追加已勾选的非空要求。未提取到的维度使用通用建议。切换标杆保留自定义内容。参考图只在确认生成时发给媒体模型。')+'</details>';
+      note(video?'只追加已勾选的非空要求。切换标杆保留自定义内容。参考图只在确认生成时发给媒体模型。':'起草会把要求带到工作台，核对后再发送。')+'</details>';
   }
   function showBrief(el,web){
     const ctrl=el.querySelector('[data-f=web]');if(ctrl)ctrl.checked=!!web;
@@ -203,7 +207,7 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
     if(part==='custom'){
       brief.values[k]=val;brief.manual[k]=true;
       const header=el.previousElementSibling;
-      if(header&&!header.querySelector('button'))header.innerHTML='<b>'+dimensions[k][0]+' · 自定义</b>'+
+      if(header&&!header.querySelector('button'))header.innerHTML='<b>'+labelFor(form.kind,k)+' · 自定义</b>'+
         button('Suggest','使用'+(extract(job(brief.reference),k)?'标杆建议':'通用建议'),k);
     }
     if(part==='pick'){
@@ -231,7 +235,7 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
       if(el.closest('[data-brief]'))brief.open=true;redraw();
     }else{
       const preview=document.querySelector('[data-prompt]');
-      if(preview)preview.textContent=prompt();
+      if(preview)preview.textContent=prompt(form.kind);
     }
   }
   async function launch(payload){
@@ -267,7 +271,7 @@ window.FilmDesk=({esc,tag,note,card,action,db,stage,path,src,media,request,uploa
     if(a==='Suggest'){
       brief.manual[k]=false;brief.values[k]=suggestion(k);return redraw();
     }
-    if(a==='Insert')return insert(prompt());
+    if(a==='Insert')return insert(prompt(form.kind));
 
     if(a==='Reuse'){
       movie=JSON.parse(JSON.stringify(job(k).config));

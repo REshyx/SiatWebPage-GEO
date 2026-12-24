@@ -56,15 +56,16 @@ window.Geo5=(()=>{
     ['GEO 研究','scan-search',{blackboard:'共享黑板',brand:'品牌研究',behavior:'提问洞察',recall:'AI 召回研究',roles:'竞争研究',evidence:'信源研究',special:'专项研究',strategy:'优化策略',inquiry:'研究组合'}],
     ['内容生产','clapperboard',{library:'作品库',copy:'图文创作',image:'图片生成',video:'视频制作',assets:'素材与标杆'}],
     ['GEO 监测','chart-no-axes-combined',{monitor:'监测快照',compare:'复测对照'}],
-    ['交付中心','files',{books:'报告库',editions:'报告编制',versions:'版本与审读'}],
+    ['交付中心','files',{books:'报告库',press:'总体策略报告',standard:'标准双册',editions:'报告编制',report:'提问洞察首报',versions:'版本与审读'}],
     ['研究工具','flask-conical',{methods:'研究工具',log:'研究记录'}],
-    ['行业研究','library-big',{add:'公开线索',libraryTeam:'行业依据库',leads:'售前交接',team:'团队课题'}],
+    ['行业研究','library-big',{team:'行业课题',add:'新建课题',libraryTeam:'行业库',leads:'商机与售前'}],
     ['项目管理','settings',{projects:'客户项目',members:'项目成员',accounts:'账号管理',manual:'操作手册'}]
   ];
-  const titles=Object.assign({create:'新建委托',report:'提问洞察首报'},...nav.map(x=>x[2]));
-  const keyOf=k=>({create:'plan',report:'books',content:'library',notes:'methods',cases:'methods'})[k]||k;
+  const titles=Object.assign({create:'新建委托'},...nav.map(x=>x[2]));
+  const keyOf=k=>({create:'plan',content:'library',notes:'methods',cases:'methods'})[k]||k;
   const group=k=>k==='industry'?8:k==='admin'?9:Math.max(0,nav.findIndex(x=>keyOf(k) in x[2]));
-  const more=$('more5'),buttons=(k,name,ico='')=>'<button type="button" data-go5="'+esc(k)+'">'+(ico?icon(ico):'')+'<span>'+esc(name||titles[k])+'</span></button>';
+  const labelFor=k=>k==='accounts'&&$('manage-accounts').hidden?'我的账号':titles[k];
+  const more=$('more5'),buttons=(k,name,ico='')=>'<button type="button" data-go5="'+esc(k)+'">'+(ico?icon(ico):'')+'<span>'+esc(name||labelFor(k))+'</span></button>';
   const primary=(i,name)=>buttons(i===8?'industry':i===9?'admin':Object.keys(nav[i][2])[0],name||nav[i][0],nav[i][1]);
   let current='',s=null,api=null,project='',works=[],running=false;
   const items=k=>(s?.journal||[]).filter(r=>r.kind===k),answers=()=>Object.values(s?.answers||{}),first=()=>answers().filter(x=>x.kind==='collect');
@@ -75,6 +76,18 @@ window.Geo5=(()=>{
   const row=h=>'<div class="r5">'+h+'</div>',note=h=>'<p class="n5">'+esc(h)+'</p>';
   const box=(title,h)=>'<section class="st-card box5"><h3>'+esc(title)+'</h3>'+h+'</section>';
   const to=(k,label)=>buttons(k,label);
+  const subIcons={chat:'message-square',overview:'chart-column',plan:'clipboard-list',sessions:'clock',docs:'files',facts:'circle-check',
+    sample:'database',answer:'file-text',blackboard:'panels-left-right',brand:'folder-open',behavior:'messages-square',recall:'sparkles',roles:'chart-column',
+    evidence:'search',special:'flask-conical',strategy:'list-checks',inquiry:'layers',library:'layout-grid',copy:'file-text',image:'image',video:'video',assets:'library-big',
+    compare:'git-fork',press:'file-text',standard:'book-open',editions:'clipboard-list',report:'messages-square',versions:'clock',log:'clock'};
+  function taskPage(kind){
+    if(['qReview','qScope','classify','generate','qAudit'].includes(kind))return 'pool';
+    if(['review','repeat','follow'].includes(kind))return 'answer';
+    if(['discover','signal'].includes(kind))return 'scope';
+    const routes={press:'press',std:'standard',lab:'special',ed:'editions',brand:'brand',demand:'behavior',recall:'recall',compete:'roles',source:'evidence',
+      board:'blackboard',strategy:'strategy',snapshot:'monitor',geo:'inquiry',method:'methods',collect:'sample',report:'report'};
+    return routes[Object.keys(routes).find(prefix=>kind.startsWith(prefix))]||'log';
+  }
   function active(key){
     let k=keyOf(key);
     if(current===k)return;
@@ -82,7 +95,7 @@ window.Geo5=(()=>{
     const i=group(k),[title,ico,children]=nav[i];
     desk.dataset.module=k;
     sub.querySelector('h2').innerHTML=esc(title)+'<button data-go5="fold" title="折叠二级菜单">'+icon('panel-left-close')+'</button>';
-    sub.querySelector('nav').innerHTML=Object.entries(children).map(([id,n],j)=>buttons(id,n,[ico,'chart-column','layers','messages-square','book-open','list-checks'][j])).join('');
+    sub.querySelector('nav').innerHTML=Object.entries(children).map(([id,n])=>buttons(id,n,subIcons[id]||ico)).join('');
     for(const el of desk.querySelectorAll('#panel-nav button,#quick-nav button,#sub5 nav button')){
       const v=el.dataset.go5,selected=el.closest('#sub5')?v===k:el.closest('#quick-nav')&&![0,2,3,4,6].includes(i)?v==='more':group(v)===i&&v!=='more';
       if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');
@@ -120,14 +133,15 @@ window.Geo5=(()=>{
   }
   function search(){
     modal('搜索当前委托','<input id="search5" placeholder="功能、候选问题、资料或回答编号"><div id="results5"></div>');
-    const list=Object.entries(titles).map(([k,t])=>[k,t,nav[group(k)][0]]).concat((s?.pool||[]).map(q=>['pool',q.id+' '+q.text,q.intent]),answers().map(a=>['ref:'+a.id,a.code+' '+a.question,short(a.model)]),api.files().map(x=>['docs',x,'资料']));
+    const list=Object.entries(titles).map(([k])=>[k,labelFor(k),nav[group(k)][0]]).concat((s?.pool||[]).map(q=>['pool',q.id+' '+q.text,q.intent]),answers().map(a=>['ref:'+a.id,a.code+' '+a.question,short(a.model)]),api.files().map(x=>['docs',x,'资料']));
     const find=()=>$('results5').innerHTML=list.filter(x=>x.join(' ').toLowerCase().includes($('search5').value.toLowerCase().trim())).slice(0,60).map(([k,t,g])=>buttons(k,g+'  /  '+t)).join('')||note('未找到匹配项');
     $('search5').oninput=find;find();$('search5').focus();
   }
   async function go(k){
     if(more.open)more.close();
     if(!k||k==='close')return;
-    if(k==='more')return modal('全部功能',nav.map(([t,i,c])=>'<h4>'+icon(i)+t+'</h4>'+Object.keys(c).map(id=>buttons(id)).join('')).join(''));
+    const directory=items=>'<div class="directory5">'+Object.keys(items).map(id=>buttons(id)).join('')+'</div>';
+    if(k==='more')return modal('全部功能',nav.map(([t,i,c])=>'<h4>'+icon(i)+t+'</h4>'+directory(c)).join(''));
     if(k==='find')return search();
     if(k==='fold')return desk.classList.toggle('fold5');
     if(k==='sessions'){
@@ -140,7 +154,7 @@ window.Geo5=(()=>{
     if(k==='manual')return $('manual').click();
     if(k==='projects')return $('btn-back').click();
     if(k==='industry'||k==='admin'){
-      return modal(nav[group(k)][0],Object.keys(nav[group(k)][2]).map(id=>buttons(id)).join(''));
+      return modal(nav[group(k)][0],directory(nav[group(k)][2]));
     }
     if(k==='members')return GeoAccess.members(Study.project());
     if(k==='accounts')return $($('manage-accounts').hidden?'account-menu':'manage-accounts').click();
@@ -152,7 +166,10 @@ window.Geo5=(()=>{
     if(k.startsWith('form:'))return form(k.slice(5));
     if(k.startsWith('print:'))return printBrief(k.slice(6));
     if(k.startsWith('ask:')){
-      let prompt=k.slice(4);Study.leave();$('input').value=prompt;$('input').focus();return;
+      const text=k.slice(4),input=$('input');
+      Study.leave();
+      if(!input.value.endsWith(text))input.value+=(input.value.trim()?'\n\n':'')+text;
+      input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();return;
     }
     if(group(k)===4)return api.studio(k);
     return Study.open(k);
@@ -172,14 +189,14 @@ window.Geo5=(()=>{
   }
   function home(stage,name){
     const groupTasks=new Map();
-    for(const r of stage?.cells||[])groupTasks.set(r.kind,r);
+    for(const r of stage?.cells||[]){groupTasks.delete(r.kind);groupTasks.set(r.kind,r);}
     const recent=[...groupTasks.values()].reverse().slice(0,5).map(r=>{
-      const t=api.tasks[r.kind]||r.kind, dest=['collect','review'].includes(r.kind)?'answer':['qReview','qScope','classify','generate','qAudit'].includes(r.kind)?'pool':r.kind.startsWith('lab')?'special':r.kind.startsWith('ed')?'editions':'log';
+      const t=api.tasks[r.kind]||r.kind, dest=taskPage(r.kind);
       return row(buttons(dest,t,nav[group(dest)][1])+'<small>'+esc(api.status[r.state]||r.state)+'</small>');
     }).join('');
     const latest=stage?.reports?.at(-1);
-    const report=latest?row(buttons('books','用户提问洞察首报','file-text')+'<small>'+date(latest.at)+'</small>'):'';
-    return '<div class="dash5"><div class="links5">'+[['pool','问题仿真','messages-square'],['sample','新建采集','database'],['special','专项研究','scan-search'],['video','视频分镜','clapperboard'],['form:brief','生成周报','files'],['facts','变更影响','git-fork']].map(x=>buttons(...x)).join('')+'</div><div class="grid5">'+box('最近工作',(stage?'<div class="s-strip"><button data-six="history">样本与回放</button><button data-six="tasks">关联任务</button><button data-six="budget">预算</button></div>':'')+(report||recent?report+recent:note(stage?.goal||name))+(stage?to('log','全部记录 →'):to('create','建立第一份委托')))+box('品牌表现',performance()+to('roles','查看研究 →'))+'</div></div>';
+    const report=latest?row(buttons('report','用户提问洞察首报','file-text')+'<small>'+date(latest.at)+'</small>'):'';
+    return '<div class="dash5"><div class="links5">'+[['pool','问题仿真','messages-square'],['sample','事实采集','database'],['special','专项研究','scan-search'],['video','视频分镜','clapperboard'],['books','报告库','files'],['facts','事实核验','git-fork']].map(x=>buttons(...x)).join('')+'</div><div class="grid5">'+box('最近工作',(stage?'<div class="s-strip"><button data-six="history">样本与回放</button><button data-six="tasks">关联任务</button><button data-six="budget">预算</button></div>':'')+(report||recent?report+recent:note(stage?.goal||name))+(stage?to('log','全部记录 →'):to('create','建立第一份委托')))+box('品牌表现',performance()+to('roles','查看研究 →'))+'</div></div>';
   }
   const facts=()=>Object.values(Object.fromEntries(items('fact').map(x=>[x.name,x])));
   const choose=(k,title,rows)=>'<label>'+title+'<select name="'+k+'" '+(k==='counter'?'':'required')+'><option value="">请选择</option>'+rows.map(([id,n])=>'<option value="'+esc(id)+'">'+esc(n)+'</option>').join('')+'</select></label>';
@@ -303,7 +320,7 @@ window.Geo5=(()=>{
     const all=answers(),a=first(),list=(kind,fn)=>items(kind).reverse().map(x=>row(fn(x))).join('');
     if(k==='facts')return factsPanel();
     if(k==='behavior')return questionInsights()+simulation()+box('问题任务与决策阶段',bars(s.pool.map(x=>x.phase||'未归类'))+note('模拟问句 '+s.raw.length+' · 用户记录 '+items('signal').length+' · 公开联想 '+s.signals.reduce((n,r)=>n+r.items.length,0))+
-      s.signals.map(x=>note(x.channel+' · '+(x.items.join('、')||x.error||'未返回'))).join('')+to('pool')+to('sample','完整标准研究')+to('editions','编制用户研究报告'));
+      s.signals.map(x=>note(x.channel+' · '+(x.items.join('、')||x.error||'未返回'))).join('')+to('pool')+to('sample','查看采集范围'));
     if(k==='recall')return box('AI 召回 · 首答分布',performance()+bars(a.map(x=>x.label))+to('special','改写实验'))+pairs();
     if(k==='roles'){
       const audit=Object.values(Object.fromEntries(items('audit').filter(x=>facts().some(f=>f.code===x.fact)&&s.answers[x.answer].kind==='collect').map(x=>[x.answer+x.fact,x]))),covered=audit.filter(x=>x.result!=='未覆盖'),certain=covered.filter(x=>x.result!=='存疑');
@@ -321,18 +338,32 @@ window.Geo5=(()=>{
       return box('引用与独立证据',note('链接 '+urls.length+' 条 · 去重地址 '+new Set(urls.map(x=>x.url)).size+' 个 · 人工归并 '+new Set(linked.map(x=>x.origin)).size+' 组')+add('link')+list('link',x=>reference(s.answers[x.answer])+esc(x.origin)+note(x.text+' · '+x.url)))+
         box('逐答回查',all.map(r=>row(reference(r)+esc(r.question)+note('原答关联 '+r.refN+' 条 · 可定位 '+r.sources5.filter(x=>x.bound).length+' 条'))).join('')+to('special','专项核对原页'));
     }
-    if(k==='versions'||k==='books')return (s.readings?.length?box('专题长文',s.readings.filter(r=>k==='versions'||!r.baseFor).map(r=>row(esc(r.name)+note(r.note)+api.links(r))).join('')):'')+box(k==='books'?'周报、月报与专项简报':'定稿与证据快照',add('brief')+to('editions','编制综合报告')+list('brief',x=>to('print:'+x.id,x.name+' · '+x.period)+note(x.start+' 至 '+x.end)+x.evidence.map(y=>reference(s.answers[y.id])).join('')))+
-      box('综合报告与专项研究',s.editions.map(e=>row(api.btn('ed5','第 '+e.number+' 版 · '+(e.spec.focus||'综合研究'),false,e.id)+note(e.changed?.length?'证据已变化':e.report?'已定稿':e.review?'已审读':'草稿')+(e.report?api.links(e.report):''))).join('')+s.labs.flatMap(l=>l.reports).map(r=>row(api.links(r))).join('')+to('special','专项研究与报告'))+
-      box('提问洞察首报',s.reports.map(r=>row(api.links(r)+note(r.stale?'证据已更新':'已定稿'))).join('')+to('report','生成或复用首报'));
+    if(k==='versions'||k==='books'){
+      const library=k==='books',press=new Set((s.press||[]).map(d=>d.report).filter(Boolean));
+      const section=(name,body)=>body?box(name,body):'';
+      const readings=(s.readings||[]).filter(r=>!library||!r.baseFor);
+      const saved=r=>row(esc(r.name)+note(r.note)+api.links(r));
+      const briefs=(s.ledger||[]).filter(x=>x.op==='brief').reverse().map(x=>
+        row('<button type="button" data-six="print" data-id="'+esc(x.id)+'">'+esc(x.title)+'</button>'+note(x.start+' 至 '+x.end))).join('')+
+        list('brief',x=>to('print:'+x.id,x.name+' · '+x.period)+note(x.start+' 至 '+x.end)+x.evidence.map(y=>reference(s.answers[y.id])).join(''));
+      const contents=section('总体策略报告',readings.filter(r=>press.has(r.id)).map(saved).join(''))+
+        section('研究报告与专题长文',readings.filter(r=>!press.has(r.id)).map(saved).join(''))+
+        section('综合报告',s.editions.map(e=>row(api.btn('ed5','第 '+e.number+' 版 · '+(e.spec.focus||'综合研究'),false,e.id)+
+          note(e.changed?.length?'证据已变化':e.report?'已定稿':e.review?'已审读':'草稿')+(e.report?api.links(e.report):''))).join(''))+
+        section('专项报告',s.labs.flatMap(l=>l.reports).map(r=>row(api.links(r))).join(''))+
+        section('提问洞察首报',s.reports.map(r=>row(api.links(r)+note(r.stale?'证据已更新':'已定稿'))).join(''))+
+        section('周报、月报与专项简报',briefs);
+      return contents||box(library?'还没有报告':'还没有可审读的版本',note(library?'编制完成后，可在这里查看报告、简报和原始依据。':'已有的报告、证据快照与审读记录会出现在这里。')+(library?'':to('books','前往报告库')));
+    }
     if(k==='docs')return '<div id="src-slot"></div>';
     return '';
   }
   function extra(k){
     if(k==='pool')return simulation();
-    if(k==='plan')return box('当前研究委托',to('create','＋ 新建委托')+to('ask:请为这次研究设计可执行的研究计划，先给我看范围和预算。','AI 拟定计划'));
-    if(k==='editions')return '<div class="inline5">'+to('sample','完整标准研究')+add('brief','周报 / 月报 / 专项简报')+to('report','提问洞察首报')+'</div>';
-    if(k==='sample'&&s.manifests.length>1)return box('预演对照',s.manifests.slice(-3).map(m=>row(esc((m.fill?'基准补缺':m.spread?'分散覆盖':'原顺位')+' · '+m.rows.length+' 道 / '+m.calls+' 次 · '+(m.coverage?'目标覆盖 '+m.coverage.filter(c=>c.selected.length).length+'/'+m.coverage.length:'')+' · '+m.rows.map(q=>q.id).join('、')))).join(''));
-    if(k==='methods')return '<div class="inline5">'+to('notes','记忆与经验')+to('cases','研究评测集')+'</div>';
+    if(k==='books')return '<div class="delivery-start">'+
+      [['press','总体策略报告','基于已有首答和研究成果编制 PDF'],['standard','标准双册','按标准题单完成洞察与策略两册'],['editions','综合报告','按客户问题选材、分章编制'],['form:brief','周报与简报','按时间范围汇总已选批次']].map(([id,name,desc])=>
+        '<button type="button" data-go5="'+id+'">'+icon(subIcons[id]||'calendar')+'<span><b>'+name+'</b><small>'+desc+'</small></span></button>').join('')+'</div>';
+    if(k==='sample'&&s.manifests.length>1)return '<details class="q-config"><summary>历史预演对照</summary>'+s.manifests.slice(-3).map(m=>row(esc((m.fill?'基准补缺':m.spread?'分散覆盖':'原顺位')+' · '+m.rows.length+' 道 / '+m.calls+' 次 · '+(m.coverage?'目标覆盖 '+m.coverage.filter(c=>c.selected.length).length+'/'+m.coverage.length:'')+' · '+m.rows.map(q=>q.id).join('、')))).join('')+'</details>';
     return '';
   }
   function batch(a){
@@ -342,5 +373,5 @@ window.Geo5=(()=>{
   function after(){
     impact().catch(e=>{if($('impact5'))$('impact5').textContent=e.message;});
   }
-  return {go,init,active,home,titles,page,extra,after,draw(stage,id){if(s?.id!==stage?.id||project!==id)works=[];s=stage;project=id;}};
+  return {go,init,active,taskPage,icon,home,titles,page,extra,after,draw(stage,id){if(s?.id!==stage?.id||project!==id)works=[];s=stage;project=id;}};
 })();

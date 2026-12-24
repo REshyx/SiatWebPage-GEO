@@ -3,7 +3,7 @@ window.Suite=(()=>{
 'use strict';
 const $=id=>document.getElementById(id),E=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
 md=x=>GeoText.md(String(x||'')),note=x=>'<p class="s-note">'+E(x)+'</p>',row=x=>'<div class="s-row">'+x+'</div>',block=(name,x)=>'<section class="s-group"><h4>'+E(name)+'</h4>'+x+'</section>',
-b=(k,t,id='')=>'<button type="button" data-read data-six="'+E(k)+'" data-id="'+E(id)+'">'+E(t)+'</button>',
+b=(k,t,id='',icon='')=>'<button type="button" data-read data-six="'+E(k)+'" data-id="'+E(id)+'">'+(icon?window.Geo5?.icon(icon)||'':'')+E(t)+'</button>',
 option=(k,t,x)=>'<option value="'+E(k)+'" '+(k===x?'selected':'')+'>'+E(t)+'</option>',
 select=(k,t,list,x)=>'<label>'+E(t)+'<select name="'+k+'">'+list.map(v=>Array.isArray(v)?option(v[0],v[1],x):option(v,v,x)).join('')+'</select></label>',
 field=(k,t,v='',type='text',req=false)=>'<label>'+E(t)+(type==='area'?'<textarea rows="4" name="'+k+'" '+(req?'required':'')+'>'+E(v)+'</textarea>':'<input name="'+k+'" type="'+type+'" value="'+E(v)+'" '+(req?'required':'')+' '+(type==='number'?'min="0"':'')+'>')+'</label>',
@@ -37,7 +37,7 @@ window.addEventListener('hashchange',event=>{
  box.close();
 },true);
 const box=document.createElement('dialog');box.id='suite';document.body.append(box);
-let api,s,project,chosen=[],batches=[],works=[],pickDate='',pickTask='',quick=localStorage.getItem('geo.common')==='yes',creative='library',activeTab='',owner='',busy=false;
+let api,s,project,chosen=[],batches=[],works=[],pickDate='',pickTask='',creative='library',owner='',busy=false;
 const selected=()=>batches.filter(t=>chosen.includes(t.id)),obs=()=>selected().flatMap(t=>t.answers),go=k=>{box.close();return Geo5.go(k);},
 load=async()=>{const sid=s.id,r=await api.get('suite');if(s?.id!==sid)throw Error('委托已切换');batches=r.batches;},
 media=async()=>{const sid=s.id,r=await api.get('content');if(s?.id!==sid)throw Error('委托已切换');works=r.items;},
@@ -61,44 +61,66 @@ panel=(title,h,fn)=>{
  const update=()=>{try{el.innerHTML=fn(read(f))||empty;}catch(e){error(e)}};
  f.onsubmit=e=>e.preventDefault();f.oninput=update;f.onchange=update;update();return f;
 };
+// Page-specific commands. Navigation already lives in the two sidebars.
 const actions={
- scope:'scope signals history',docs:'history',facts:'fact verify impact',pool:'map signals demand',sample:'swap export',answer:'compare external verify export',
- plan:'tasks budget scope history',log:'budget tasks history',behavior:'bank map demand',recall:'trace compare external',roles:'entities verify compare',special:'trace entities convert',
- strategy:'tasks convert review online stats external',evidence:'trace sources verify impact',content:'convert attach bind review online',books:'brief reports models',versions:'reports review impact',editions:'models brief reports',report:'models reports',methods:'tasks budget'
-},titles={history:'历史回放',scope:'范围与修订',signals:'联想去噪',batch:'新建批次',tasks:'关联任务',budget:'用量与预算',bank:'原问题库',reuse:'复用题目',map:'原问反查',swap:'替换与回退',export:'批量导出',compare:'两期对照',external:'App / Web 样本',entities:'实体归并',trace:'检索路径',sources:'同源与主张',fact:'核验事实',verify:'自动取证',impact:'变更影响',models:'模型分工',brief:'跨批次简报',reports:'简报与审读',convert:'发现转创作',review:'验收与退改',attach:'补挂依据',bind:'片段与事实',online:'上线回查',schedule:'计划与限额',stats:'引荐与播放',trend:'平台趋势',demand:'漏题分析'};
+ scope:'scope signals', facts:'verify impact', pool:'map signals bank reuse questions', sample:'swap export', answer:'compare external verify export',
+ plan:'tasks budget scope', log:'budget tasks', behavior:'bank map', recall:'trace compare external', roles:'entities verify compare',
+ special:'trace entities convert', strategy:'tasks convert review online stats external', evidence:'trace sources verify impact',
+ library:'convert attach bind review online',copy:'convert attach bind review',image:'convert attach review',video:'convert attach bind review',assets:'attach',
+ books:'reports',versions:'reports review',editions:'models brief',report:'models',methods:'tasks budget'
+},titles={history:'选择批次与回放',geo:'地域与改判记录',scope:'范围与修订',signals:'联想去噪',batch:'新建批次',tasks:'关联任务',budget:'用量与预算',bank:'真实原问与漏题',questions:'导出题单',reuse:'复用题目',map:'原问反查',swap:'替换与回退',export:'批量导出',compare:'两期对照',external:'App / Web 样本',entities:'实体归并',trace:'检索路径',sources:'同源与主张',fact:'核验事实',verify:'自动取证',impact:'变更影响',models:'模型分工',brief:'跨批次简报',reports:'简报与审读',convert:'发现转创作',review:'验收与退改',attach:'补挂依据',bind:'片段与事实',online:'上线回查',schedule:'计划与限额',stats:'引荐与播放',trend:'平台趋势',assistant:'请 AI 建议下一步'};
 function draw(stage,p){
  if(project!==p||s?.id!==stage?.id){box.close();chosen=[stage?.id].filter(Boolean);batches=[];works=[];pickDate=pickTask='';}
  s=stage;project=p;
 }
 const task=a=>a.kind==='collect'?'首答 · 分片 '+((s.cells.find(j=>j.id===a.id)?.batch||0)+1):a.kind==='repeat'?'复测':'追问';
+function tools(k,detail,research=false){
+ if(!s||['create','docs','blackboard','monitor','compare'].includes(k))return '';
+ const item=x=>b(x,titles[x],detail?.id);
+ const local=(detail?'geo trace compare':actions[k]||'').split(' ').filter(Boolean)
+   .filter(x=>x!=='swap'||s.manifests.length&&!s.manifests.at(-1).standard)
+   .filter(x=>x!=='questions'||s.pool.length).map(item).join('');
+ const link=(target,label)=>'<button type="button" data-go5="'+target+'">'+label+'</button>';
+ const extra=detail?item('convert')+'<button type="button" data-act="vpTopic" data-key="'+E(JSON.stringify({goal:detail.question,origin:'原答 '+detail.id,id:detail.id}))+'">用作视频选题</button>':
+   k==='library'?link('form:publish','登记上线')+link('form:metric','创意表现')+link('strategy','上线记录'):
+   k==='video'?link('form:shot','分镜核验'):'';
+ const group=(label,html)=>html?'<section><h4>'+E(label)+'</h4>'+html+'</section>':'';
+ return '<details class="s-tools"><summary>本页工具</summary><div class="s-menu">'+
+   group(window.Geo5?.titles[k]||'本页操作',local)+group(detail?'内容生产':k==='video'?'视频':'发布与跟踪',extra)+
+   group('研究依据',research?b('desk','原答与评议','answers')+b('desk','关联发现','journal'):'')+
+   group('委托',b('history','选择批次与回放 · '+chosen.length+' 批','','clock')+b('assistant',titles.assistant,k,'sparkles'))+
+   '</div></details>';
+}
 function header(k,detail){
- activeTab=k;
- if(!s||k==='create')return '';
- const tools=(actions[k]||'').split(' ').filter(Boolean);
- let h='<div class="s-strip">'+b('history',(s.taskName||s.brand)+' · '+chosen.length+' 批 ▾')+b('assistant','交给 AI')+b('quick',quick?'切到专业':'切到常用')+'<button class="s-all" data-go5="more" type="button">全部模块 ▾</button></div>';
- if(['pool','sample'].includes(k))return h.slice(0,-6)+(quick?b('more','更多操作'):tools.map(id=>b(id,titles[id])).join(''))+'</div>';
- if(detail)return h+'<div class="s-strip">'+b('geo','地域与改判记录',detail.id)+b('trace','检索路径',detail.id)+b('compare','两期对照')+b('convert','转创作',detail.id)+'</div>';
- h+='<div class="s-strip">'+tools.slice(0,quick?2:tools.length).map(k=>b(k,titles[k])).join('')+(quick&&tools.length>2?b('more','更多操作'):'' )+'</div>';
- if(k==='answer')h+='<div class="s-strip" id="scope51">'+field('date','日期',pickDate,'date')+select('task','任务',[['','全部任务'],...unique(A().map(task))],pickTask)+b('reset','清除')+'</div>';
- if(k==='scope')h+=note([s.region,s.store,s.matter,s.aliases?.join('、'),s.counter&&'反例 '+s.counter].filter(Boolean).join(' · '));
- if(k==='books'||k==='versions')h+=L('brief').slice(-4).reverse().map(r=>row(b('print',r.title,r.id)+E(r.start+' — '+r.end))).join('');
- if(k==='strategy'||k==='plan')h+=L('task').slice(-5).map(r=>row(b('review',r.title,r.id)+E(state(r.id)+' · '+r.steps))).join('');
- if(chosen.length>1&&['answer','recall','behavior','books','editions','compare'].includes(k))h+=row(b('summary','汇总已选 '+chosen.length+' 批')+note('下方单批操作与原有报告使用当前批次。跨批次对照、趋势和简报共用上述选择。'));
+ if(!s||k==='create'||detail)return '';
+ let h='';
+ if(k==='answer'&&A().length)h+='<div class="s-filters" id="scope51">'+field('date','日期',pickDate,'date')+select('task','任务',[['','全部任务'],...unique(A().map(task))],pickTask)+b('reset','重置')+'</div>';
+ if((k==='strategy'||k==='plan')&&L('task').length)h+='<details class="s-tasks"><summary>关联任务 · '+L('task').length+'</summary>'+L('task').slice().reverse().map(r=>row(b('review',r.title,r.id)+E(state(r.id)+' · '+r.steps))).join('')+'</details>';
+ if(chosen.length>1&&['answer','recall','behavior','books','editions','compare'].includes(k))h+=row(b('summary','汇总已选 '+chosen.length+' 批')+note('对照与汇总使用已选批次。下方记录仍属于当前批次。'));
  return h;
 }
 document.addEventListener('change',e=>{if(e.target.closest('#scope51')){if(e.target.name==='date')pickDate=e.target.value;else pickTask=e.target.value;api.redraw();}});
-document.addEventListener('click',e=>{const btn=e.target.closest('[data-six]');if(btn){e.preventDefault();run(btn.dataset.six,btn.dataset.id).catch(error);}});
+function closeTools(e){
+ const menu=document.querySelector('.s-tools[open]');
+ if(!menu)return;
+ if(e.key==='Escape'){menu.open=false;menu.querySelector('summary').focus();e.stopPropagation();}
+ else if(!menu.contains(e.target)||e.target.closest('button'))menu.open=false;
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTools(e);},true);
+document.addEventListener('focusin',e=>{if(!e.target.closest('.s-tools'))closeTools(e);});
+document.addEventListener('click',e=>{
+ closeTools(e);
+ const btn=e.target.closest('[data-six]');if(btn){e.preventDefault();run(btn.dataset.six,btn.dataset.id).catch(error);}});
 const cap=x=>L('budget').filter(y=>y.target===x.id).at(-1)?.budget??x.budget;
 const state=id=>L('work').filter(x=>x.target===id).at(-1)?.status||'待办';
 async function run(k,id=''){
  if(k==='close')return box.close();
- if(k==='quick'){quick=!quick;localStorage.setItem('geo.common',quick?'yes':'no');return api.redraw();}
- if(k==='more')return show('本页操作',actions[activeTab].split(' ').map(x=>b(x,titles[x])).join(''));
+ if(k==='desk')return api.research(id);
  if(k==='reset'){pickDate=pickTask='';return api.redraw();}
  if(k==='create')return api.create(creative);
  if(k==='go')return go(id);
  if(k==='open')return go('ref:'+id);
- if(k==='assistant')return go('ask:围绕「'+(s.taskName||s.brand)+'」的'+(Geo5.titles[activeTab]||'项目工作')+'，根据现有证据和未完成任务，给出下一步、关联工作与预计请求次数。请标明需要我确认的地方。');
+ if(k==='assistant')return go('ask:围绕「'+(s.taskName||s.brand)+'」的'+(Geo5.titles[id]||'项目工作')+'，根据现有证据和未完成任务，给出下一步、关联工作与预计请求次数。请标明需要我确认的地方。');
  if(k==='switch'){box.close();const el=$('st-switch');el.value=id;el.dispatchEvent(new Event('change')) ;return;}
  if(k==='raw'){const a=await getRaw(id);return show(a.question,note(model(a.model)+' · '+time(a.at)+' · '+a.label)+md(a.answer)+a.refs.map(x=>row(link(x.url||x.title))).join('')+(id.startsWith(s.id+'/')?b('open','查看原始记录',a.id):'')+b('compare','返回对照'));}
  if(['history','summary','export','bank','reuse','demand','external','compare','trend','attach','brief','convert','tasks'].includes(k))await load();
@@ -409,5 +431,5 @@ function parse(t){
  }
  if(quoted)throw Error('引号未闭合');return out;
 }
-return {blocked:(source,text)=>['排除','噪声'].includes(L('decision').filter(x=>x.source===source&&x.text===text).at(-1)?.status),init:h=>api=h,draw,header,run,empty:k=>{creative=k;return Study.open('content');},emptyButton:()=>b('create','开始创作'),filter:a=>a.filter(x=>(!pickDate||date(x.at)===pickDate)&&(!pickTask||pickTask===task(x)))};
+return {blocked:(source,text)=>['排除','噪声'].includes(L('decision').filter(x=>x.source===source&&x.text===text).at(-1)?.status),init:h=>api=h,draw,tools,header,run,empty:k=>{creative=k;return Study.open('content');},emptyButton:()=>b('create','开始创作'),filter:a=>a.filter(x=>(!pickDate||date(x.at)===pickDate)&&(!pickTask||pickTask===task(x)))};
 })();

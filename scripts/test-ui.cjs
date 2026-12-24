@@ -34,7 +34,7 @@ test('Doubao search choice reaches both approval and manual preview',async t=>{
   w.GeoHome={draw:noop,active:noop};
   w.Guide={title:()=>''};
   w.SpecialStudy=w.EditionStudy=w.MethodStudy=w.ContentStudio=()=>({reset:noop,canLeave:()=>true});
-  w.eval(read('mission.js'));
+  for(const file of ['research-ui','monitor','brand-study','demand','recall','competition','source-study','blackboard','mission'])w.eval(read(file+'.js'));
   w.eval(read('suite.js'));
   w.eval(read('study.js'));
   await w.Study.openProject('P');
@@ -327,7 +327,7 @@ test('Standard study previews the question mix and sends an explicit bounded gra
   w.HTMLElement.prototype.scrollIntoView=noop;
   w.HTMLDialogElement.prototype.show=function(){this.open=true};
   w.HTMLDialogElement.prototype.close=function(){this.open=false};
-  const stage={id:'S',brand:'甲',rev:1,goal:'测试',cells:[],events:[],answers:{},canStandard:true,
+  const stage={id:'S',brand:'甲',rev:1,goal:'测试',cells:[],events:[],answers:{},canStandard:true,raw:[],
     editions:[],attachments:[],pool:[],manifests:[],signals:[],proposedQuestions:[{topic:'设备',intent:'求推荐',text:'家用设备有哪些选择？',repeat:true}]};
   w.GeoAccess={request:async (url,init)=>{
     if(init.body)sent.push(JSON.parse(init.body));
@@ -337,12 +337,23 @@ test('Standard study previews the question mix and sends an explicit bounded gra
   w.GeoHome={draw:noop,active:noop};
   w.Guide={title:()=>''};
   w.SpecialStudy=w.EditionStudy=w.MethodStudy=w.ContentStudio=()=>({reset:noop,canLeave:()=>true});
-  w.eval(read('mission.js'));
+  for(const file of ['research-ui','monitor','brand-study','demand','recall','competition','source-study','blackboard','mission'])w.eval(read(file+'.js'));
   w.eval(read('suite.js'));
   w.eval(read('study.js'));
   await w.Study.openProject('P');
-  await w.Study.open('sample');
+  w.Suite.draw(stage,'P');
+  stage.inquiry={modules:{behavior:['提问洞察']},judgeKeys:['behavior'],batch:6,index:{enabled:false},runs:[]};
   const doc=w.document;
+  async function checkCollection(){
+    for(const page of ['pool','sample','answer']){
+      await w.Study.open(page);
+      assert.doesNotMatch(doc.getElementById('st-scroll').textContent,/总体策略|双册|总策略/);
+      assert.equal(doc.querySelector('[data-act=standardLaunch],[data-act=strategyBook],[data-act=standardPlan]'),null);
+      assert.ok(doc.querySelector('header .s-tools:not([open]) [data-six=assistant]'));
+    }
+  }
+  await checkCollection();
+  await w.Study.open('standard');
   const click=async a=>{doc.querySelector('[data-act='+a+']').click();await flush()};
   assert.match(doc.querySelector('#st-mix').textContent,/未点名求推荐 1/);
   const input=doc.querySelector('#st-proposedRows');
@@ -353,8 +364,37 @@ test('Standard study previews the question mix and sends an explicit bounded gra
   await click('standardPlan');
   assert.equal(sent[0].queries[0].repeat,true);
   assert.equal(sent[0].queries.length,2);
+  await checkCollection();
+  await w.Study.open('sample');
+  assert.ok(doc.querySelector('[data-act=stdStart]'));
+  await w.Study.open('standard');
   await click('standardLaunch');
   assert.equal(sent[1].confirmed,true);
   assert.equal(sent[1].manifest,'M');
-  assert.equal(sent[1].calls,163);
+  assert.equal(sent[1].calls,150+2+Math.ceil(144/stage.inquiry.batch));
+});
+
+test('Recent tasks open the page responsible for the task',t=>{
+  const w=page(t);
+  w.eval(read('v5.js'));
+  for(const [kind,page] of Object.entries({collect:'sample',review:'answer',generate:'pool',
+    pressPlan:'press',pressPrint:'press',stdQuestions:'standard',edWrite:'editions',boardRead:'blackboard',
+    competePage:'roles',sourceRead:'evidence',demandMap:'behavior',snapshotRead:'monitor',other:'log'})){
+    assert.equal(w.Geo5.taskPage(kind),page);
+  }
+});
+
+test('Creative prompts include only the reference dimensions used by that editor',t=>{
+  const w=page(t);
+  w.eval(read('film.js'));
+  const desk=w.FilmDesk({stage:()=>({brand:'样例'}),db:()=>({films:[]}),esc:String,action:noop,note:noop,redraw:noop});
+  desk.reset();
+  for(const key of ['rhythm','story','light']){
+    desk.onInput({dataset:{f:'pick.'+key},type:'checkbox',checked:true,closest:noop},{kind:'video'});
+  }
+  assert.match(desk.prompt('video'),/节奏逻辑/);
+  assert.match(desk.prompt('copy'),/叙事结构/);
+  assert.doesNotMatch(desk.prompt('copy'),/节奏逻辑|构图光色/);
+  assert.match(desk.prompt('image'),/构图光色/);
+  assert.doesNotMatch(desk.prompt('image'),/节奏逻辑|叙事结构/);
 });

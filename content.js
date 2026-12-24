@@ -1,5 +1,5 @@
 // The research view refreshes independently. Keep the editor (including focus) alive across polls.
-window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,links}) => {
+window.ContentStudio = ({onSection=()=>{},esc,btn,card,opt,note,tag,stage,path,request,leave,links}) => {
   const titles={copy:'图文',script:'分镜脚本',image:'图片',video:'视频'};
   const state={draft:'草稿',failed:'生成失败',running:'生成中',queued:'排队中',done:'已完成'};
   const tips={
@@ -193,7 +193,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
       '<details><summary>'+esc(r.type)+' · 查看摘录</summary>'+GeoText.evidence(r.excerpt||'无摘录')+
       (r.answer?btn('detail','查看原答',false,r.answer):'')+
       (/^https?:\/\//i.test(r.url||'')?'<a href="'+esc(r.url)+'" rel="noopener noreferrer" target="_blank">打开网页 ↗</a>':'')+'</details></div>').join('')+'</div>':
-      note('当前委托还没有资料或原答。可先添加资料，或让主模型查找公开来源。')+btn('tab','业务与资料',false,'scope'))+
+      note('当前委托还没有资料或原答。可先添加资料，或让主模型查找公开来源。')+btn('tab','添加项目资料',false,'docs'))+
       note('勾选后随稿保存。原答和检索摘要仅供追溯，请核实对外陈述。'));
   }
   function ideas(){
@@ -202,7 +202,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     return card('从研究选题',(e?.changed?.length?note('报告依据已有变化，请回看证据。'):'')+
       (gaps.length?gaps.slice(0,6).map(t=>'<div class="st-line"><p>'+esc(t)+'</p>'+action('Idea','用这个选题',t)+'</div>').join(''):
       note('完成业务发现或报告后，这里会列出值得回应的问题。'))+
-      btn('tab','回看报告与交付',false,'editions')+(e?.report?links(e.report):s.reports.length?links(s.reports.at(-1)):''));
+      btn('tab','查看报告库',false,'books')+(e?.report?links(e.report):s.reports.length?links(s.reports.at(-1)):''));
   }
   function editor(){
     const k=form.kind,x=entry(form.id),locked=busy(x)||x?.status==='done';
@@ -237,7 +237,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     root.dataset.mode=tab;
     const section=tab==='edit'?({script:'video'}[form.kind]||form.kind):['board','assets'].includes(tab)?'assets':['plan','film'].includes(tab)?'video':'library';
     root.dataset.section=section;
-    if(visible())window.Geo5?.active(section);
+    if(visible()){window.Geo5?.active(section);onSection(section);}
     const shortcuts={library:['library','gallery'],assets:['assets','board'],video:['edit','plan','film'],copy:[],image:[]}[section];
     const focused=root.contains(document.activeElement)?document.activeElement:null;
     const cursor=focused?.selectionStart, end=focused?.selectionEnd;
@@ -245,8 +245,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
     const list=tab==='library'?drafts:done;
     root.innerHTML='<div class="cs-bar">'+[['edit','创作'],...(db.videoPlans?[['plan','短片方案']]:[]),['board','标杆拆解'],['film','简单成片'],['library','稿件与任务 '+drafts.length],['gallery','成品 '+done.length],['assets','项目素材']].filter(([v])=>!window.Geo5||shortcuts.includes(v)).map(([v,t])=>action('Tab',v==='edit'?'分镜与片段':t,v,v===tab)).join('')+
       (window.Geo5&&['copy','image'].includes(section)?action('New','＋ 新建'+titles[section],section):'')+
-      (window.Geo5&&section==='library'?'<button data-go5="form:publish">登记上线</button><button data-go5="form:metric">创意表现</button><button data-go5="strategy">上线记录</button>':'')+
-      (window.Geo5&&section==='video'?'<button data-go5="form:shot">分镜核验</button>':'')+action('Reload','刷新')+'</div><div role="status" class="cs-message">'+esc(message)+'</div>'+
+      action('Reload','刷新')+'</div><div role="status" class="cs-message">'+esc(message)+'</div>'+
       (tab==='plan'?vp.screen():tab==='film'?film.editor():tab==='board'?(db.videoPlans?'<div class="vp-tools">'+action('PRefs','标杆库与登记')+'</div>':'')+film.board():tab==='edit'?editor():tab==='assets'?assets():list.length?gallery(list):card(tab==='gallery'?'还没有图片或视频成品':'还没有稿件',note('可以自己填写，或让工作台根据资料起草。')+action('Tab','开始创作','edit',true)));
     if(tab==='plan')vp.bind();
     film.showBrief(root,form.web);
@@ -266,7 +265,7 @@ window.ContentStudio = ({esc,btn,card,opt,note,tag,stage,path,request,leave,link
   function ask(kind){
     if($('btn-send').disabled)throw Error('请等当前对话结束');
     const input=$('input');
-    const extra=form.fromPlan?'':film.prompt();
+    const extra=form.fromPlan?'':film.prompt(kind);
     const body=withoutLast(form.prompt,form.addition);
     const info=[form.title,body,form.note,form.keep?'必须保留 · '+form.keep:'',form.vary?'允许变化 · '+form.vary:'',body.includes(extra)?'':extra].filter(Boolean).join('\n');
     const source=form.refs.map(k=>db.sources[k]?k+' '+db.sources[k].title:(entry(form.id||form.parent)?.refs||[]).find(r=>r.code===k)?.url).filter(Boolean);

@@ -114,7 +114,7 @@ window.GeoBoard=({stage,read,send,go,answer,esc:e,short,tasks,selectNative})=>{
     let h=box('',row(btn('go','共享黑板','blackboard','bb-plain')+tag(a?'采用 '+fmt(a)+(data.locks[k]?' · 已锁定':''):'尚未采用',a?'ok':'')+
       (v?pick('version','查看',versions(k),v.id)+status(x):'')+(recipe?btn('refresh','单项刷新 · '+recipe.calls+' 次'):'')+
       (strategy||v?btn('page',strategy?'设计实验':'升级研究','build','bb-on'):'')+
-      btn('page',data.gates[k]?'逐步确认中':'执行过程','trace')+btn('page','复核与版本','review')+btn('page','协作意见','posts')+(page?btn('page','收起',''):''),
+      '<div class="bb-tools">'+btn('page',data.gates[k]?'逐步确认中':'执行过程','trace')+btn('page','复核与版本','review')+btn('page','协作意见','posts')+(page?btn('page','收起',''):'')+'</div>',
       'bb-toolbar')+(v&&issue(x)?'<div class="bb-warn">'+e(issue(x))+'。仅在引用依据发生变化时复核。</div>':'')+
       (data.notice?desc(data.notice):''),'bb-top');
     if(page==='build'||(!v&&strategy&&!page))h+=sources();

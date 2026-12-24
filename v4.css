@@ -162,8 +162,8 @@ button[data-theme-switch]{height:34px;width:34px;padding:6px}
 /* 研究、证据、报告与内容编辑 */
 #study header,.chat-toolbar{min-height:54px}
 #study .st-card,#files-panel,.src-card{box-shadow:var(--surface-shadow);border-color:var(--line)}
-#study button:not(.primary):not(.active):not(.intent),#study a:not(.primary){font-weight:500;color:var(--ink-2)}
-#study button:not(.primary):not(.active):hover,#study a:not(.primary):hover{color:var(--accent)}
+.study:where(#study) button:where(:not(.primary,.active,.intent)),.study:where(#study) a:where(:not(.primary)){font-weight:500;color:var(--ink-2)}
+.study:where(#study) button:where(:not(.primary,.active)):hover,.study:where(#study) a:where(:not(.primary)):hover{color:var(--accent)}
 #study .st-row>.st-tag:first-child{flex:0 0 auto}
 #study .st-line{line-height:1.8}
 #study .ed-map{position:sticky;top:0;max-height:65dvh;overflow:auto}

@@ -69,3 +69,13 @@
 #bb12 dd{margin-bottom:9px}
 #bb12 .bb-diff{grid-template-columns:1fr}
 }
+
+#bb12:has(.bb-top){margin-bottom:12px}
+#bb12 .bb-top:last-of-type{margin-bottom:0}
+#bb12 .bb-tools{display:flex;align-items:center;gap:3px;flex-wrap:wrap;margin-left:auto}
+#bb12 .bb-tools button{background:transparent;color:var(--soft);border:0;padding:7px 9px}
+#bb12 .bb-tools button:hover{color:var(--a);background:#f3f3ff}
+@container(max-width:610px){
+  #bb12 .bb-tools{margin:0;width:100%;border-top:1px solid var(--edge);padding-top:4px}
+  #bb12 .bb-tools button{padding:7px 5px;font-size:12px}
+}

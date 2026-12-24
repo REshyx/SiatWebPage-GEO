@@ -26,7 +26,7 @@
   let project='',stage='',data={},s=null,tab='',timer=0,sequence=0,pending=false,current='',detail=null,draft={},lastError='';
   const labels=['未提及','提及','候选','明确推荐','劝退','主体待核','待复核'];
   const live=()=>['running','queued'].includes(s?.status)||s?.cells.some(j=>j.state==='running');
-  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced&&!['boardRead','strategyDesign'].includes(j.kind)&&!j.kind.startsWith('press')&&!j.kind.startsWith('brand')&&!j.kind.startsWith('demand')&&!j.kind.startsWith('recall')&&!j.kind.startsWith('compete')&&!['sourceRead','sourceJudge'].includes(j.kind)&&j.kind!=='snapshotRead'&&!j.kind.startsWith('method')&&!j.kind.startsWith('std')&&!j.kind.startsWith('geo'))||[];
+  const failures=()=>s?.cells.filter(j=>['failed','blocked'].includes(j.state)&&!j.replaced&&!['boardRead','strategyDesign','edGraphics','edCover','edRead','edDemand','edCases','edFinish'].includes(j.kind)&&!j.kind.startsWith('press')&&!j.kind.startsWith('brand')&&!j.kind.startsWith('demand')&&!j.kind.startsWith('recall')&&!j.kind.startsWith('compete')&&!['sourceRead','sourceJudge'].includes(j.kind)&&j.kind!=='snapshotRead'&&!j.kind.startsWith('method')&&!j.kind.startsWith('std')&&!j.kind.startsWith('geo'))||[];
   const answers=()=>Object.values(s?.answers||{}).sort((a,b)=>[a.qid,a.kind,a.model].join('|').localeCompare([b.qid,b.kind,b.model].join('|'),'en'));
   const manifest=()=>s?.manifests.at(-1);
   const next=()=>!s?'create':s.reports.length?'report':answers().length?'answer':s.pool.length?'sample':s.brief?'pool':'scope';
@@ -211,22 +211,31 @@
   function scope(){
     const docs=frozen()?'<h3>已使用的资料快照</h3>'+(s.attachments.map(a=>'<p>'+esc(a.name)+'　'+tag(a.chars+' 字')+'</p>').join('')||note('本次未使用项目资料。'))+
       note('研究已开始，新增资料可用于下一份委托。')+btn('tab','另建研究委托',false,'create'):attachments()+btn('documents','保存资料选择');
-    let h=card(s.brand,esc(s.goal)+(s.exclude?note('排除范围 · '+s.exclude):'')+docs);
+    const profile=[s.region,s.store,s.matter,s.aliases?.join('、'),s.counter&&'反例 '+s.counter].filter(Boolean);
+    let h=card(s.brand,esc(s.goal)+(profile.length?note(profile.join(' · ')):'')+(s.exclude?note('排除范围 · '+s.exclude):'')+docs);
     if(!s.raw.length)h+=card('业务发现','<label><input type="checkbox" id="st-web" checked> 查询百度、360 和必应的品牌联想</label>'+
       btn('discover',s.brief?'重新发现':'开始业务发现',true)+note('业务发现调用模型 1 次。勾选公开联想将额外发出 3 次公开请求。'));
-    h+=card('提供给提问模型的业务简述',!s.raw.length?area('brief','只写必要业务线索，去除具名竞品和个人信息',s.brief,5)+btn('edit','确认简述，进入用户与提问',true):GeoText.md(s.brief)+'<p>'+btn('tab','查看用户与提问 →',true,'pool')+'</p>');
+    h+=card('提供给提问模型的业务简述',!s.raw.length?area('brief','只写必要业务线索，去除具名竞品和个人信息',s.brief,5)+btn('edit','确认简述，进入问题仿真',true):GeoText.md(s.brief)+'<p>'+btn('tab','查看问题仿真 →',true,'pool')+'</p>');
     if(s.lines.length)h+=card('业务拆解',s.lines.map(r=>'<div class="st-line"><b>'+esc(r.name)+'</b><p>'+esc(r.basis)+'</p>'+(r.uncertain?note('待核 · '+r.uncertain):'')+'</div>').join(''));
     if(s.gaps.length)h+=card('待核问题',s.gaps.map(x=>'<p>'+esc(x)+'</p>').join(''));
     return window.Geo5?h+btn('tab','管理项目资料',false,'docs'):business(h);
   }
-  const studio=window.ContentStudio({esc,btn,card,opt,note,tag,stage:()=>s,path,request,leave,links});
+  function onSection(section){
+    const slot=$('page-tools');
+    if(tab!=='content'||!slot||slot.dataset.page===section)return;
+    slot.dataset.page=section;
+    slot.innerHTML=Suite.tools(section);
+    dialog.querySelector('header strong').textContent=Geo5.titles[section]||'内容生产';
+  }
+  const studio=window.ContentStudio({onSection,esc,btn,card,opt,note,tag,stage:()=>s,path,request,leave,links});
   function content(){
     return s?'<div id="cs-slot"></div>':card('直接开始创作',Suite.emptyButton()+note('首次创作会建立项目创作空间，可以稍后关联研究原答。'));
   }
   function plan(){
     const n=s.cells.filter(j=>j.attempt&&!j.local).length;
-    return card(s.brand,esc(s.goal)+note('外部请求已发 '+n+' / '+s.callLimit+' 次')+meter(n,s.callLimit)+btn('tab','查看用量与记录',false,'log'))+
-      card('研究进展',[['scope','业务与资料',s.lines.length+' 条业务线索'],['pool','用户与提问',s.raw.length+' 条原始问句'],['sample','选题与采集',s.pool.length+' 个候选问题'],['answer','回答分析',answers().length+' 份回答'],['special','分析与研究',s.labs.length+' 个专项'],['editions','报告与交付',s.editions.length+' 个研判版本']].map(([k,t,n])=>'<div class="st-row st-line"><span>'+n+'</span>'+btn('tab',t+' →',false,k)+'</div>').join(''))+
+    return card(s.taskName||s.brand,esc(s.goal)+note('外部请求已发 '+n+' / '+s.callLimit+' 次')+meter(n,s.callLimit)+
+      '<div class="st-row">'+btn('tab','查看研究记录',false,'log')+'<button type="button" data-go5="ask:请为这次研究设计可执行的研究计划，先给我看范围和预算。">请 AI 拟定计划</button></div>')+
+      card('研究进展',[['scope','品牌档案',s.lines.length+' 条业务线索'],['pool','问题仿真',s.raw.length+' 条原始问句'],['sample','事实采集',s.pool.length+' 个候选问题'],['answer','原始记录',answers().length+' 份回答'],['special','专项研究',s.labs.length+' 个专项'],['books','报告库',(s.editions.length+s.reports.length+(s.readings||[]).length)+' 份报告与版本']].map(([k,t,n])=>'<div class="st-row st-line"><span>'+n+'</span>'+btn('tab',t+' →',false,k)+'</div>').join(''))+
       (s.gaps.length?card('还需要核实',s.gaps.map(x=>'<p>'+esc(x)+'</p>').join('')):'');
   }
   function researchInfo(q){
@@ -285,6 +294,23 @@
     const rows=e.target.value.split(/\r?\n/).map(x=>x.split(/[|\t]/).map(v=>v.trim())).filter(r=>r.length===3&&r[2]).map(([topic,intent,text])=>({topic,intent,text}));
     $('st-mix').textContent=questionMix(rows);
   });
+  function standardList(m,open){
+    return '<details'+(open?' open':'')+'><summary>'+m.rows.length+' 道原问与复测安排</summary>'+m.rows.map(x=>
+      '<div class="st-line">'+tag(x.id)+' '+esc(x.text)+note(x.intent+' · '+x.task+(x.priority?' · 重点复测':''))+'</div>').join('')+'</details>';
+  }
+  function standardSample(m){
+    const first=answers().filter(x=>x.kind==='collect').length,again=answers().filter(x=>x.kind==='repeat').length;
+    const retry=retryArk();
+    let action=btn('tab','查看原始记录',false,'answer');
+    if(live())action=btn('tab','查看执行进度',false,'log');
+    else if(!m.started)action=btn('stdStart','按清单采集 · 120 次',true);
+    else if(first<120||again>0&&again<24)action+=(retry.length?btn('stdRetry','豆包原生搜索补采 · '+retry.length+' 次'):btn('tab','查看未完成任务',false,'log'));
+    else if(!again)action+=btn('standardRepeat','重点题同模型复测 · 24 次',true);
+    return card('标准题单 · '+first+' / 120 首答 · '+again+' / 24 复测',
+      note('40 道原问分别发送给三家模型，8 道重点题用于复测。'+m.scope)+
+      '<div class="st-row">'+action+'</div>'+standardList(m,false));
+  }
+  const retryArk=()=>manifest()?.arkSearch!=='ai_search'?[]:failures().filter(j=>j.kind==='collect'&&j.state==='failed'&&j.model.startsWith('ark/')&&j.error?.includes('HTTP 5'));
   function standardCard(){
     const m=manifest();
     const issue=s.cells.find(j=>j.kind.startsWith('std')&&j.state==='failed'&&!j.replaced);
@@ -304,45 +330,48 @@
     }
     const rows=answers(),first=rows.filter(x=>x.kind==='collect').length,again=rows.filter(x=>x.kind==='repeat').length;
     const n=s.pendingStandard??19;
-    const retry=s.cells.filter(j=>j.kind==='collect'&&j.state==='failed'&&!j.replaced&&j.model.startsWith('ark/')&&j.error?.includes('HTTP 5'));
     return card('标准研究 · '+first+' / 120 首答 · '+again+' / 24 复测',
       err+note(questionMix(m.rows.map(r=>({...r,topic:r.intent,intent:r.task}))))+
-      note('同一原问分别发送给 DeepSeek、千问和豆包。星号为首答前预选的重点题。'+m.scope)+
-      (s.readings||[]).filter(x=>x.standard&&!x.baseFor).map(x=>'<h4>'+esc(x.name)+'</h4>'+note(x.note)+links(x)).join('')+
+      note('同一原问分别发送给 DeepSeek、千问和豆包。重点复测题已在首答前选定。'+m.scope)+
+      (s.readings||[]).filter(x=>x.standard&&!x.baseFor&&!s.press?.some(d=>d.report===x.id)).map(x=>'<h4>'+esc(x.name)+'</h4>'+note(x.note)+links(x)).join('')+
       (first?'<details><summary>按报告编号查原答 · '+(first+again)+' 份</summary>'+
         note('A 为 DeepSeek，B 为千问，C 为豆包。带 R 的编号为复测。')+
         m.rows.map(q=>'<p>'+esc(q.text)+'</p>'+rows.filter(a=>a.qid===q.id&&bookCode(a)).sort((a,b)=>bookCode(a).localeCompare(bookCode(b))).map(a=>btn('stdEvidence',bookCode(a),false,a.id)).join('')).join('')+'</details>':'')+
       (!m.started?note('默认研究六个方向，含 120 次采集、24 次复测、最多 24 次补标、2 次联合研判及 6 次双册取证、写作与设计。'+(s.inquiry.index?.enabled?'默认混合召回和重排，联合研判和双册共增加 6 次。索引预留最多 '+s.inquiry.index.reserve+' 次，按缺项实际调用。':'')+'也可只采集，再到研究组合选方向。'):'')+
-      (live()?note('正在执行，可在记录中查看进度。'):!m.started?researchUI.preset()+btn('standardLaunch','完整研究与双册',true)+btn('stdStart','按清单采集 · 120 次',true):
-       first<120||again>0&&again<24?note('请在记录里重试尚未取得回答的任务。')+(retry.length?btn('stdRetry','豆包原生搜索补采 · '+retry.length+' 次'):''):
-       !again?btn('standardRepeat','重点题同模型复测 · 24 次',true):
+      (live()?note('正在执行，可在记录中查看进度。'):!m.started?researchUI.preset()+btn('standardLaunch','完整研究与双册',true)+btn('tab','仅采集，前往事实采集',false,'sample'):
+       first<120||again>0&&again<24?note('尚有未完成的首答或复测。')+btn('tab','查看采集进度',false,'sample'):
+       !again?btn('tab','前往事实采集完成复测',true,'sample'):
        s.pendingStandard!=null?btn('standardReports','续做旧版报告 · '+n+' 次',true):btn('tab','查看研究与生成报告',true,'inquiry'))+
-      '<details'+(m.started?'':' open')+'><summary>40 道原问与复测安排</summary>'+m.rows.map(x=>
-        '<p>'+tag(x.id+(x.priority?' *':''))+' '+esc(x.intent+' · '+x.task+'　'+x.text)+'</p>').join('')+'</details>');
+      standardList(m,!m.started));
   }
   function pool(){
-    if(manifest()?.standard)return standardCard();
+    if(manifest()?.standard){
+      const m=manifest();
+      return card('已锁定的标准题单',note(questionMix(m.rows.map(r=>({...r,topic:r.intent,intent:r.task}))))+
+        btn('tab','前往事实采集',true,'sample')+standardList(m,true));
+    }
     if(questions&&(s.raw.length||s.pool.length||s.questionSkill))return questions.pool();
-    if(!s.brief)return card('还需要一段业务简述',note('可以手写简述，也可以先让模型根据现有资料梳理业务。')+btn('tab','前往业务与资料',true,'scope'));
+    if(!s.brief)return card('还需要一段业务简述',note('可以手写简述，也可以先让模型根据现有资料梳理业务。')+btn('tab','前往品牌档案',true,'scope'));
     const sim=s.pool.filter(x=>x.origin==='模拟');
     let h=!s.raw.length&&!live()&&!s.questionSkill?card('选择出题方式 · 三家轻量模型',field('count','每家生成 5 至 40 条',s.count,'number')+
-      note('原版由三家独立生成，再归纳意图。提问研究增加需求推演、查漏补题和选题复核。两种方式都只生成候选题。')+
-      '<div class="st-row">'+btn('questions','原版生成 · 4 次',true)+btn('researchQuestions','提问研究 · 7 次')+'</div>'):'';
+      note('三家模型独立拟题，再归纳意图。选择「生成并复核」会增加需求推演、查漏补题和选题复核。')+
+      '<div class="st-row">'+btn('questions','生成自然提问 · 4 次',true)+btn('researchQuestions','生成并复核 · 7 次')+'</div>'):'';
     h+=researchInfo(s.questionSkill);
     if(sim.length){
       const list=intent?sim.filter(x=>x.intent===intent):s.pool;
       h+='<div class="intent-layout">'+card('模拟意图 · '+sim.length+' 个语义单元',note('按去重后的模拟题计数。点击意图查看对应问句。')+counts(sim.map(x=>x.intent)).map(([k,v])=>'<button class="intent" data-act="filter" data-key="'+esc(k)+'" aria-pressed="'+(intent===k)+'"><span>'+esc(k)+'</span><b>'+v+' / '+sim.length+'</b>'+meter(v,sim.length)+'</button>').join(''))+
-        card('', '<div class="st-row"><b>'+esc(intent||'全部候选')+' · '+list.length+'</b>'+(intent?btn('filter','清除筛选'):'')+btn('tab','前往选题与采集 →',true,'sample')+'</div><div class="question-list">'+list.map(x=>'<div class="st-line">'+tag(x.id)+' '+(s.questionSkill?.excluded.includes(x.id)?tag('建议排除')+' ':'')+esc(x.text)+note([x.origin,x.intent,x.phase,x.named?'点名':'未点名',x.members.join(' / ')].filter(Boolean).join('　·　'))+'</div>').join('')+'</div>')+'</div>';
+        card('', '<div class="st-row"><b>'+esc(intent||'全部候选')+' · '+list.length+'</b>'+(intent?btn('filter','清除筛选'):'')+btn('tab','前往事实采集 →',true,'sample')+'</div><div class="question-list">'+list.map(x=>'<div class="st-line">'+tag(x.id)+' '+(s.questionSkill?.excluded.includes(x.id)?tag('建议排除')+' ':'')+esc(x.text)+note([x.origin,x.intent,x.phase,x.named?'点名':'未点名',x.members.join(' / ')].filter(Boolean).join('　·　'))+'</div>').join('')+'</div>')+'</div>';
     }
     if(s.raw.length)h+=card('原始题单 · '+s.raw.length,counts(s.raw.map(x=>x.model)).map(([m,v])=>'<details><summary>'+esc(short(m))+'　'+v+' 条</summary>'+s.raw.filter(x=>x.model===m).map(x=>'<p>'+tag(x.id)+' '+esc(x.text)+'</p>').join('')+'</details>').join(''));
     return h;
   }
 
   function sample(){
-    if(manifest()?.standard)return standardCard();
-    const manager=s.fromDemand?'':standardCard()+(questions?.sample()||'');
-    if(s.questionSkill&&!s.questionSkill.review)return manager+card('等待提问研究复核',btn('tab','查看研究进度',true,'pool'));
-    if(!s.pool.length)return manager+btn('tab','其他方式拟题',false,'pool');
+    if(manifest()?.standard)return standardSample(manifest());
+    const manager=s.fromDemand?'':(questions?.sample()||'');
+    const history=s.fromDemand?'':(questions?.batches()||'');
+    if(s.questionSkill&&!s.questionSkill.review)return manager+card('等待提问研究复核',btn('tab','查看研究进度',true,'pool'))+history;
+    if(!s.pool.length)return card('还没有候选问题',note('先在问题仿真中生成候选题，再选择题目和采集平台。')+btn('tab','前往问题仿真',true,'pool'))+history;
     const m=manifest();
     let h=manager;
     if(!m?.started){
@@ -355,24 +384,24 @@
         '<label>豆包联网方式<select id="st-arkSearch">'+opt('ai_search','豆包助手联网（约 ¥0.20/次）',!m||m.arkSearch==='ai_search')+opt('web_search','原搜索（对照）',m&&m.arkSearch!=='ai_search')+'</select></label>'+
         (s.questionSkill?'<label><input type="checkbox" id="st-fill" '+(!m||m.fill?'checked':'')+'> 优先补基准题未覆盖的目标，题目不重复</label><label><input type="checkbox" id="st-spread" '+(m?.spread?'checked':'')+'> 关闭补缺后，诊断题分散覆盖</label>'+note('按模型优先顺序，先选能增加诊断目标的题，再按原顺序补足。基准题保持独立。'):'')+
         field('criteria','入选依据',m?.criteria||'')+'<details><summary>逐题调整范围 · 勾选纳入</summary>'+s.pool.map(x=>'<label><input type="checkbox" id="st-sel-'+esc(x.id)+'" '+((m?.excluded??s.questionSkill?.excluded??[]).includes(x.id)?'':'checked')+'> '+esc(x.id+'　'+x.text)+(s.questionSkill?.excluded.includes(x.id)?' '+tag('建议排除 · 勾选恢复'):'')+'</label>').join('')+'</details>'+
-        '<div class="st-row">'+(s.models||[]).map((model,i)=>'<label><input type="checkbox" id="st-platform'+i+'" '+(!m||m.models.includes(model)?'checked':'')+'>'+esc(short(model))+'</label>').join('')+'</div>'+note('专项研究需要三家模型的完整同题基线。减少平台后仍可做原答核对和首报。')+btn('preview','预演题单 · 不发请求',true));
+        '<div class="st-row">'+(s.models||[]).map((model,i)=>'<label><input type="checkbox" id="st-platform'+i+'" '+(!m||m.models.includes(model)?'checked':'')+'>'+esc(short(model))+'</label>').join('')+'</div>'+note('专项研究需要三家模型的完整同题基线。')+btn('preview','预演题单 · 不发请求',true));
       if(m)h+='</details>';
     }
     if(m){
       if(m.started)h+='<details class="q-config"><summary>查看抽样概率、覆盖与入选依据</summary>';
-      if(m.coverage)h+=card('本次题单覆盖 · '+m.coverage.filter(c=>c.selected.length).length+' / '+m.coverage.length+' 项',note((m.design?'选题方案 · '+m.design+'。':m.fill?'已按基准题补缺。':m.spread?'诊断优先覆盖不同目标。':'诊断按模型原排序。')+(m.restore?.length?'已恢复 '+m.restore.join('、')+'。':'')+'按复核时标注的题号核对，后加或恢复的题未重新标注。')+
-        m.coverage.map(c=>'<div class="st-line">'+esc(c.target)+' '+tag(c.selected.length?'入选 '+c.selected.join('、'):c.candidates.length?'有候选，未入选':'无合格候选')+'</div>').join(''));
+      if(m.coverage?.length)h+='<details class="q-config"><summary>题单覆盖与选择依据</summary>'+card('本次题单覆盖 · '+m.coverage.filter(c=>c.selected.length).length+' / '+m.coverage.length+' 项',note((m.design?'选题方案 · '+m.design+'。':m.fill?'已按基准题补缺。':m.spread?'诊断优先覆盖不同目标。':'诊断按模型原排序。')+(m.restore?.length?'已恢复 '+m.restore.join('、')+'。':'')+'按复核时标注的题号核对，后加或恢复的题未重新标注。')+
+        m.coverage.map(c=>'<div class="st-line">'+esc(c.target)+' '+tag(c.selected.length?'入选 '+c.selected.join('、'):c.candidates.length?'有候选，未入选':'无合格候选')+'</div>').join(''))+'</details>';
       h+=card('清单 '+s.manifests.length+'　·　'+m.rows.length+' 题 × '+m.models.length+' 家',note(m.scope+'　'+m.batches.map(x=>x.length*m.models.length).join(' + ')+' = '+m.calls+' 次')+
         (m.started?btn('tab','查看已返回的回答',true,'answer'):field('calls','本轮授权上限（请求次数）',m.calls,'number')+btn('start','按清单采集 · '+m.calls+' 次',true))+
         m.rows.map(x=>'<div class="st-line">'+tag(x.id)+' '+esc(x.text)+note([x.origin,x.intent,x.base?'基准 · 层内入样概率 '+(100*x.prob).toFixed(1)+'%':'',x.diagnostic?'诊断 · '+x.why:''].filter(Boolean).join('　'))+
          (s.status==='paused'&&s.cells.some(j=>j.qid===x.id&&j.state==='queued')?btn('prioritize','优先执行',false,x.id):'')+'</div>').join(''));
     }
-    return h+(m?.started?'</details>':'');
+    return h+(m?.started?'</details>':'')+history;
   }
 
   function evidence(){
     const r=detail;
-    let h=btn('back','← 全部回答')+'<h2>'+esc([bookCode(r),r.question].filter(Boolean).join('　'))+'</h2>'+tag(short(r.model))+' '+(r.provider==='ark_web_search_options'?tag('豆包原搜索')+' ':'')+tag(r.label)+btn('vpTopic','用作视频选题',false,JSON.stringify({goal:r.question,origin:'原答 '+r.id,id:r.id}))+note(r.at+'　'+mode(r.mode)+' / '+search(r.searchMode)+'　'+r.id);
+    let h=btn('back','← 全部回答')+'<h2>'+esc([bookCode(r),r.question].filter(Boolean).join('　'))+'</h2>'+tag(short(r.model))+' '+(r.provider==='ark_web_search_options'?tag('豆包原搜索')+' ':'')+tag(r.label)+note(r.at+'　'+mode(r.mode)+' / '+search(r.searchMode)+'　'+r.id);
     if(r.parent)h+=btn('detail','查看上轮原答',false,r.parent);
     if(r.next&&s.mode==='live')h+=card('模拟用户 · '+r.action,esc(r.next)+'<div class="st-row">'+btn('follow','沿实际回答追问 · 1 次',false,r.id)+'</div>');
     if(r.action&&!r.next)h+=note('模拟用户决定 · '+r.action);
@@ -388,7 +417,7 @@
     if(detail)return '<div class="v-detail">'+evidence()+'</div>';
     const all=Suite.filter(answers()), first=all.filter(r=>r.kind==='collect');
     if(!all.length&&answers().length)return card('当前筛选没有回答',note('调整时间或任务范围再试。'));
-    if(!all.length)return card('还没有采集回答',note('先确认问题和采集范围，再核对各家模型的回答与引用。')+btn('tab','前往选题与采集',true,'sample'));
+    if(!all.length)return card('还没有采集回答',note('先确认问题和采集范围，再核对各家模型的回答与引用。')+btn('tab','前往事实采集',true,'sample'));
     const need=all.filter(r=>!r.reviewed&&!r.suggested).length;
     const rows=manifest()?.rows||s.pool;
     let h=card('回答核对 · '+first.length+' 份首答',note('按来源、点名与检索状态分别判断，追问与复测另列。点击任一回答看原文和引用。')+
@@ -430,37 +459,43 @@
       used.slice().reverse().map(x=>'<div class="st-line">'+esc([tasks[x.kind],x.qid,short(x.model)||x.channel,status[x.state],x.usage?.tool_usage_details?.doubao_app?.ai_search?'助手联网 '+x.usage.tool_usage_details.doubao_app.ai_search+' 次':'',x.usage?.total_tokens?x.usage.total_tokens+' tokens':'',x.error].filter(Boolean).join(' · '))+note(x.at+'　'+x.attempt)+'</div>').join(''))+
       card('操作记录',s.events.slice().reverse().map(x=>'<p>'+esc(x.at.slice(11,19)+' UTC　'+x.text)+'</p>').join(''));
   }
+  function pageFailures(){
+    const all=failures();
+    return ['log','plan'].includes(tab)?all:all.filter(j=>window.Geo5?.taskPage(j.kind)===tab);
+  }
   function render(reset=false){
     if(!dialog.open)return;
     const old=reset?0:$('st-scroll')?.scrollTop||0;
     if(!s&&!['content','docs'].includes(tab))tab='create';
     const left=s?.cells.filter(j=>['queued','running'].includes(j.state)).length;
-    const fail=failures();
+    const fail=pageFailures();
     const group=({create:'scope',sample:'answer',report:'editions',plan:'chat'})[tab]||tab;
     const title=window.Geo5?.titles[tab]||({scope:'业务与资料',pool:'用户与提问',answer:'采集与证据',special:'分析与研究',plan:'研究计划',content:'内容生产',log:'用量与记录'})[group]||names[group];
     const tabs=s&&({scope:['scope','create'],answer:['sample','answer'],editions:['editions','report']})[group];
-    GeoHome.active(window.Geo5?(tab==='content'?(studio.section?.()||creative):tab):group);
-    let h='<header><strong>'+title+'</strong><button type="button" class="guide-trigger" data-guide="'+tab+'">本页指引</button>'+btn('close','返回对话')+'</header>';
-    if(s?.mission&&tab!=='create')h+='<div class="st-progress"><span>工作台 · 用户提问洞察 · 已发 '+s.mission.used+' 次</span><button data-mission="locate">回到任务 →</button></div>';
+    const page=tab==='content'?(s&&studio.section?.()||creative):tab;
+    GeoHome.active(window.Geo5?page:group);
+    const research=s&&researchDesk.supports(tab);
+    let h='<header class="page-head"><strong>'+esc(window.Geo5?.titles[page]||title)+'</strong>'+
+      '<div id="page-tools" data-page="'+esc(page)+'">'+Suite.tools(page,detail,research&&tab!=='brand')+'</div>'+
+      '<button type="button" class="guide-trigger" data-guide="'+tab+'">本页指引</button>'+btn('close','返回对话')+'</header>';
+    if(s?.mission&&['plan','log'].includes(tab))h+='<div class="st-progress"><span>工作台 · 用户提问洞察 · 已发 '+s.mission.used+' 次</span><button data-mission="locate">回到任务 →</button></div>';
     if(tabs&&!window.Geo5)h+='<nav>'+tabs.map(k=>'<button data-act="tab" data-key="'+k+'" class="'+(tab===k?'active':'')+'">'+(({scope:'当前业务',create:'新建委托',editions:'综合报告',report:'提问洞察首报'})[k]||names[k])+'</button>').join('')+'</nav>';
-    if(s&&(live()||['unknown','paused'].includes(s.status)||['log','plan'].includes(tab)))h+=
+    if(s&&(live()||['unknown','paused'].includes(s.status)||tab==='log'))h+=
       '<div class="st-progress"><span>'+esc(status[s.status])+' · '+s.cells.filter(j=>j.attempt&&!j.local).length+' 次已发'+(left?' · '+left+' 项待完成':'')+'</span>'+
       (s.status==='paused'?btn('resume','继续执行')+btn('cancel','取消待发'):s.status==='unknown'?btn('resolve','已对账，挂起项记失败'):live()?btn('pause','暂停'):'')+
       btn('refresh','刷新')+'</div>';
     h+='<div id="st-alert" role="alert"></div><div id="st-scroll">';
     if(fail.length&&!['create','content'].includes(tab))h+=card(fail.length+' 项待处理',note([...new Set(fail.map(j=>failText(j.error)))].join(' · '))+btn('retry','仅重试失败项 · '+fail.length+' 次'));
-    const renderer=({create,scope,plan,content,pool,sample,answer,report,special:addon.body,editions:editions.body,methods:methods.body,log})[tab];
-    if(s?.unavailableEditions?.length&&['books','versions','report','editions'].includes(tab))
+    const renderer=({create,scope,plan,content,pool,sample,answer,report,standard:standardCard,press:pressPanel,special:addon.body,editions:editions.body,methods:methods.body,log})[tab];
+    if(s?.unavailableEditions?.length&&['books','versions','report','editions','press','standard'].includes(tab))
       h+=note('有 '+s.unavailableEditions.length+' 份报告未通过当前版本校验，暂时无法显示。原稿已保留，其他批次可继续使用。');
     const snapshotPage=s&&['monitor','compare'].includes(tab);
-    if(s&&(tab==='blackboard'||researchDesk.supports(tab)))h+='<div id="bb12"></div>';
+    if(s&&(tab==='blackboard'||research))h+='<div id="bb12"></div>';
     if(!snapshotPage&&tab!=='blackboard')h+=Suite.header(tab,detail);
-    if(s&&researchDesk.supports(tab))h+='<div class="br7" id="br7"></div>';
-    if(s&&!snapshotPage&&!['blackboard','strategy','behavior','recall','roles','evidence'].includes(tab))h+=researchUI.cue(tab);
+    if(research)h+='<div class="br7" id="br7"></div>';
+    if(s&&tab==='special'&&s.inquiry?.runs.length)h+=researchUI.cue(tab);
     if(s?.fromDemand&&['answer','sample','pool'].includes(tab))h+=card('提问洞察 · 独立诊断',note(s.fromDemand.title)+btn('demandBack','返回原委托的提问洞察'));
     if(s&&!(tab==='answer'&&detail)&&!(questions&&tab==='pool'))h+=window.Geo5?.extra(tab)||'';
-    if(s&&tab==='editions')h+=pressPanel();
-    if(s&&tab==='books')h+=card('GEO 总体策略报告',btn('tab','直接调查与编制',true,'editions'));
     if(tab==='blackboard')h+='';
     else if(snapshotPage)h+='<div id="geo-monitor" class="geom"></div>';
     else if(s&&tab==='evidence')h+='<div id="sr10"></div><details><summary>原始信源归并与其他研究记录</summary>'+researchUI.cue(tab)+Geo5.page(tab)+'</details>';
@@ -468,13 +503,11 @@
     else if(s&&tab==='recall')h+='<div id="rc8"></div><details><summary>原始共享标注与复测记录</summary>'+researchUI.cue(tab)+Geo5.page(tab)+'</details>';
     else if(s&&tab==='behavior')h+='<div id="dm7"></div><details><summary>其他研究记录与原有问句分布</summary>'+researchUI.cue(tab)+Geo5.page(tab)+'</details>';
     else if(s&&tab==='inquiry')h+=researchUI.page();
-    else if(s&&['editions','report'].includes(tab)&&manifest()?.standard)h+=standardCard();
-    else{
-      if(s&&['editions','report','pool'].includes(tab)&&!manifest()?.standard)h+=card('用户搜索洞察 + GEO 总体策略',note('两册共用同一版研究成果，分别写作和设计。')+btn('tab','进入完整标准研究',true,'sample'));
-      h+=renderer?renderer():Geo5.page(tab);
-    }
+    else h+=renderer?renderer():Geo5.page(tab);
     parkFiles();
+    const keepTools=!reset&&dialog.querySelector('#page-tools')?.dataset.page===page&&dialog.querySelector('.s-tools[open]');
     dialog.innerHTML=h+'</div>';
+    if(keepTools&&dialog.querySelector('.s-tools'))dialog.querySelector('.s-tools').open=true;
     if(tab==='content')studio.mount();
     $('st-alert').textContent=lastError;
     for(const el of dialog.querySelectorAll('#st-scroll [id]')){
@@ -584,9 +617,9 @@
     if(a==='demandBack')return demandStage(s.fromDemand.stage,'behavior');
     if(a==='brReview')return researchDesk.finding(k);
     if(a.startsWith('geo'))return researchUI.act(a,k);
-    if(a==='standardNew')return send('create',{brand:s.brand,goal:s.goal,region:s.region,exclude:s.exclude,taskName:'标准研究 · '+s.brand},'sample');
-    if(a==='standardQuestions')return send(a,{calls:1},'sample');
-    if(a==='standardLaunch')return send(a,{manifest:manifest().id,confirmed:true,...researchUI.launch()},'sample');
+    if(a==='standardNew')return send('create',{brand:s.brand,goal:s.goal,region:s.region,exclude:s.exclude,taskName:'标准研究 · '+s.brand},'standard');
+    if(a==='standardQuestions')return send(a,{calls:1},'standard');
+    if(a==='standardLaunch')return send(a,{manifest:manifest().id,confirmed:true,...researchUI.launch()},'standard');
     if(a==='standardPlan'){
       const queries=val(s.proposedQuestions?.length?'proposedRows':'standardRows').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(line=>{
         const cols=line.split(/[|\t]/).map(x=>x.trim());
@@ -594,14 +627,15 @@
         const [topic,intent,text]=cols;
         return {topic,intent,text:text.replace(/^[*＊]\s*/,''),repeat:/^[*＊]/.test(text)};
       });
-      return send(a,{queries,qwenSearch:val('stdThinking'),arkSearch:val('stdArk')},'sample');
+      return send(a,{queries,qwenSearch:val('stdThinking'),arkSearch:val('stdArk')},'standard');
     }
     if(a==='stdRetry'){
-      const ids=failures().filter(j=>j.kind==='collect'&&j.state==='failed'&&j.model.startsWith('ark/')&&j.error?.includes('HTTP 5')).map(j=>j.id);
+      const ids=retryArk().map(j=>j.id);
       return send('retry',{ids,calls:ids.length,arkFallback:true},'sample');
     }
     if(a==='stdStart')return send('start',{manifest:manifest().id,calls:120},'sample');
-    if(a==='standardRepeat'||a==='standardReports')return send(a,{calls:a==='standardRepeat'?24:(s.pendingStandard??19)},'sample');
+    if(a==='standardRepeat')return send(a,{calls:24},'sample');
+    if(a==='standardReports')return send(a,{calls:s.pendingStandard??19},'standard');
     if(a==='round5'){
       const previous=answers().filter(x=>x.parent===k&&x.kind==='repeat').length;
       if(confirm('按原渠道复测第 '+(previous+1)+' 轮，发出 1 次模型请求？'))return send('repeat',{id:k,previous,calls:1});
@@ -697,7 +731,7 @@
     if(a==='start'&&val('arkSearch')!==(manifest().arkSearch||'web_search'))throw Error('豆包联网方式已调整，请重新预演题单。');
     if(a==='start')return send(a,{manifest:manifest().id,calls:num('calls')},'sample');
     if(a==='prioritize')return send(a,{qid:k});
-    if(a==='retry')return send(a,{ids:failures().map(j=>j.id),calls:failures().length});
+    if(a==='retry')return send(a,{ids:pageFailures().map(j=>j.id),calls:pageFailures().length});
     if(a==='review')return send(a,{calls:Math.ceil(answers().filter(r=>!r.reviewed&&!r.suggested).length/3)});
     if(a==='follow'||a==='repeat')return send(a,{id:k,calls:1});
     if(a==='label')return send(a,{id:k,label:val('label'),quote:val('quote')},'answer');
@@ -749,6 +783,7 @@
   }
   let creative='library';
   Suite.init({
+    research:key=>researchDesk.openPanel(key),
     get:(k,sid)=>request(sid?path(k).split('?')[0]+'?stage='+encodeURIComponent(sid):path(k)),
     post:b=>request(path('content'),b),
     url:path,

@@ -143,11 +143,12 @@ window.GeoResearchDesk=({stage,read,send,go,prepare,offline=false})=>{
     const current=root;
     if(!data||!current?.isConnected)return;
     d=data.study;
-    let html=tab==='brand'?head():row(btn('toggle',show?'收起研究台':'原答与评议')+btn('mode','关联发现 · '+relevant().length,'journal')+btn('route','品牌研究','brand'));
+    let html=tab==='brand'?head():show?row(btn('toggle','收起评议')+btn('mode','查看原答','answers')+btn('mode','关联发现 · '+relevant().length,'journal')):'';
     if(show||tab==='brand'){
       if(review)html+=editor();
       else html+=({summary,assets,answers,journal,plan:survey})[mode]();
     }
+    current.hidden=!html&&!err;
     current.innerHTML=html+'<div class="br-err" role="alert">'+h(err)+'</div>';
     if(current.querySelector('[data-cost]'))cost();
     const body=current.querySelector('[data-body]');
@@ -157,7 +158,7 @@ window.GeoResearchDesk=({stage,read,send,go,prepare,offline=false})=>{
   function finding(k){
     const [run,direction]=k.split('|'),r=stage().inquiry.runs.find(x=>x.id===run),f=r?.findings.find(x=>x.key===direction);
     if(!f)return;
-    show=true;review={run,direction,source:direction,target:'strategy',status:'待核',caption:f.title,text:r.notes.find(n=>n.key===direction)?.finding||f.summary,reason:''};if(!data)load().then(()=>root.scrollIntoView({block:'start'}));else paint(true);
+    root.hidden=false;show=true;review={run,direction,source:direction,target:'strategy',status:'待核',caption:f.title,text:r.notes.find(n=>n.key===direction)?.finding||f.summary,reason:''};if(!data)load().then(()=>root.scrollIntoView({block:'start'}));else paint(true);
   }
   async function load(){
     const n=++seq,node=root;
@@ -254,11 +255,15 @@ window.GeoResearchDesk=({stage,read,send,go,prepare,offline=false})=>{
     };
     if(k!=='brand'&&!show&&!review){
       ++seq;data=null;
-      node.innerHTML=row(btn('toggle','原答与评议')+btn('mode','关联发现','journal')+btn('route','品牌研究','brand'));
+      node.hidden=true;
       return;
     }
-    node.innerHTML=note('正在整理研究依据…');
+    node.hidden=false;node.innerHTML=note('正在整理研究依据…');
     load();
   }
-  return {mount,finding,supports:k=>Object.hasOwn(labels,k)};
+  function openPanel(key){
+    show=true;mode=key;review=null;root.hidden=false;reset();
+    if(data)paint(true);else load().then(()=>root.scrollIntoView({block:'start'}));
+  }
+  return {mount,finding,openPanel,supports:k=>Object.hasOwn(labels,k)};
 };
