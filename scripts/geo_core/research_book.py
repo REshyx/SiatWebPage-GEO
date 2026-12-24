@@ -9,6 +9,8 @@ from .study import checked,now,dump
 def paragraph(row,key,where,passages,n=450):
     """Inline evidence ids and model names must be present in this paragraph's sources."""
     text=row.get(key)
+    if key in ('body','contrast','next') and isinstance(text,list) and all(isinstance(x,str) for x in text):
+        text=''.join(x.strip() for x in text)
     field=where+' · '+key
     checked(isinstance(text,str) and text.strip(),field+' 缺少正文')
     checked(len(text.strip())<=n,field+' 超过 '+str(n)+' 字')
@@ -47,8 +49,8 @@ def write(g,s,r,j,log,plan):
 只返回 {"title":"二十字内核心发现","lead":"约一百字的具体取舍","basis":"约一百五十字，重要结论与边界",
 "synthesis":{"keys":["两个或更多所选方向键，单方向研究填一个"],"title":"新发现","argument":"约二百字，联系多项观察检验假设",
 "rival":"约一百五十字，反证或共同原因","test":"约二百字，如何用真实业务数据判别两种解释","refs":["E01","E02"]},
-"sections":[{"key":"所选方向键","title":"具体判断","body":"约二百字的证据和业务情境","contrast":"约二百字，差异、原因与相反解释",
-"next":"约二百字，可操作示例、验收与改向条件","refs":["E01","E02"]}],"close":"约一百六十字，判断优先级与下一轮验证条件"}。
+"sections":[{"key":"所选方向键","title":"具体判断","body":["说明原问的具体限制和用户目标","比较原答给出的选择和例外","分析这个例子能说明什么"],"contrast":["哪些情境会得到另一种回答","平台检索和问题条件如何相互影响","什么反例会改变判断"],
+"next":["说明负责人与验证步骤","给出一段可直接使用的具体示例","交代如何记录结果和何时停止"],"refs":["E01","E02"]}],"close":"约一百六十字，判断优先级与下一轮验证条件"}。
 synthesis 使用至少两条不同证据（只有一条时除外），所有正文段落必须提供新信息。"""
     allowed=dump(r['keys'])
     ids=sorted(seen)
@@ -61,6 +63,7 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
         data['editorialQuestion']=cfg['focus']
         target=max(len(r['keys']),min(12,cfg['pages']-5-len(r['keys'])))
         prompt+='本册优先围绕editorialQuestion。按篇幅预算建议写%d章，证据不足时每个方向只写一章，不重复。'%target
+    prompt+='每章的 body、contrast、next 各为三个连贯的小段落，每个小段落约七十个汉字。每个字段至少一百五十个汉字，各章合计至少四百五十字。'
     obj=agents.budgeted(g,j,log,prompt+dump(data)+standard.DENSITY+"""
 最后检查每个字段。仅 refs 数组填写原答编号，其余文字用平台简称和问题情境指代。严禁在标题、摘要、章节中复制具体数字、型号、链接、序号、预算、尺寸或百分号，改用“预算内机型”等定性描述。不要把举例或用户要求当作实测。""",'editor',.25)
     coverage['inputAnalysis']=log['inputChars']
@@ -82,7 +85,7 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
         section=dict(key=row['key'],title=paragraph(row,'title',where,seen,42),refs=citations(row,seen,where),
                      **{k:paragraph(row,k,where,seen) for k in ('body','contrast','next')})
         lengths=[len(section[k]) for k in ('body','contrast','next')]
-        checked(min(lengths)>=65 and sum(lengths)>=360,'章节缺少实质性对照或验证方案')
+        checked(min(lengths)>=65 and sum(lengths)>=360,where+' 论述、对照和验证方案字数为 %d、%d、%d，单项至少 65，合计至少 360'%tuple(lengths))
         out['sections'].append(section)
     checked(set(r['keys'])=={v['key'] for v in out['sections']},'报告方向与研究不一致')
     for field in ('title','body','contrast','next'):

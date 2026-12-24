@@ -280,6 +280,7 @@ class Verification(TestCase):
         ctx={'E01':{'quote':'石头 P30 作为候选'},'E02':{'question':'另一题'} }
         def check(t):
             return paragraph(dict(body=t,refs=['E01']),'body','第一章',ctx)
+        self.assertEqual(check(['型号','P30']),'型号P30')
         self.assertIn('P30',check('石头 P30 是候选〔E01〕'))
         for v in ('另一题〔E02〕','石头 P31','提及率90%','99份','https://example.org','E999','P3'):
             with self.assertRaisesRegex(ValueError,'第一章'):check(v)
