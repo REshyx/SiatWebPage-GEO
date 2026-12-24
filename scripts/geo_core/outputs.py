@@ -29,7 +29,7 @@ def feedback(w,c,p,s,b):
         return
     source=checked(next((x for x in list_for(w,c,p,s) if x['id']==b.get('source')),None),'请指定本项目的成果')
     text=suite.line(b,'text',300,True)
-    reason=checked(b.get('reason') in ROUTES,'请选择缺口类型')
+    checked(b.get('reason') in ROUTES,'请选择缺口类型')
     token=suite.line(b,'keyword',80) or text
     found=[x['name'] for x in s.get('sourceCopies',[]) if token in x['text']]
     codes=publication.codes(s)
@@ -54,6 +54,9 @@ def register(c,s):
             snap=json.loads(c.execute('SELECT snapshot FROM reports WHERE project_id=? AND id=?',(s['project'],x['id'])).fetchone()[0])
             refs['research']=[k for k in versions if k in dump(snap)]
             sections=(snap.get('article') or {}).get('sections',[]) if isinstance(snap.get('article'),dict) else []
+            sections=snap.get('chapters') or sections
+            if isinstance(sections,dict):
+                sections=sections.values()
             refs['chapters']=[dict(title=row.get('title',''),codes=row.get('refs',[])) for row in sections if isinstance(row,dict)]
         ledger[x['id']]=refs
 
@@ -104,3 +107,21 @@ def front(b,art,rows,panels):
                                   ('含链接记录',sum(bool(x['refs']) for x in rows.values()))]):
         b.label(f.L+i*160,725,str(val),20,color[0],True)
         b.label(f.L+i*160,756,key,10,f.GRAY)
+
+
+def affected(s):
+    codes=publication.codes(s)
+    by={d.get('report'):d for d in s.get('pressDrafts',{}).values() if d.get('report')}
+    results=[]
+    for item in s['outputCatalog']:
+        if item['kind']!='报告':
+            continue
+        key=item['id']
+        baseline=s.get('outputRefs',{}).get(key,{})
+        changed=[codes[k] for k,v in baseline.get('marks',{}).items() if k in codes and
+                 digest([s['answers'][k].get('label'),s['answers'][k].get('quote')])!=v]
+        if not changed:
+            continue
+        topics=baseline.get('chapters') or [dict(title=row['title'],codes=row['refs']) for row in by.get(key,{}).get('chapters',{}).values()]
+        results.append(dict(item,codes=changed,chapters=[row['title'] for row in topics if set(row['codes'])&set(changed)]))
+    return results

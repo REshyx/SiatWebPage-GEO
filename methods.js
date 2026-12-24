@@ -66,7 +66,7 @@ window.MethodStudy=({esc,btn,tag,opt,note,card,field,area,val,num,short,send,ren
     const n=m.notes.find(t=>t.id===memory);
     return card('经验与检索',note('对话保留会话上下文。启用的经验按关键词检索，先限项目或项目，再选最相关的三条。团队共享关闭。只作背景，不改变采集、计数和正式报告。')+
       (n?tag('基于 '+n.id):'')+area('text','经验或事实',n?.text||'',2)+field('tags','触发词 · 空格分隔',n?.tags||'')+
-      select('layer','适用范围',{'项目':'当前项目','项目':'同项目下的项目'},n?.layer)+row(btn('mtNote','保存并启用',true)+(n?btn('mtMemory','取消修订'):'')))+
+      select('layer','适用范围',{'项目':'当前项目'},n?.layer)+row(btn('mtNote','保存并启用',true)+(n?btn('mtMemory','取消修订'):'')))+
       [...m.notes].reverse().map(t=>card('',row(tag(t.id+' · '+t.layer)+badge(t.enabled,t.enabled?'已启用':'未启用'))+
         GeoText.md(t.text)+note('关键词　'+t.tags+' · 来源 '+t.source+(t.parent?' · 基于 '+t.parent:''))+
         row(btn('mtMemory','修订',false,t.id)+btn('mtMute',t.enabled?'停用':'启用此版',false,t.id)))).join('')+

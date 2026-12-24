@@ -97,6 +97,18 @@ def focus(s):
         s['answers']={k:dict(a,qid=by[(a['batchId'],a['qid'])]) for k,a in s['answers'].items()}
     s['manifests']=[dict(batches[-1],id=sel['id'],rows=rows,models=list(dict.fromkeys(a['model'] for a in s['answers'].values())),
                          calls=sum(m['calls'] for m in batches),inputs=list(sel['groups']['primary']))]
+    frozen=s['manifests'][0]
+    universe=frozen.pop('sourcePool',None)
+    if len(batches)>1:
+        frozen.update(simulation=None,mixed=True)
+    elif frozen.get('simulation'):
+        if universe is None and frozen.get('poolRevision')==s['working']:
+            universe={k:s[k] for k in ('raw','pool','signals')}
+        s['_sourcePool']=universe or {}
+    if sel.get('since') or sel.get('until') or set(sel.get('platforms',s['models']))!=set(s['models']):
+        ids={a['qid'] for a in s['answers'].values()}
+        rows=[q for q in rows if q['id'] in ids]
+        frozen.update(rows=rows,calls=sum(1 for a in s['answers'].values() if a['kind']=='collect'),filtered=True)
     s['pool']=rows
 
 
@@ -110,6 +122,7 @@ def restore(s):
     s.update(old)
     s.pop('_codes',None)
     s.pop('_scope',None)
+    s.pop('_sourcePool',None)
 
 
 def register(s):

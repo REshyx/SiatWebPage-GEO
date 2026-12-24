@@ -570,12 +570,14 @@ def standard_book(pages,brand,date,title,design=None):
     """Turn existing quick reports and specialist observations into flowing sections."""
     book=Book(brand,title,'用户需求、模型回答与研究证据',date,'GEO 研究报告',title)
     book.cover('本报告的判断范围以正文所列样本为限。数据和问句均来自本次研究记录。',design)
+    section=0
     for i,page in enumerate(pages):
         name=page[1][1]
         if i==0:
             name='研究范围与主要发现'
         if '（续）' not in name:
-            book.section_start('第 %02d 节'%(i+1),name)
+            section+=1
+            book.section_start('第 %02d 节'%section,name)
         j=2
         while j<len(page):
             k,t,*v=page[j]

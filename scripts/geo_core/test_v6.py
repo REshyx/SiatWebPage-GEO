@@ -125,6 +125,10 @@ class Project(TestCase):
         cfg['seed']+=1
         self.cmd('simSave',config=cfg,expected=preview()['simulationHash'])
         self.assertEqual(len(self.read()['manifests']),2)
+        selected=self.read()
+        w.ps.scope.focus(selected)
+        self.assertEqual(len(selected['_sourcePool']['raw']),15)
+        self.assertEqual(len(selected['pool']),2)
         self.assertEqual(len(self.read()['answers']),2)
         self.cmd('simRefresh',part='audit',calls=2)
         QuestionStudy.work(self)
@@ -198,6 +202,8 @@ class Project(TestCase):
                 self.cmd('resolveGap',id=gap['id'],reason='原文已核')
         self.assertEqual(len(self.sent),1)
         self.assertEqual(len(self.read()['outputRefs']),2)
+        self.cmd('label',id=next(iter(self.read()['answers'])),quote='',label='未提及')
+        self.assertEqual(w.view(self.p,'')['workspace']['affected'][0]['codes'],['E01'])
         self.assertIn('scope',view['outputRefs'][view['reports'][0]['id']])
 
 

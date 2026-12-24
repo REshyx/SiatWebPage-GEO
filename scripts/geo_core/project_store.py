@@ -142,6 +142,8 @@ def save(c,s,msg):
         revision(c,pid,'judgment',k,{f:v for f,v in a.items() if f in MARKS},actor)
     for m in s['manifests']:
         m.setdefault('profileRev',s['profileRev'])
+        if not m.get('started') and m.get('simulation') and m.get('poolRevision')==s.get('working') and 'sourcePool' not in m:
+            m['sourcePool']={k:deepcopy(s[k]) for k in ('pool','raw','signals')}
         if 'started' in m:
             c.execute('INSERT OR IGNORE INTO batches VALUES(?,?,?,?,?,?)',
                       (pid,m['id'],m['started'],m.get('name',''),m['hash'],dump(m)))

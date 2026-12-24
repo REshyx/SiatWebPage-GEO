@@ -958,6 +958,7 @@ def view(p,sid,after=0,selection=None):
             ps.planner.show(sys.modules[__name__],s)
             ps.present(s)
             s['outputCatalog']=ps.outputs.list_for(sys.modules[__name__],c,p,s)
+            s['affected']=ps.outputs.affected(s)
             ps.scope.focus(s)
         else:
             for i,brand,at,goal,name in c.execute("SELECT id,json_extract(body,'$.brand'),json_extract(body,'$.at'),json_extract(body,'$.goal'),json_extract(body,'$.taskName') FROM stages WHERE project=? ORDER BY rowid DESC",(project,)):
@@ -967,6 +968,8 @@ def view(p,sid,after=0,selection=None):
             s=get(c,sid or response['stages'][0]['id'],project)
             if not sid and s.get('fromDemand'):
                 s=get(c,s['fromDemand']['stage'],project)
+        for m in s.get('_original',s)['manifests']:
+            m.pop('sourcePool',None)
         s.pop('featureDraft',None)
         index=vl.status(c,G,s)
         references=source_study.menu(s)+competition.menu(s)+recall.menu(s)+demand.menu(s)+br.menu(s)

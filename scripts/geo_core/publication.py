@@ -53,7 +53,13 @@ def compose(s,ai,cached=None):
     stats,ev=facts(s)
     m=s['manifests'][-1] if s['manifests'] else {}
     rows=m.get('rows',s['pool'])
-    sim=[q for q in s['pool'] if q['origin']=='模拟']
+    if s.get('v6'):
+        # Retain both the candidate universe and the selected sample in a publication.
+        src=s.get('_sourcePool',m.get('sourcePool',{}))
+        s=dict(s,pool=src.get('pool',rows),raw=src.get('raw',[]),signals=src.get('signals',[]))
+        m={k:v for k,v in m.items() if k!='sourcePool'}
+    sampled=not s.get('v6') or bool(m.get('simulation'))
+    sim=[q for q in s['pool'] if sampled and q['origin']=='模拟']
     dist=Counter(q['intent'] for q in sim)
     cover={e['intent'] for e in ev.values() if e['kind']=='collect'}
     questions={q['id']:q for q in rows}
@@ -88,6 +94,8 @@ def compose(s,ai,cached=None):
             gap=clean(result.get('gap',''),120).replace('尚待核实：','')
     snap=dict(at=date,brand=s['brand'],stage=s['id'],rev=s['rev'],hash=digest(s['answers']),manifest=m,stats=stats,
               evidence=ev,cards=titles,topics=dist,sourceHash=s['sourceHash'],version=s['version'],rawHash=digest(raw))
+    if s.get('v6'):
+        snap['project']=snap.pop('stage')
     pages=[]
     def page(section,title):
         pages.append([('kicker',section),('title',title)])
@@ -99,8 +107,13 @@ def compose(s,ai,cached=None):
     add(intro or '从问句到实际回答，分别观察品牌发现与点名核实。','intro')
     add('研究范围','head')
     if m:
-        add('模拟原问 %d 条，归并后 %d 题。公开联想 %d 条，核入题库 %d 条。'%(len(raw),len(sim),len(signals),sum(q['origin']=='联想' for q in s['pool'])))
+        if sampled:
+            add('模拟原问 %d 条，归并后 %d 题。公开联想 %d 条，核入题库 %d 条。'%(len(raw),len(sim),len(signals),sum(q['origin']=='联想' for q in s['pool'])))
+        else:
+            add('本次范围由多个批次组成，按批次内的原问分别记录。' if m.get('mixed') else '使用指定题单，单列观察，不外推到全部用户。')
         add('基准 %d 题  ·  诊断 %d 题  ·  重合 %d 题  ·  独立首答 %d / %d 份。'%(sum(r['base'] for r in rows),sum(r['diagnostic'] for r in rows),sum(r['base'] and r['diagnostic'] for r in rows),len(first),m['calls']))
+        if m.get('filtered'):
+            add('已按日期或平台筛选，以上分母仅指选中范围内已返回的位置。','note')
         add('首答涉及 %d 类意图。追问与复测另存，不计入首答。'%len(cover),'note')
     else:
         add('本次回放 %d 个历史问题、%d 份实际首答。旧版字面匹配单列，未复核项不用于推荐判断。'%(len(rows),len(first)))
@@ -140,7 +153,7 @@ def compose(s,ai,cached=None):
         label=r['labels']
         add(' · '.join([a,b,c])+'　 %d 题 / %d 答　 %s'%(r['q'],r['n'],SEARCH.get(e,'检索未确认') if d=='native' else d+' / '+e),'quote')
         add('字面出现 %d/%d　可判 %d/%d　候选 %d　明确推荐 %d　劝退 %d　待核 %d'%(r['literal'],r['n'],r['valid'],r['n'],label.get('候选',0),label.get('明确推荐',0),label.get('劝退',0),r['n']-r['valid']))
-    if m and not titles:
+    if m and sampled and not titles:
         add('本轮如何选题','head')
         add('候选池共 %d 题，排除 %d 题后，%d 题进入抽样。'%(len(s['pool']),len(m.get('excluded',[])),len(s['pool'])-len(m.get('excluded',[]))))
         if m.get('criteria'):
@@ -189,6 +202,7 @@ def compose(s,ai,cached=None):
                 continue
             add('点名后，回答能否指向同一主体' if flag else '未点名时，回答中出现了谁','head')
             if not flag:
+                add('同批另列的名称均为原答中的字面出现，未核实其经营状况或推荐顺位。','note')
                 for group in stats:
                     if group['key'][2]!='未点名':
                         continue
@@ -196,7 +210,7 @@ def compose(s,ai,cached=None):
                     add(' · '.join(group['key'][:2])+' · '+SEARCH.get(group['key'][4],'检索未确认')+
                         '　目标字面出现 %d / %d'%(group['literal'],group['n']),'quote')
                     if group_names:
-                        add('同批原答中另有 '+ '、'.join(x+'（'+str(n)+' 答）' for x,n in group_names.most_common(4))+'。这些为字面出现，未核实其经营状况或推荐顺位。')
+                        add('同批原答中另有 '+ '、'.join(x+'（'+str(n)+' 答）' for x,n in group_names.most_common(4))+'。')
             else:
                 flagged=[k for k in entries if ev[k]['label'] in ('主体待核','待复核')]
                 flagged.sort(key=lambda k:any(w in ev[k]['quote'] for w in ['投诉','纠纷','推诿','赔偿']))
@@ -244,14 +258,16 @@ def compose(s,ai,cached=None):
             if not r['quote'] and r['label']=='未提及':
                 add('回答另有 '+ '、'.join(r['other'][:4])+'。' if r['other'] else '原答未出现目标全名。')
     add('怎样理解结果','head')
-    if m:
+    if m and sampled:
         if titles:
             add('候选池共 %d 题，排除 %d 题后，%d 题进入抽样。'%(len(s['pool']),len(m.get('excluded',[])),len(s['pool'])-len(m.get('excluded',[]))))
             if m.get('criteria'):
                 add(m['criteria'][:170],'note')
         if m.get('skillHash'):
-            add('提问研究先推演需求并复核候选，模拟补题只用于诊断。诊断优先采用模型建议，不足时按原评分补足。')
-        add('按来源和题面是否点名分层，在层内按需求簇规模的平方根分配并随机抽取。抽样种子 %s。诊断题用于观察特定情形，单列解读。'%m['seed'])
+            add('提问研究先推演需求并复核候选，模拟补题只用于诊断。诊断题结合锁定题、必测目标与覆盖权重选取。')
+        if any(r['base'] for r in rows):
+            add('基准题按来源和题面是否点名分层，在层内按需求簇规模的平方根分配并随机抽取。抽样种子 %s。'%m['seed'])
+        add('诊断题用于观察特定情形，单列解读。')
     add('提及指原答涉及品牌。候选指列入可选名单。明确推荐需要有指向该品牌的正向选择建议。名称或业务可能混淆时单列待核。')
     add('搜索返回的页面、正文引用和支持某项主张的证据强度不同。当前结果未独立核实服务承诺、价格、点位或联系方式。','note')
     snap['pages']=pages

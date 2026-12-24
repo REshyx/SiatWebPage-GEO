@@ -564,6 +564,7 @@
       h+=note('有 '+s.unavailableEditions.length+' 份报告未通过当前版本校验，暂时无法显示。原稿已保留，其他批次可继续使用。');
     if(s?.v6&&['answer','blackboard','behavior','brand','roles','evidence','inquiry','special','strategy','recall','monitor','compare','editions','report'].includes(tab))h+=scopePicker();
     if(tab==='blackboard'&&s?.v6)h+='<div class="st-row">'+btn('tab','组合研究与版本历史',false,'inquiry')+'</div>';
+    if(s?.v6&&['books','versions'].includes(tab)&&s.affected?.length)h+=card('判读变化与复核范围',s.affected.map(x=>'<div class="st-line">'+esc(x.title)+' · '+esc(x.codes.join('、'))+note(x.chapters.length?'受影响章节 · '+x.chapters.join('、'):'建议复核引用这些原答的段落')+btn('tab','回查原答',false,'answer')+'</div>').join(''));
     if(s?.v6&&['content','monitor','compare','books','editions','versions','report','blackboard','plan'].includes(tab))h+=feedback();
     const snapshotPage=s&&['monitor','compare'].includes(tab);
     if(s&&(tab==='blackboard'||research))h+='<div id="bb12"></div>';
