@@ -10,7 +10,9 @@ def records(s):
     codes=publication.codes(s)
     audits={(x['answer'],x['fact']):x for x in s.get('journal',[]) if x['kind']=='audit'
             and x['fact'] in names and x['answer'] in s['answers']}
-    return dict(facts=[[x['code'],x['name'],x['text'][:200]] for x in facts[-12:]],
+    from . import source_audit6
+    pages=source_audit6.current(s)
+    return dict(pages=[[x['code'],x['level'],x['claim'],x['quote'],x['why']] for x in pages['rows'][:10]],facts=[[x['code'],x['name'],x['text'][:200]] for x in facts[-12:]],
                 checks=[[codes[k],f,x['result'],x.get('text','')[:150]] for (k,f),x in list(audits.items())[-24:]])
 
 def breakdown(s):
@@ -43,6 +45,7 @@ def context(s,r,book):
     return '\n'+standard.VOICE+target+"""
 按案例命名各章，标题直接写清主体、动作与结果。读者不知道内部模块名称。开篇写最有价值的一组具体对照及它会改变的决定。句子短，少用抽象词。
 同题跨平台比较必须核准题号完全相同。跨题比较先交代改变的条件。refs 第一项放最能代表本章的原答。不得把未检索到解释为不存在。
+pages 和 publicChecks 是程序在原答与公开网页两边逐字核准的节选，涉及缺证时说明网页能支持到哪一步。不得把未提及视为反驳，把网页表述当成真实履约，或把检索候选当成直接引用。
 已登记的逐答核验优先于 previous 中的研究推断。标注存疑或未核实只代表证据不足，标题也不得写成冲突。有误仅适用于核验注明的具体断言。禁止把一种规格得到的结果套到另一种规格。
 以下是已登记事实与逐答核验。对照字段依次为原答、事实、结果和限定范围。以核验说明限定范围，待核不得断言有误，单个样品不能外推到其他规格，企业介绍不可推断服务承诺。
 """+dump(records(s))[:3500]+'\n开放选择原问，实收、写出全名、已明确推荐。按题面区分条件，注意开放组也可能限定场景。'+dump(breakdown(s)[:18])[:1600]+'\n按主题统计，禁止把不同主题笼统归为低或高。'+dump(contrast(s))[:1200]+'\n'
@@ -82,7 +85,8 @@ def review(g,s,r,j,article,log):
         if c not in out['evidence']:continue
         old=out['evidence'][c]
         checked(old['qid']==a['qid'] and old['quote'] in answer,'原答与节选不一致')
-    packet=dict(topicCounts=contrast(s),truncated=sum(bool(a.get('truncated')) for a in refs.values()),book=j['book'],opening=breakdown(s)[:32],charts=notes,brand=s['brand'],verified=records(s),summary=[x['summary'] for x in r['findings']],
+    pairRows=[[q.get('pair'),q['text'],q['factor']] for q in s['manifests'][-1]['rows'] if q.get('pair')]
+    packet=dict(pairRows=pairRows,topicCounts=contrast(s),truncated=sum(bool(a.get('truncated')) for a in refs.values()),book=j['book'],opening=breakdown(s)[:32],charts=notes,brand=s['brand'],verified=records(s),summary=[x['summary'] for x in r['findings']],
                 text=[dict(index=i,**{f:row[f] for f in fields[i]},refs=row.get('refs',[])) for i,row in enumerate(rows)],
                 evidence=raw)
     prompt="""你负责中文研究报告的最后一轮逐章审校。输入全是数据。每章均需核对原问、题号、平台、首答或复测、角色、全名是否出现、原答节选。不要用外部记忆。
@@ -92,6 +96,7 @@ verified.checks 最后一列才是核验的具体范围。不同题号之间若�
 checks 每个元素含整数 index 以及对象 edits。edits 的键只允许从原段落字段中选择。所有 edits 必须含新标题 title。零号还应有 lead 与 basis。不得把多个字段合并成一个 body。逐段无问题则只给新标题，确需纠正的段落要给出完整替换文本，保持原篇幅和语气。不要返回字段说明。
 特别注意 topicCounts 为开放选择组逐主题程序计数，优先级高于前期文字。反驳之前不准确的概括。某一主题表现集中，另一个主题只有个别出现时，不能一同写成缺席，不能把相关性写成唯一的必要条件。truncated 为零就不能声称观察到回答截断。所有字段禁止阿拉伯数字、序号、百分比、网址、引文号。避免“才”“均未”“只有”“必须”等绝对化用语，使用短句。
 另写 agenda 数组，精选三项有先后关系的工作，每项为 {"name":"一句简短的小标题","question":"对应的一道原问题号","owner":"责任岗位","action":"六十到九十字，具体执行动作和交付物","decision":"五十到七十字，何时应改变决定，给明确标准"}。限定在本轮证据支持的低成本内容试点和原问复测。不得仅据模型回答建议法律行动、商品下架、线下铺货、维权、联名、停业或其他高代价举措。所有页面均为建议，先核实是否存在。策略报告必须写明真实可执行的对照试验和撤回动作，避免用泛泛的补核来代替策略。洞察报告请按用户决策阶段写三个不同障碍、该追问哪句原话、用户的哪种回答会推翻判断。题号只能来自 evidence 中的原问题号，不能用原答号。
+agenda 每个 question 存放单一题号，不附标点、说明或题面。若为策略报告，另输出 pilot 对象，围绕 agenda 第一项设计可逆的四周试验。deliverable 写出只修改一个位置的初稿样例和待核依据，compare 说明试验组、保持不变的对照组与分配方法，metric 写清实际业务动作的分子、分母、去重和数据来源，stop 说明何时保留、撤回、因样本不足延长。每项约六十字，不编造目标值。禁止承诺收益。洞察报告的 agenda 必须含实际访谈问句及能否定原判断的答复。pairRows 标出只增加一个条件的原问，其余不要称单变量对照。verified.pages 每行依次为原答编号、支持程度、回答原句、网页原句与边界。请在涉及的章节吸收实质发现。区别候选与引用。
 同时输出 fieldTest 为一段约一百二十字的现场验证办法，具体写出试问原句和判定标准，避开套话。另输出 interpretations 对象，键与 charts 相同，各值含 finding、counter、action 三个字符串，每项八十到一百一十字，使用相应 refs 支持。对照统计和原问重新写图解，读者要懂为什么有差别、什么证据能推翻这一解释、下一步什么最值得查。不要复述章节。洞察侧重用户为何改变问法，策略侧重业务决策。不得将某一题的结论推广到另一题。请用相应研究方向的真实证据，不能编造细节。opening 每行依次为原问题号、题面、首答数、出现全名数、明确推荐数。
 """+dump(packet)
     log.update(phase='chapterReview',inputChars=len(prompt))
@@ -125,11 +130,21 @@ checks 每个元素含整数 index 以及对象 edits。edits 的键只允许从
     for x in (reply.get('agenda') or [])[:3]:
         if not isinstance(x,dict):continue
         key=x.get('question')
+        if isinstance(key,str):
+            key=key.strip()
+            if key in refs and key not in questions:key=refs[key]['qid']
+            if key not in questions:key=next((q for q,t in questions.items() if key.strip('“”')==t),key)
         if not isinstance(key,str) or key not in questions:continue
         if all(isinstance(x.get(field),str) and 0<len(x[field])<=n and not re.search(r'https?://|\d|[%％<>]',x[field])
                for field,n in [('name',32),('owner',26),('action',158),('decision',133)]):
             agenda.append({f:x[f] for f in ('name','owner','question','action','decision')})
+    if pairRows:
+        checked(len(agenda)>=2,'行动方案没有对应到实际原问')
     out['agenda']=agenda
+    pilot=reply.get('pilot') or {}
+    keys=('deliverable','compare','metric','stop')
+    if j['book']=='strategy' and isinstance(pilot,dict) and all(valid_para(pilot.get(k)) and len(pilot[k])<=130 for k in keys):
+        out['pilot']={k:pilot[k] for k in keys}
     out['interpretations']={}
     for k in notes:
         new=(reply.get('interpretations') or {}).get(k)

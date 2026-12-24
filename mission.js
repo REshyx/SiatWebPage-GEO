@@ -100,18 +100,21 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     const row=p.steps[p.index],q=p.preview;
     const proposal=s.manifests.find(x=>x.id===q?.manifest),estimate=s.estimates?.[q?.manifest];
     const chain=p.chain||[];
-    const volume=q?.publication;
+    const volume=q?.publication,cfg=p.commission,d=p.design;
     const reportLinks=(p.steps||[]).filter(x=>x.action==='publishBooks').flatMap(x=>x.outputs||[]).map(id=>(s.readings||[]).find(v=>v.id===id)).filter(Boolean);
     const work=row?.state==='执行中',open=row?go(row.page,'到专业页调整'):'';
     let buttons=p.state==='已完成'?go('books','查看成果')+go('plan','任务记录'):open;
-    if(p.state==='待确认'&&q)buttons=btn('runStep','确认'+row.title+' · '+q.calls+' 次',true)+buttons;
+    if(p.state==='待确认'&&q)buttons=btn('runStep',(cfg?'确认全程':'确认'+row.title)+' · '+(cfg||q.reserve?'上限 ':'')+q.calls+' 次',true)+buttons;
     if(chain.length>1)buttons+=btn('runGroup','授权列出的 '+chain.length+' 步');
     if(p.state==='执行中')buttons+=(s.status==='paused'?btn('resume','继续执行'):btn('pause','暂停派发'))+btn('takeOver','人工接管');
-    else if(row)buttons+=((p.choices||[]).length?btn('continuePlan','关联专业页成果'):'')+btn('skipStep','跳过并记录限制');
+    else if(row&&!cfg)buttons+=((p.choices||[]).length?btn('continuePlan','关联专业页成果'):'')+btn('skipStep','跳过并记录限制');
     box.innerHTML='<div class="mc-row mc-title"><strong>'+esc(p.goal)+'</strong><span>'+esc(p.state)+'</span></div>'+
       '<p>'+esc(s.brand)+' · 档案第 '+s.profileRev+' 版 · '+s.attachments.length+' 份资料 · '+(s.evidenceScope?.counts.primary.first||0)+' 份主样本首答</p>'+
       '<ol>'+p.steps.map((x,i)=>'<li>'+(i===p.index?'<b>':'')+esc(x.title+' · '+x.state)+(i===p.index?'</b>':'')+(x.handoff?' · '+esc(x.handoff):'')+'</li>').join('')+'</ol>'+
-      (volume?'<p>'+esc((volume.run?'复用现有研究':'先完成六方向联合研究')+' · 每册约 '+volume.pages+' 页 · '+(volume.retrieval==='rerank'?'混合召回与重排':'本地检索'))+'</p><small>按原问取证，独立审校每章，按品牌设计图表并生成 PDF。不会触发新采集。</small>':'')+
+      (cfg?'<p>'+esc(cfg.models.map(short).join('、'))+' · 单份报告全程上限 '+cfg.cap+' 次，含最多 '+cfg.retries+' 次自动重试。按实际派发计费，授权有效期 24 小时。</p><small>根据档案、目标篇幅和场景缺口确定题量。每个平台首答与复测合计最多 '+cfg.slots+' 次，公开原页最多 '+cfg.maxPages+' 个。档案或平台变化时停止后续步骤。</small>':'')+
+      (d?'<p>从 '+d.pool+' 道候选及补缺题中选取 '+d.questions+' 题 · 含 '+d.pairs+' 组成对对照 · 复测 '+d.repeat+' 题'+(d.sourceRequests!=null?' · 查验 '+d.sourceRequests+' 个原页':'')+'</p>':'')+
+      (p.retries?.length?'<p>已自动重试 '+p.retries.length+' 次，计入总上限。</p>':'')+
+      (volume?'<p>'+esc((volume.run?'复用现有研究':'先完成六方向联合研究')+' · 目标约 '+volume.pages+' 页 · '+(volume.retrieval==='rerank'?'混合召回与重排':'本地检索'))+'</p><small>按原问取证，独立审校每章，按品牌设计图表并生成 PDF。不会触发新采集。</small>':'')+
       (reportLinks.length?actions(reportLinks.map(r=>link(path('reports/'+r.id+'/pdf'),esc(r.name))).join('')):'')+
       (row?.action==='start'&&estimate?'<details open><summary>'+esc(estimate.scope)+' · '+estimate.calls+' 次</summary>'+proposal.rows.map(x=>'<p>'+esc(x.text)+' · '+esc((proposal.matrix?.[x.id]||proposal.models).map(short).join(' / '))+'</p>').join('')+'</details>':'')+
       (row?.action==='manual'?'<p>'+esc(p.texts.join(' / '))+'</p>':'')+
@@ -119,7 +122,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
       (chain.length>1?'<p>连续授权范围　'+chain.map(x=>esc(x.title)+' '+x.calls+' 次').join(' → ')+'。输入变化或失败即停。</p>':'')+
       (p.warning?'<p>'+esc(p.warning)+'</p>':'')+
       ((p.choices||[]).length?'<details><summary>关联已在专业页实际完成的成果</summary><select id="plan-result">'+p.choices.slice().reverse().map(x=>'<option value="'+esc(x)+'">'+esc(s.manifests.find(m=>m.id===x)?.name||s.answers[x]?.code||row?.title)+' · '+esc(x.slice(-9))+'</option>').join('')+'</select></details>':'')+
-      (q?'<small>单步确认只执行本步。连续授权仅限上列步骤，费用以实际账单为准。</small>':'')+actions(buttons)+
+      (q?.reserve?'<small>上限含 '+q.reserve+' 次失败重试，按实际派发计费。</small>':q&&!cfg?'<small>单步确认只执行本步。连续授权仅限上列步骤，费用以实际账单为准。</small>':'')+actions(buttons)+
       '<div role="alert">'+esc(error())+'</div>';
   }
   function draw(force=false,chat){

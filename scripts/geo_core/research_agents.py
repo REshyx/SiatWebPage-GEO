@@ -55,9 +55,13 @@ def make_plan(g,s,r,j,log,book=None):
         data['editorialQuestion']=j['delivery']['focus']
     limit=(3,6,6)[j.get('delivery',{}).get('level',1)] if book else 4 if len(keys)==1 else 2
     prompt=PROTOCOL+'\n每个计划最多 %d 次本地查询。\n'%limit+dump(data)
+    prompt+='\n必须按此清单逐一生成计划。plans 的 key 值依次为 '+dump(list(duties))+'。严禁多写或遗漏。每个元素均含 key、非空 hypothesis 和非空 queries 数组。'
     obj=budgeted(g,j,log,prompt,'plan')
     plans={}
     checked(isinstance(obj.get('plans'),list),'未返回取证计划')
+    if book and s.get('v6') and len(obj['plans'])==1 and isinstance(obj['plans'][0],dict):
+        # This job has exactly one editorial duty and cannot affect another book.
+        obj['plans'][0]['key']=book
     for p in obj['plans']:
         k=p.get('key')
         checked(k in duties and k not in plans and isinstance(p.get('queries'),list)
@@ -235,7 +239,11 @@ def pack(s,r,keys,plan,book=None):
     data['tables']={}
     data['context']={}
     data['supplements']=[]
-    ceiling=MAX_CHARS['editor' if book else 'research']-(13000 if book else 2600)
+    if s.get('v6') and s.get('fieldChecks'):
+        from . import source_audit6
+        verified=source_audit6.current(s)
+        data['publicChecks']=[[x['code'],x['claim'],x['quote'],x['level'],x['why']] for x in verified['rows'][:8]]
+    ceiling=MAX_CHARS['editor' if book else 'research']-(15500 if book else 2600)
     def fits():
         return len(dump(data))<=ceiling
     while not fits():

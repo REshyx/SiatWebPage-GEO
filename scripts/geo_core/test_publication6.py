@@ -31,7 +31,7 @@ class Publishing(TestCase):
             self.assertEqual(briefing.requested(text),[])
 
     def test_no_data(self):
-        self.assertIsNone(briefing.direct(w,self.p,'生成提问洞察报告','chat','mock',''))
+        self.assertIsNone(briefing.direct(w,self.p,'不采集，请生成提问洞察报告','chat','mock',''))
         self.assertEqual(self.read()['cells'],[])
 
     @patch('geo_core.folio.available',return_value=True)

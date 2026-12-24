@@ -718,6 +718,8 @@ def drain(sid):
                     batch=[x for x in queue if x['kind']==j['kind'] and x['grant']==j['grant']][:3]
                 if j['kind']=='recallRead':
                     batch=[x for x in queue if x['kind']=='recallRead' and x['grant']==j['grant']][:3]
+                if j['kind']=='fieldPage':
+                    batch=[x for x in queue if x['kind']=='fieldPage' and x['grant']==j['grant']][:5]
                 if j['kind']=='geoJudge':
                     batch=[x for x in queue if x['kind']=='geoJudge' and x['grant']==j['grant']][:3]
                 if j['kind'] in standard.JOBS and director.blocked(s,j):
@@ -767,6 +769,7 @@ def drain(sid):
 
 def settle(sid,s,j):
     log={}
+    if j.get('failures'):log['previousError']=j['failures'][-1].get('error') or ''
     error=''
     result=None
     try:
@@ -797,6 +800,7 @@ def settle(sid,s,j):
         if error:
             job.update(state='failed',error=error)
             methods.failed(live,job,error)
+            if live.get('v6'):ps.planner.commission.retry(live,job)
         else:
             merge(c,live,job,result)
             job['state']='done'
@@ -808,6 +812,7 @@ def settle(sid,s,j):
 
 def execute(s,j,log):
     k=j['kind']
+    if k in ps.planner.commission.JOBS:return ps.planner.commission.execute(G,s,j,log)
     if k in press.JOBS:
         return press.execute(sys.modules[__name__],s,j,log)
     if k in board.JOBS:
@@ -876,6 +881,7 @@ def execute(s,j,log):
 
 def merge(c,s,j,r):
     kind=j['kind']
+    if kind in ps.planner.commission.JOBS:return ps.planner.commission.merge(s,j,r)
     if kind in press.JOBS:
         return press.merge(sys.modules[__name__],c,s,j,r)
     if kind in board.JOBS:
@@ -1030,6 +1036,7 @@ def view(p,sid,after=0,selection=None):
         if not s['attachments'] and s.get('source'):
             s['attachments']=[dict(name=s['source'],chars=len(s['material']),hash=s['sourceHash'])]
         s.pop('material')
+        for k in ('fieldSources','fieldChecks','fieldPairs'):s.pop(k,None)
         ps.scope.restore(s)
         if s['pool'] and not s.get('fromDemand') and not any(m.get('standard') for m in s['manifests']):
             s['simDefaults']=simulation.initial(s)

@@ -39,7 +39,7 @@ def composition(art,plan):
     layered=bool(re.search('堆叠|层叠|叠放|层理|地貌|地层|岩层|山脉|梯田|水纹|山峰|波纹|等高线|水流|流线|河流|流域|横截|岩纹|起伏|山峦',motif))
     projection='orbit' if radial else 'flow' if layered else art.get('projection','flow')
     # A continuous, dark line field reads best on warm paper. Reserve deep ink for the larger orbital plot.
-    paper=('dark' if plan else 'light') if projection=='orbit' else ('light' if plan else art.get('paper','light'))
+    paper=('dark' if plan else 'light') if projection=='orbit' else ('light' if plan else 'dark')
     return dict(art,projection=projection,paper=paper)
 
 def scene(s,art,plan):
@@ -53,7 +53,7 @@ def scene(s,art,plan):
             continue
         q=qmap[a['qid']]
         x=dict(qid=q['id'],q=q['text'],topic=q['intent'],code=ids[k],name=short(a['model']),model=a['model'],
-               named=q['named'],choice=choice(q),hit=s['brand'] in a['answer'],role=a['label'] if inquiry.valid(a) else '待核',
+               pair=q.get('pair'),factor=q.get('factor'),named=q['named'],choice=choice(q),hit=s['brand'] in a['answer'],role=a['label'] if inquiry.valid(a) else '待核',
                links=len(a['refs']),hosts={t['domain'] for t in a['refs'] if t.get('domain')},
                bound=any(t.get('start',-1)>=0 and t.get('via')!='text' and t.get('depth')=='cited' for t in a['refs']),
                repeat=a['kind']=='repeat',length=len(a['answer']),position=a['answer'].find(s['brand']))
@@ -77,7 +77,7 @@ def scene(s,art,plan):
     second=tone(colors[1],.40,.57)
     if art['projection']=='orbit' and not plan:second=tone(colors[2],.36,.47)
     if sum(abs(a-b) for a,b in zip(bytes.fromhex(primary),bytes.fromhex(second)))<115:
-        second='AB542D' if int(primary[0:2],16)<100 else '236861'
+        second='97462D' if int(primary[0:2],16)<100 else '236861'
     ink=mix(primary,'16161F',.68)
     return dict(first=allrows,records=records,groups=groups,platforms=platforms,primary=primary,secondary=second,
                 third=tone(colors[2],.38,.38),fourth=tone(colors[3],.42,.46),ink=ink,muted=mix(primary,'66646B',.78),
@@ -171,14 +171,15 @@ def cover(b,d,art):
         pct=ratios[i]
         x=L+6+(SPAN-12)*i/max(1,count-1)
         if orbit:
-            gap=min(.11,tau*.38/count)
+            gap=min(.34,tau*.385/count)
             b.arc(cx,cy,204,1,a-gap,a+gap,rule)
             if pct:b.arc(cx,cy,204,11*pct,a-gap,a+gap,accent)
             tx,ty=cx+225*cos(a),cy+225*sin(a)
             box=(tx-12,ty-12,tx+12,ty+12)
         else:
-            b.rect(x-2.4,611-26*pct,4.8,26*pct,accent)
-            b.rect(x-3,612,6,.55,rule)
+            width=min(11,max(4.2,SPAN/count*.35))
+            b.rect(x-width/2,611-26*pct,width,26*pct,accent)
+            b.rect(x-width/2,612,width,.65,rule)
             box=(x-4.5,583,x+4.5,670)
         b.map_links.append((box,chunk[0][0]['qid']))
         for j,m in enumerate(models):

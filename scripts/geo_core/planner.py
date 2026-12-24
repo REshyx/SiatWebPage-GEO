@@ -2,7 +2,7 @@
 from .study import checked, digest, now, dump
 from . import evidence_scope as scope
 import os,time
-from . import collection, publication, briefing
+from . import collection, publication, briefing, commission
 
 STEPS={
     'discover':('梳理业务','scope'), 'questions':('仿真、归纳与复核','pool'), 'manual':('登记指定问题','pool'),
@@ -85,6 +85,10 @@ def payload(w,s,plan):
     step=plan['steps'][plan['index']]
     a=step['action']
     args=dict(action=a,calls=0,selection=plan.get('selection',''))
+    if plan.get('commission') and a in ('framePairs','checkPages','simSave'):return args
+    if plan.get('commission') and a=='repeatSet':
+        ids=commission.repeats(s,plan)
+        return dict(args,ids=ids,previous={k:0 for k in ids},calls=len(ids),confirmed=True)
     if a=='manual':
         args.update(texts=plan['texts'],use=plan.get('use','指定'),models=s['models'])
     elif a=='discover':
@@ -165,6 +169,8 @@ def sync(s):
         if any(x['state'] in ('running','queued','unknown') for x in jobs):continue
         if any(x['state'] in ('failed','blocked','cancelled') and not x.get('replaced') for x in jobs):
             step['state']=plan['state']='需处理'
+            if plan.pop('mandate',None) or plan.get('reportCap'):
+                plan['warning']=next((x['error'] for x in jobs if x.get('error')),'本轮未完成')
             plan.pop('approval',None)
         else:
             step['outputs']=[x['id'] for x in jobs if x['state']=='done']
@@ -186,14 +192,20 @@ def sync(s):
 def finish(plan,step,state='完成'):
     step.update(state=state,ended=now())
     plan['index']+=1
+    if plan['index']==len(plan['steps']):plan.pop('mandate',None)
     if not any(x['position']==plan['index'] for x in plan.get('approval',{}).get('rows',[])):plan.pop('approval',None)
     plan['state']=('已完成' if all(x['state']=='完成' for x in plan['steps']) else '结束 · 有跳过项') if plan['index']==len(plan['steps']) else '待确认'
 
 
 def preview(w,s,plan):
+    cfg=plan.get('commission')
+    if cfg:
+        if plan['index'] or not commission.matches(s,plan):return
+        return dict(calls=cfg['cap'],models=cfg['models'],hash=digest([s['id'],plan['id'],cfg,plan['goal'],s['profileRev']]),action='commission')
     args=payload(w,s,plan)
     if not args:return
-    return dict(calls=args['calls'],publication=dict(books=args['books'],run=args['run'],pages=args['pages'],retrieval=args['retrieval']) if args.get('kind')=='volumes' else None,hash=digest([args,s['profileRev'],plan['index']]),
+    reserve=3 if args.get('kind')=='volumes' and any(m.get('fieldDesign') for m in s['manifests']) else 0
+    return dict(calls=args['calls']+reserve,reserve=reserve,publication=dict(books=args['books'],run=args['run'],pages=args['pages'],retrieval=args['retrieval']) if args.get('kind')=='volumes' else None,hash=digest([args,s['profileRev'],plan['index'],reserve]),
                 manifest=args.get('manifest'),scope=args.get('evidenceSeal',''),action=args['action'],
                 models=args.get('models') or [x for x in (args.get('writer'),args.get('judge')) if x])
 
@@ -214,12 +226,19 @@ def series(w,s,plan):
     return rows
 
 
+def choices(s,step):
+    if step['action']=='publishBooks':
+        title=briefing.flow.VOLUMES[step['book']].replace(' ','')
+        return [x['id'] for x in s.get('readings',[]) if x.get('standard','').replace(' ','')==title]
+    return products(s).get(step['action'],[])
+
+
 def show(w,s):
     for plan in s.get('plans',[]):
+        plan['used']=sum(bool(j.get('attempt'))+len(j.get('failures',[])) for j in s['cells'] if j.get('planId')==plan['id'] and not j.get('local'))
         if plan['index']>=len(plan['steps']):continue
         step=plan['steps'][plan['index']]
-        plan['choices']=products(s).get(step['action'],[])
-        plan['used']=sum(bool(j.get('attempt')) for j in s['cells'] if j.get('planId')==plan['id'])
+        plan['choices']=[] if plan.get('commission') else choices(s,step)
         if plan['state']!='待确认':continue
         try:
             local=dict(s)
@@ -232,18 +251,20 @@ def show(w,s):
             plan['warning']=str(error)[:120]
 
 
-def run(w,c,p,s,b):
+def run(w,c,p,s,b,automatic=False):
     plan=find(s,b['plan'])
     i=plan['index']
     checked(i==b.get('position') and i<len(plan['steps']),'计划已变更')
     step=plan['steps'][i]
     op=b['action']
     if op=='takeOver':
+        plan.pop('mandate',None)
         if plan['state']=='执行中':
             w.change(c,p,s,dict(action='pause'))
         plan.pop('approval',None)
         plan.update(state='已接管')
     elif op=='continuePlan':
+        checked(not plan.get('commission'),'自动报告接管后请使用专业页继续')
         checked(plan['state'] in ('已接管','需处理','待确认'),'请等待运行结束')
         w.guard_wave(s)
         reason=w.suite.line(b,'reason',300,True)
@@ -253,7 +274,7 @@ def run(w,c,p,s,b):
         else:
             key=b.get('output')
             s['outputCatalog']=w.ps.outputs.list_for(w,c,p,s)
-            checked(key in products(s)[step['action']],'请关联对应的实际成果，或明确跳过')
+            checked(key in choices(s,step),'请关联对应的实际成果，或明确跳过')
             if step['action'] in ('manual','simSave'):plan['manifest']=key
             if step['action']=='start':plan.update(wave=key,selection='')
             step.update(outputs=[key])
@@ -263,7 +284,17 @@ def run(w,c,p,s,b):
         checked(plan['state']=='待确认','此步骤已处理')
         scope.request(s,plan['selection'])
         args=payload(w,s,plan)
-        checked(args and b.get('confirmed') is True and b.get('hash')==preview(w,s,plan)['hash'],'预算或输入变化，请重新确认')
+        if automatic:
+            commission.guard(s,plan)
+            checked(args and plan['mandate']['actor']==s['_actor'],'自动步骤缺少输入或授权')
+        else:
+            q=preview(w,s,plan)
+            checked(q and args and b.get('confirmed') is True and b.get('hash')==q['hash'],'预算或输入变化，请重新确认')
+            if plan.get('commission'):
+                checked(i==0 and not b.get('chain'),'仅可确认全程预算')
+                commission.approve(s,plan,s['_actor'])
+            elif q.get('reserve'):
+                plan.update(reportCap=q['calls'],until=time.time()+86400)
         if b.get('chain'):
             rows=series(w,s,plan)
             checked(rows and b['chain']==rows,'连续授权的动作或额度已变化')
@@ -273,23 +304,31 @@ def run(w,c,p,s,b):
         s['_plan']=plan['id']
         if plan.get('wave') and args.get('evidenceSeal'):
             scope.select(c,s,dict(batches={plan['wave']:'primary'},originalProfile=True))
-        w.ps.reduce(w,c,p,s,args)
+        if plan.get('commission') and step['action'] in ('framePairs','checkPages','simSave'):
+            commission.custom(w,s,plan,step)
+        else:
+            w.ps.reduce(w,c,p,s,args)
         step.update(inputs=args,actor=s['_actor'],started=now())
         if step['action'] in ('manual','simSave'):
             plan['manifest']=s['manifests'][-1]['id']
         if len(s['grants'])>before:
-            for job in s['cells'][old:]:job['planId']=plan['id']
+            for job in s['cells'][old:]:
+                job['planId']=plan['id']
+                if step['action']=='repeatSet':job['batch']=0
+            if plan.get('commission'):
+                checked(commission.pending(s,plan)+len(plan.get('retries',[]))<=plan['commission']['cap'],'本步骤超出总授权')
             step.update(grant=s['taskId'],grants=[s['taskId']],state='执行中')
             plan['state']='执行中'
         else:
             s['outputCatalog']=w.ps.outputs.list_for(w,c,p,s)
-            step['outputs']=products(s).get(step['action'],[])[-1:]
+            step['outputs']=[plan['manifest']] if step['action']=='simSave' else products(s).get(step['action'],[])[-1:]
             finish(plan,step)
     plan['history'].append(dict(actor=s['_actor'],at=now(),action=op,position=i))
 
 
 def follow(w,p):
     """Resume only the exact operations authorized by the human. Stop at any changed input."""
+    commission.advance(w,p)
     while True:
         with w.db() as c:
             s=w.get(c,p.name)

@@ -22,9 +22,12 @@ def direct(w,p,message,chat,model,selection):
     with w.db() as c:
         s=w.get(c,p.name)
         scope.request(s,selection)
-        if not scope.current(s):
-            return
+        new=not scope.current(s)
     from . import planner
+    if new:
+        if len(books)!=1 or selection or re.search(r'不|禁止|仅用|只用|已有|限额|预算|只基于|指定|优先确认|先审|分步|[0-9一二三四五六七八九十百]+\s*(?:道|条|题|次|个问题|个平台)',message):
+            return
+        return planner.commission.proposal(w,p,message,chat,model,books[0])
     return planner.propose(w,p,dict(goal=message,steps=['publishBooks'],books=books),chat,model,message,selection)
 
 def brief(w,s,plan,selected):

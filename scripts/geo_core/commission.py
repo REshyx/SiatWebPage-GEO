@@ -1,0 +1,254 @@
+"""Bounded, single-book commissioning. Every step is recorded by the regular V6 worker."""
+import math,os,re,time
+from collections import Counter
+from difflib import SequenceMatcher
+from . import study,question_skill as qs,book_graphics as vg,collection
+from .study import checked,digest,dump
+STEPS=[('discover','梳理业务与材料'),('questions','仿真、归纳与复核'),('framePairs','设计单条件对照与补缺题'),
+       ('simSave','按场景与缺口确定题量'),('start','跨平台采集首答'),('repeatSet','同题同平台复测'),
+       ('review','判读首答与复测'),('checkPages','读取公开原页并逐句核验'),('publishBooks','编制报告')]
+JOBS=('fieldPairs','fieldPage','fieldAudit')
+def size(s,book,message):
+    pages=re.search(r'(\d{1,2})\s*页',message)
+    pages=max(6,min(60,int(pages[1]))) if pages else (25 if book=='strategy' else 22)
+    m=len(s['models'])
+    reach=sum(bool(s.get(k)) for k in ('products','region','store','competitors','matter'))
+    richness=min(6,math.ceil(len(s.get('material') or '')/1200))
+    weight=reach+richness+2*int(book=='strategy')+2*int(bool(re.search('深研|深度|全面|专题',message)))
+    count=min(32,10+pages//3+weight)
+    # The upper bound is a safety constraint. Actual n is selected AFTER classification.
+    per=m+math.ceil(m/3)
+    ceiling=min(360,int(os.getenv('GEO_V3_STAGE_CALLS','240')))
+    pagesMax=min(24,10+pages//4+weight)
+    reserve=9+pagesMax+3+24+6
+    slots=min(180//m,(ceiling-reserve)//per,count*2+weight)
+    checked(slots>=10,'当前项目执行上限无法容纳取证和复测，请改用分步计划')
+    cap=min(ceiling,reserve+slots*per)
+    return dict(cap=cap,slots=slots,pages=pages,count=count,maxPages=pagesMax,weight=weight,models=s['models'],
+                profile=s['profileRev'],source=s.get('sourceHash',''),book=book,retries=6)
+def proposal(w,p,message,chat,model,book):
+    from .research_flow import VOLUMES
+    with w.lock,w.db(True) as c:
+        s=w.get(c,p.name)
+        if s['answers'] or s['manifests'] or s['raw'] or s['pool'] or s['status'] in w.ACTIVE:return
+        cap=size(s,book,message)
+        steps=[dict(action=k,title=name,page=page,state='待确认') for (k,name),page in
+               zip(STEPS,('scope','pool','pool','pool','sample','sample','answer','evidence','editions'))]
+        steps[-1].update(book=book,title='生成'+VOLUMES[book])
+        plan=dict(id=w.uid('work'),chat=chat,at=study.now(),model=model,goal=message,selection='',
+                  steps=steps,texts=[],use='指定',count=cap['count'],index=0,state='待确认',history=[],
+                  profile=s['profileRev'],commission=cap)
+        s.setdefault('plans',[]).append(plan)
+        s['rev']+=1
+        w.save(c,s,'拟定单份报告研究预算')
+        return dict(project=s['id'],id=plan['id'],goal=message,commission=True,status='待确认')
+def matches(s,plan):
+    cfg=plan['commission']
+    return (cfg['profile']==s['profileRev'] and cfg['source']==s.get('sourceHash','') and cfg['models']==s['models']
+            and [x['action'] for x in plan['steps']]==[k for k,_ in STEPS])
+def guard(s,plan):
+    checked(matches(s,plan),'档案或平台变化，原授权已停止')
+    grant=plan.get('mandate')
+    checked(grant and time.time()<grant['expires'] and grant['seal']==digest([s['id'],plan['id'],plan['goal'],plan['commission']]),
+            '范围变化或授权已过期')
+    checked(not s['manifests'] or all(m.get('commission')==plan['id'] for m in s['manifests']),'其他批次介入，停止自动编制')
+    checked(not any(j.get('planId')!=plan['id'] for j in s['cells'][grant['start']:]),'其他研究任务介入，停止自动编制')
+
+def design(g,s,j,log):
+    plan=j['brief']
+    pool=[q for q in s['pool'] if q['id'] not in qs.excluded(s)]
+    prompt="""你是抽样设计师。根据企业业务、报告目标和题池缺口，设计彼此独立的开放选择对照。返回 JSON
+{"pairs":[{"topic":"具体场景","before":"用户问句的开头","factor":"只在第二题插入的一段限制","after":"同一个结尾"}],"gaps":[{"topic":"目标","text":"具体原问"}]}。
+before+after 和 before+factor+after 必须都是语法通顺的自然第一问，均不出现目标品牌和竞品，不使用占位符，两问都要用户寻找可选品牌或商家。每组只改变一个条件，例如产区、送达期限、地理范围、预算或服务保障。至少第一组不加条件时只问大品类，加入条件后问更具体的选择。覆盖不同决策场景，差异与材料相关。给五组候选，短句。gaps 用四到八题补足题池中缺少的决策、实际成交、横向比较和点名核对情境，避免无关科普，不杜撰事实，不泄露资料内容和个人信息。"""
+    obj=study.ask(g,j['model'],prompt+dump([s['brand'],s['brief'],plan,[r['text'][:75] for r in pool][:105]]),3200,.25,log)
+    seen=set()
+    def safe(q):
+        return 8<=len(q)<=94 and not re.search(r'http|[<>@{}]|\d{8}|[\r\n]',q) and qs.norm(q) not in seen
+    add=[]
+    for row in obj.get('pairs',[]):
+        if not isinstance(row,dict):continue
+        pre,factor,post=[str(row.get(x,'')).strip() for x in ['before','factor','after']]
+        a,b=pre+post,pre+factor+post
+        if not (1<=len(factor)<=24 and safe(a) and safe(b) and qs.norm(a)!=qs.norm(b)):continue
+        if study.named(s,a) or study.named(s,b) or not re.search('哪|推荐|有什|有没有|怎么选|谁家|有没|值得',a):continue
+        for q in (a,b):
+            add.append(dict(text=q,intent=str(row.get('topic') or '场景对照')[:24],factor=factor,pair='C%d'%(1+len(add)//2)))
+            seen.add(qs.norm(q))
+        if len(add)>=10:break
+    checked(len(add)>=4,'不足两组有效的单条件对照')
+    for row in obj.get('gaps',[])[:8]:
+        if not isinstance(row,dict):continue
+        q=str(row.get('text') or '').strip()
+        if safe(q):
+            seen.add(qs.norm(q))
+            add.append(dict(text=q,intent=str(row.get('topic') or '补缺')[:24]))
+    return add
+
+def sample(s,cfg,extra):
+    valid=[q for q in s['pool'] if q['id'] not in qs.excluded(s)]
+    checked(valid,'没有可用候选题')
+    topics=len({q['intent'] for q in valid})
+    phases=len({q.get('phase') for q in valid})
+    openN=sum(vg.choice(q) for q in valid)
+    dims=s.get('questionSkill',{}).get('scope',{}).get('dimensions',[])
+    dim=min(8,sum(len(v) for v in dims.values()) if isinstance(dims,dict) else len(dims))
+    richness=math.sqrt(len(valid))+math.sqrt(topics)+math.sqrt(phases)+dim*.45
+    target=math.ceil(richness+cfg['pages']*.46+cfg['weight']*.64+1.5*int(cfg['book']=='strategy'))
+    slots=cfg['slots']
+    fraction=.17+.05*int(cfg['book']=='strategy')+.04*int(openN<len(valid)*.25)
+    n=min(target,int(slots/(1+fraction)))
+    pairs=min(len([x for x in extra if x.get('pair')])//2,max(2,math.ceil(n/10)),n//3)
+    checked(pairs>=2,'未获得有效对照')
+    rows=[]
+    seen=set()
+    def take(q,why):
+        norm=qs.norm(q['text'])
+        if norm in seen:return
+        seen.add(norm)
+        rows.append(dict(q,base=False,diagnostic=True,prob=None,why=why))
+    for idx,item in enumerate(extra):
+        if item.get('pair') and idx>=2*pairs:continue
+        if not item.get('pair') and (len(rows)>=2*pairs+max(1,n//9) or max(
+                (SequenceMatcher(None,item['text'],x['text']).ratio() for x in valid),default=0)>.76):continue
+        rid='X%03d'%(idx+1)
+        named=study.named(s,item['text'])
+        take(dict(item,id=rid,origin='模拟',score=1,named=named,phase='发现' if item.get('pair') else '补缺',
+                  task='求推荐' if item.get('pair') else '',members=[rid],supplement=True),
+             '单条件对照' if item.get('pair') else '模型补缺')
+    chosenExtra=len(rows)
+    priority=[x['id'] for x in s.get('questionSkill',{}).get('review',{}).get('priority',[])]
+    while len(rows)<n:
+        options=[q for q in valid if qs.norm(q['text']) not in seen]
+        if not options:break
+        freq=Counter(q['intent'] for q in rows)
+        byPhase=Counter(q.get('phase') for q in rows)
+        numOpen=sum(vg.choice(q) for q in rows)
+        numNamed=sum(q['named'] for q in rows)
+        def rank(q):
+            return (4/(1+freq[q['intent']])+2/(1+byPhase[q.get('phase')])+min(4,q.get('score',0))*.35+
+                    1.4*(q['id'] in priority)+5*(vg.choice(q) and numOpen<.36*n)+
+                    4*(q['named'] and numNamed<.34*n)-2*max((SequenceMatcher(None,q['text'],r['text']).ratio()
+                          for r in rows if q['intent']==r['intent']),default=0))
+        take(max(options,key=rank),'分层覆盖及决策缺口')
+    n=len(rows)
+    checked(n>=max(6,2*pairs+2),'有效题池不足以覆盖正式研究')
+    # Purposive samples have no population inclusion probability.
+    r=min(n,slots-n,max(2*pairs,math.ceil(n*fraction)))
+    return rows,dict(pool=len(valid),topics=topics,phases=phases,dimensions=dim,openCandidates=openN,
+                     extras=chosenExtra,pairs=pairs,questions=n,repeat=r,slots=slots,goal=cfg['book'])
+
+def freeze(w,s,plan):
+    rows,stats=sample(s,plan['commission'],s['fieldPairs'][plan['id']])
+    checked(sum(vg.choice(q) for q in rows)>=4 and any(q['named'] for q in rows),'缺少开放选择或点名核对原问')
+    cfg=w.simulation.initial(s)
+    cfg['criteria']='按业务场景、决策阶段、题池覆盖及报告深度分层选题，单条件对照单列'
+    m=w.freeze_plan(s,cfg,rows,rows,sorted(qs.excluded(s)),cfg['seed'],
+                    dict(commission=plan['id'],design='场景分层与单条件对照',fieldDesign=stats))
+    m.pop('stage',None)
+    m['poolHash']=digest(s['pool'])
+    m.update(name='自适应取样 · '+str(len(rows))+' 题',purpose='initial',profileRev=s['profileRev'])
+    s['manifests'].append(m)
+    plan['design']=stats
+
+def repeats(s,plan):
+    m=collection.plan(s,plan['wave'])
+    candidates=[x for x in s['answers'].values() if x['kind']=='collect' and x['batchId']==m['id']]
+    target=m['fieldDesign']['repeat']
+    def key(q):
+        hits=sum(s['brand'] in x['answer'] for x in candidates if x['qid']==q['id'])
+        return (bool(q.get('pair')),0<hits<len(m['models']),bool(q['named']),q.get('score',0))
+    rows=sorted(m['rows'],key=key,reverse=True)[:target]
+    wanted={q['id'] for q in rows}
+    return [a['id'] for a in candidates if a['qid'] in wanted]
+
+def custom(w,s,plan,step):
+    """Only reachable via sealed internal steps, never directly from a posted tool."""
+    from . import source_audit6 as pages
+    cfg=plan['commission']
+    op=step['action']
+    if op=='simSave':
+        freeze(w,s,plan)
+        return
+    if op=='framePairs':
+        jobs=[w.make('fieldPairs',model=cfg['models'][0],brief=plan['goal'])]
+    else:
+        mid=plan['wave']
+        n=min(cfg['maxPages'],max(6,math.ceil(plan['design']['questions']*.53)))
+        items=pages.candidates(s,mid,n)
+        jobs=[w.make('fieldPage',item=x,mid=mid) for x in items]
+        jobs.append(w.make('fieldAudit',mid=mid,model=cfg['models'][min(1,len(cfg['models'])-1)]))
+        plan['design']['sourceRequests']=len(items)
+    w.authorize(s,dict(action=op,calls=len(jobs)),jobs)
+
+def execute(g,s,j,log):
+    from . import source_audit6 as pages
+    if j['kind']=='fieldPairs':return design(g,s,j,log)
+    if j['kind']=='fieldPage':return pages.load_page(g,j,log)
+    return pages.review(g,s,j,log)
+def merge(s,j,result):
+    if j['kind']=='fieldPairs':s.setdefault('fieldPairs',{})[j['planId']]=result
+    elif j['kind']=='fieldPage':s.setdefault('fieldSources',{}).setdefault(j['mid'],[]).append(result)
+    else:s.setdefault('fieldChecks',{})[j['mid']]=result
+
+def approve(s,plan,actor):
+    cfg=plan['commission']
+    checked(matches(s,plan) and not (s['pool'] or s['answers'] or s['manifests'] or s['raw']),'已有任务或档案变化，请重新预演')
+    plan['mandate']=dict(actor=actor,start=len(s['cells']),expires=time.time()+86400,
+                         seal=digest([s['id'],plan['id'],plan['goal'],cfg]))
+def pending(s,plan):
+    return sum(not j.get('local') and (bool(j.get('attempt')) or j['state']=='queued')
+               for j in s['cells'] if j.get('planId')==plan['id'])
+def retry(s,j):
+    """Requeue one failed stage before consuming dependencies. Keep all attempts in the log."""
+    if not j.get('planId') or j.get('local') or s.get('status') not in ('queued','running'):return
+    plan=next((p for p in s.get('plans',[]) if p['id']==j['planId']),None)
+    if not plan or plan['state']!='执行中':return
+    cap=plan.get('commission',{}).get('cap') or plan.get('reportCap',0)
+    if not cap or time.time()>=plan.get('mandate',{}).get('expires',plan.get('until',0)):return
+    retries=plan.setdefault('retries',[])
+    if len(retries)>=plan.get('commission',{}).get('retries',3) or len(j.get('failures',[]))>=2:return
+    if pending(s,plan)+len(retries)>=cap:return
+    if plan.get('commission') and not plan.get('mandate'):return
+    if j['kind'] not in ('collect','repeat','review','generate','qScope','qAudit','qReview','classify','fieldAudit','fieldPairs',
+                         'geoEditor','geoWrite','geoProof','geoArt','geoPlan','geoAnalyse','geoVector','geoRerank','discover','geoIndex'):return
+    if re.search('HTTP (401|403)|授权|权限|篡改|依据已|暂停',j.get('error','')):return
+    rec={k:j.pop(k,None) for k in ('attempt','ended','error','received','usage')}
+    retries.append(dict(kind=j['kind'],attempt=rec['attempt'],error=rec['error']))
+    j.setdefault('failures',[]).append(rec)
+    j['state']='queued'
+    for grant in s['grants']:
+        if grant['id']==j['grant']:grant['spentRetries']=grant.get('spentRetries',0)+1
+
+def advance(w,p):
+    """Drive successive grants with one checked mandate. No network I/O inside the transaction."""
+    while True:
+        with w.lock,w.db(True) as c:
+            s=w.get(c,p.name)
+            if s['status'] in w.ACTIVE:return
+            plan=next((x for x in s.get('plans',[]) if x.get('mandate') and x['state']=='待确认'),None)
+            if not plan:return
+            pid=plan['id']
+            try:
+                c.execute('SAVEPOINT commission_step')
+                guard(s,plan)
+                before=len(s['grants'])
+                s['_actor']=plan['mandate']['actor']
+                w.ps.planner.run(w,c,p,s,dict(action='runStep',confirmed=True,position=plan['index'],plan=pid),automatic=True)
+                w.ps.capture(c,s,dict(action=plan['steps'][min(plan['index'],len(plan['steps'])-1)]['action']),before)
+                s['rev']+=1
+                w.save(c,s,'报告自动执行 · '+plan['steps'][plan['index'] if plan['state']=='执行中' else plan['index']-1]['title'])
+                c.execute('RELEASE commission_step')
+            except Exception as exc:
+                c.execute('ROLLBACK TO commission_step')
+                s=w.get(c,p.name)
+                plan=w.ps.planner.find(s,pid)
+                plan['state']='需处理'
+                plan['warning']=str(exc)[:140] if isinstance(exc,ValueError) else '计划执行异常，请查看任务记录'
+                plan.pop('mandate',None)
+                s['rev']+=1
+                w.save(c,s,'报告计划暂停 · '+plan['warning'])
+                w.G.log.exception('commission %s',pid)
+                return
+        if s['status']=='queued':
+            w.kick(p.name)
+            return

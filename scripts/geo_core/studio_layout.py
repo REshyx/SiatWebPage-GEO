@@ -13,7 +13,7 @@ def role(x):
     return '待核' if x['role']=='待核' else x['role']
 
 class Issue(f.Book):
-    contents_limit=23
+    contents_limit=25
     compact_contents=True
 
     def label(self,x,y,t,*args,**kwargs):
@@ -196,11 +196,11 @@ def chapter(b,s,row,tag,i,show):
 
 def landscape(b,xs):
     d=b.d
-    ts=list(dict.fromkeys(x['topic'] for x in xs))[:10]
+    ts=[k for k,n in Counter(x['topic'] for x in xs).most_common(10)]
     names=d['platforms']
     w=264/max(1,len(names))
     y=b.figure('同一主题下，各平台有多少份首答写出品牌全名',
-               '每个圆点代表一份首答，实心为出现全名。超过八份时只列计数。各格分母按实际收到的首答计算。',34+30*len(ts))
+               '按首答数列出最多十个主题。每点代表一份首答，实心为出现全名。各格超过八份时列计数。',34+30*len(ts))
     for i,m in enumerate(names):
         b.label(R-264+i*w,y,f.shorten(m,w-4,10),10,d['primary'],True)
     for j,topic in enumerate(ts):
@@ -300,7 +300,7 @@ def answers(b):
 def trial_decision(d,text,item):
     """Escalating from model visibility alone to a costly business change is unsupported."""
     label=item['decision']
-    if not re.search('诉讼|维权|法律|下架|线下渠道|铺货|联名|终止合作|关闭|撤店|停产|停业|起诉|撤市|索赔|销毁',label):
+    if not re.search('诉讼|维权|法律|下架|线下渠道|铺货|联名|终止合作|关闭|撤店|停产|停业|起诉|撤市|索赔|销毁|全面|无效|全部转|三轮',label):
         return label
     scores=[]
     for row in text['sections']:
@@ -342,6 +342,12 @@ def evidence_title(d,text):
     return text['title']
 
 def matched_pair(d):
+    from .field_layout import paired
+    pairs=paired(d)
+    if pairs:
+        def delta(gs):return abs(sum(x['hit'] for x in gs[0])-sum(x['hit'] for x in gs[1]))
+        best=max(pairs,key=delta)
+        return best if delta(best) else ''
     from difflib import SequenceMatcher
     groups=[g for g in d['groups'] if g[0]['choice']]
     if len(groups)<2:return ''
@@ -359,12 +365,12 @@ def matching(d):
     pair=matched_pair(d)
     if not pair:return ''
     a,c=pair
-    return '“%s”有 %d 份首答写出全名。“%s”有 %d 份写出全名。两题各有 %d 份首答，按相同平台配对。下一轮只改动题面中不同的条件，并固定平台和检索设置，检验这种差异能否重复出现。'%(
+    return '“%s”有 %d 份首答写出全名。“%s”有 %d 份写出全名。两题各有 %d 份首答，按相同平台配对。对照时还要看复测能否保持同一方向。单次变化不足以判断具体原因。'%(
         a[0]['q'],sum(x['hit'] for x in a),c[0]['q'],sum(x['hit'] for x in c),len(a))
 
 def roadmap(b,t):
     d=b.d
-    items=(t.get('agenda') or []) if d['plan'] else guides(d,t)
+    items=t.get('agenda') or ([] if d['plan'] else guides(d,t))
     if len(items)<2:return
     qmap={g[0]['qid']:g[0]['q'] for g in d['groups']}
     items=[x for x in items if x['question'] in qmap]
@@ -394,10 +400,11 @@ def contrasts(d):
     ranked=sorted(groups.items(),key=lambda kv:(-sum(x['hit'] for x in kv[1])/len(kv[1]),-len(kv[1])))
     if len(ranked)<2:return ''
     first=ranked[0]
-    last=max(ranked[1:],key=lambda kv:len(kv[1]))
+    last=min(ranked[1:],key=lambda kv:(sum(x['hit'] for x in kv[1])/len(kv[1]),-len(kv[1])))
     def line(k,xs):
         return '“%s”的 %d 份首答中有 %d 份写出品牌全名'%(k,len(xs),sum(x['hit'] for x in xs))
-    return '只看开放选择题，'+line(*first)+'，'+line(*last)+'。题目条件和样本量不同，这组差异值得用同题改写继续检验。'
+    equal=sum(x['hit'] for x in first[1])*len(last[1])==sum(x['hit'] for x in last[1])*len(first[1])
+    return '只看开放选择题，'+line(*first)+'，'+line(*last)+('。两组出现比例相同，仍要分别核对所处位置和推荐理由。' if equal else '。题目条件不同，还需用单条件对照和复测检验。')
 
 def chart_page(b,r,k):
     d=b.d
@@ -498,6 +505,8 @@ def render(s,r,book,draft):
     if proof:checked(proof['after']==digest(text),'审校后正文发生变化')
     stamp=now()
     title=research_flow.VOLUMES[book]
+    from . import field_layout,source_audit6
+    audit=source_audit6.current(s)
     d=vg.scene(s,art,book=='strategy')
     checked(d['first'] and len(d['first'])==r['first'],'首答范围变化，请更新研究')
     local=dict(s,bycode={c:s['answers'][k] for k,c in vg.publication.codes(s).items()})
@@ -512,6 +521,8 @@ def render(s,r,book,draft):
         opening(b,text,r)
         if d['plan']:roadmap(b,text)
         comparison(b,text)
+        field_layout.pair_page(b,s)
+        field_layout.checks(b,audit)
         order=['strategy','evidence','recall','special','behavior','roles'] if d['plan'] else ['behavior','recall','roles','special','evidence','strategy']
         allowed=[k for k in order if k in r['keys'] and (k!='special' or d['pairs'])]
         count=min(len(allowed),max(1,focus-6-len(rows)))
@@ -526,10 +537,11 @@ def render(s,r,book,draft):
             chapter(b,local,row,tags[row['key']],i,size<710)
         for k in schedule[len(rows)]:chart_page(b,r,k)
         if not d['plan']:roadmap(b,text)
+        field_layout.pilot(b,text)
         decisions(b,s,text,r)
         appendix(b,d)
         return b
     html,pdf=f.publish(compose)
-    return dict(layout='research-v2',composition='feature-3',delivery=cfg,title=title,at=stamp,research=r,article=text,
+    return dict(layout='research-v2',composition='feature-4',sourceAudit=audit,fieldDesign=s['manifests'][-1].get('fieldDesign'),delivery=cfg,title=title,at=stamp,research=r,article=text,
                 artwork=art,proof=proof,stats=dict(first=r['first'],valid=r['valid'],repeat=r['repeat']),
                 evidence=dict(r['examples'],**text['evidence']),pages=len(b.pages),figures=b.fig),html,pdf

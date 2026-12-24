@@ -372,6 +372,11 @@ def draw(book):
                 _,x,y,r,b,num=op
                 pdf.linkRect('','p'+str(num),(x,H-b,r,H-y),relative=0,thickness=0)
                 html.append(f'<a href="#p{num}"><rect x="{x}" y="{y}" width="{r-x}" height="{b-y}" fill="transparent"/></a>')
+            elif op[0]=='url':
+                _,x,y,r,b,url=op
+                if url.startswith(('https://','http://')) and not any(ord(c)<32 for c in url):
+                    pdf.linkURL(url,(x,H-b,r,H-y),relative=0,thickness=0)
+                    html.append(f'<a href="{escape(url,quote=True)}" target="_blank" rel="noopener noreferrer"><rect x="{x}" y="{y}" width="{r-x}" height="{b-y}" fill="transparent"/></a>')
             elif op[0]=='text':
                 _,x,y,t,sz,color,bold=op
                 name=face(t,bold)
