@@ -312,3 +312,13 @@ class Verification(TestCase):
             s['brand']='更新'
             self.assertFalse(inquiry.matcher(s)(dict(hash=h,keys=['roles'])))
 
+
+    def test_book_prompt_keys(self):
+        from . import research_book as rb
+        with patch.object(rb.agents,'pack',return_value=({}, {}, {})),patch.object(rb.agents,'budgeted',side_effect=RuntimeError('capture')) as ask:
+            with self.assertRaisesRegex(RuntimeError,'capture'):
+                rb.write(None,{},dict(keys=['roles','evidence']),dict(book='strategy'),{}, {})
+            prompt=ask.call_args.args[3]
+            self.assertIn('"keys":["roles","evidence"]',prompt)
+            self.assertNotIn('"所选方向键"',prompt)
+

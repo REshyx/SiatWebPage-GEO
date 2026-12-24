@@ -40,6 +40,9 @@ def write(g,s,r,j,log,plan):
 "sections":[{"key":"所选方向键","title":"具体判断","body":"约二百字的证据和业务情境","contrast":"约二百字，差异、原因与相反解释",
 "next":"约二百字，可操作示例、验收与改向条件","refs":["E01","E02"]}],"close":"约一百六十字，判断优先级与下一轮验证条件"}。
 synthesis 使用至少两条不同证据（只有一条时除外），所有正文段落必须提供新信息。"""
+    allowed=dump(r['keys'])
+    prompt=prompt.replace('["两个或更多所选方向键，单方向研究填一个"]',allowed).replace('"所选方向键"',dump(r['keys'][0]))
+    prompt+='本次合法方向键为 '+allowed+'。synthesis.keys 原样填写这个数组。每个 sections 的 key 只能选一个数组成员，所有成员都必须至少有一章。不要填分册名、中文方向名或取证计划名。'
     if j.get('delivery'):
         cfg=j['delivery']
         data['editorialQuestion']=cfg['focus']
@@ -51,7 +54,8 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
     out={k:paragraph(obj,k,'总览',{},36 if k=='title' else 450) for k in ('title','lead','basis','close')}
     x=checked(obj.get('synthesis'),'缺少总编复核')
     axes=x.get('keys')
-    checked(isinstance(axes,list) and len(set(axes))>=1+int(cross) and set(axes)<=set(r['keys']),'总编需核对所选研究方向')
+    checked(isinstance(axes,list) and all(isinstance(a,str) for a in axes) and len(set(axes))>=1+int(cross)
+            and set(axes)<=set(r['keys']),'总编未正确引用所选方向 '+allowed)
     syn=dict(keys=axes,title=paragraph(x,'title','综合',seen,42),refs=agents.check_refs(x,seen),
              **{k:paragraph(x,k,'综合',seen) for k in ('argument','rival','test')})
     checked(len(syn['refs'])>=min(2,len(seen)) and sum(len(syn[k]) for k in ('argument','rival','test'))>=280,
@@ -61,6 +65,7 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
     checked(isinstance(sections,list) and 1<=len(sections)<=12,'报告章节数量不符')
     for idx,row in enumerate(sections,1):
         where='第%d章'%idx
+        checked(row.get('key') in r['keys'],where+' 未标明对应方向 '+allowed)
         section=dict(key=row['key'],title=paragraph(row,'title',where,seen,42),refs=agents.check_refs(row,seen),
                      **{k:paragraph(row,k,where,seen) for k in ('body','contrast','next')})
         lengths=[len(section[k]) for k in ('body','contrast','next')]
