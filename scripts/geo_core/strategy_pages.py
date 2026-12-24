@@ -82,21 +82,49 @@ def acceptance(b,s,t):
         ('撤回或返工','取消或需重新处理的交易笔数，除以同组可追踪的交易笔数。','核对发生日期与责任边界，无法归因时延长观察。')],[94,212,SPAN-306])
     b.note('以上为拟议的记录方式。先确定可追踪的环节，缺少凭据和分母时留空并报告缺失数。模型复测、选择试验和真实经营分开记录，不合并为总分。')
 
+def investment_lens(d,k):
+    """A recommendation on each graph must refer to an actual decision under consideration."""
+    actions=d.get('investmentAgenda')
+    if not actions or k not in ('recall','special','roles'):return
+    groups={g[0]['qid']:g for g in d['groups']}
+    choices=[(a,groups[a['question']]) for a in actions if a.get('question') in groups]
+    if not choices:return
+    if k=='recall':
+        item,g=choices[0]
+        n=sum(x['role']=='明确推荐' for x in g)
+        base=sum(x['role']!='待核' for x in g)
+        return ('试点前要核对哪些推荐理由','“%s”对应的原问%s。%d 份首答中能判断角色的有 %d 份，其中明确推荐 %d 份。'%(item['name'],'已指名品牌' if g[0]['named'] else '未指名品牌',len(g),base,n),
+           '请%s回查该题回答里出现的适用条件，能回到原件的理由才进入试验材料。'%item['owner'],
+           '题面指名品牌时，出现名称不足以说明自然入选。验证新增曝光要另看未点名问题。',g)
+    if k=='special':
+        paired={x['code']:y for x,y in d['pairs']}
+        item,g=min(choices,key=lambda row:sum(x['code'] in paired for x in row[1]))
+        tested=[x for x in g if x['code'] in paired]
+        changed=sum(x['role']!=paired[x['code']]['role'] for x in tested)
+        return ('追加投入前，先复查哪道原问','“%s”有 %d 份首答，其中 %d 份有可比复测，角色变化 %d 份。下图同时列出其他原问的变动。'%(item['name'],len(g),len(tested),changed),
+           '请%s优先补齐这道题的同条件复测，检索通道与首次不同的结果另列。'%item['owner'] if len(tested)<len(g) else '请%s核对同题两次所引来源，查明条件、对象和期限是否一致。'%item['owner'],
+           '若更换来源后关键说法也改变，先暂停引用该说法，取得原件后再判断投入。',g)
+    item,g=next(((a,g) for a,g in choices if not g[0]['named']),choices[0])
+    n=sum(x['hit'] for x in g)
+    return ('备选材料要与谁比较','“%s”对应的 %d 份首答中，写出全名的有 %d 份。下图列出全批样本中可回查的位置，试点应另按原问比对。'%(item['name'],len(g),n),
+        '请%s记录同一道原问中最先出现的替代办法，比较两种办法各自需要的凭据。'%item['owner'],
+        '若用户在看到品牌之前就已改选，先核对决定发生在哪一步，再决定是否投入名称展示。',g)
+
 def controls(b,t):
     d=b.d
-    from .field_layout import paired
+    from .field_layout import paired,twins as same_route
     groups=paired(d)
     if not groups:return
     b.section_start('投入假设','限制条件改变后，是否值得追加投入')
     b.lead('先检查同一平台的回答是否改变，再决定要不要把这项条件放进真实选择测试。方向相反的回答要保留，不能用平均差抵消。')
     rows=[]
     for a,c in groups:
-        twins=[(x,y) for x in a for y in c if x['model']==y['model'] and x.get('alternate')==y.get('alternate')]
+        twins=list(same_route(a,c))
         plus=sum(y['hit'] and not x['hit'] for x,y in twins)
         minus=sum(x['hit'] and not y['hit'] for x,y in twins)
-        rows.append((c[0]['factor'],str(len(twins)),str(plus),str(minus),'核查相反结果' if plus and minus else '先查遗漏原因' if minus else '验证新增提及' if plus else '另查实际取舍'))
+        rows.append((c[0]['factor'].strip(' ，,。；;、：:'),str(len(twins)),str(plus),str(minus),'核查相反结果' if plus and minus else '先查遗漏原因' if minus else '验证新增提及' if plus else '另查实际取舍'))
     table(b,('加入的条件','配对','新增','消失','下一步'),rows,[172,54,54,54,SPAN-334])
-    b.note('新增和消失只统计写出品牌全名的变化。未出现变化的条件仍可能影响真实购买，不能仅据此否定。')
+    b.note('只比较同平台同通道且完整的首答。新增和消失只统计写出品牌全名的变化。未出现变化的条件仍可能影响真实购买，不能仅据此否定。')
     b.sub('优先验证的分歧')
     b.para(t['synthesis']['argument'],11.8,19.8,after=8)
     b.sub('怎样推翻这项判断')

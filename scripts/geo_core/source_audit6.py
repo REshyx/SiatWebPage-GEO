@@ -57,6 +57,7 @@ def load_page(g,j,log):
 def readable(text,minimum=6):
     if not isinstance(text,str) or re.search(r'[\x00-\x08\x0b-\x0c\x0e-\x1f\ufffd]',text):return False
     t=re.sub(r'\s+', '',text)
+    if re.search(r'[a-zA-Z0-9_+/=]{38,}',text) and not re.search(r'[\u3400-\u9fff]',text):return False
     return len(re.findall(r'[\w\u3400-\u9fff]',t))>=minimum and not re.fullmatch(
         r'(?:数据来源|返回首页|上一页|下一页|免责声明|版权所有|联系(?:我们|方式)|点击查看更多|扫码查看详情|网页加载中|更多精彩内容)[：:。 …]*',t)
 
@@ -175,6 +176,9 @@ def review(g,s,j,log):
             verdict,why='待核','网页节选未锁定同一品牌，须先比对主体和适用条件。'
         if verdict=='支持' and s['brand'] in claim and s['brand'] not in quote:
             verdict,why='部分支持','原页提到本品牌，但摘录未写出全名，需连同上下文核对适用范围。'
+        if verdict in ('支持','部分支持') and scope!='双边提到本品牌':
+            if re.search(r'证实|证明了|确认了|完全吻合|完全一致|属实|已验证',why):
+                why='两段文字有对应信息，但摘录未同时写出目标全名。须核对主体与适用条件。'
         found[k]=dict(scopeCheck=scope,aid=x['aid'],question=q,claim=claim,quote=quote,level=verdict,why=why.strip()[:86],
                       domain=x['domain'],located=x['pos']>=0,url=x['url'],hash=x['hash'],at=x['at'],model=j['model'])
     log.update(eligible=len(docs),confirmed=len(found))

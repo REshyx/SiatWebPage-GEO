@@ -262,7 +262,7 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
             q=questions[agenda[0]['question']]
             issues=pilot_issues(pilot,brief,q) if pilot else ['试点缺少可验证的动作']
             pilot=case.trial(s,q,pilot,issues)
-            out['rationale']=case.rationale(reply)
+            out['rationale']=case.decision_reasons(reply,agenda,s,questions)
             agenda[0]['action']=pilot['deliverable']
             out['close']='先在“'+agenda[0]['name']+'”上做小范围选择试验。'+(out['rationale'].get('defer') or '在参与者能够据此作出选择前，暂缓扩大投入。').rstrip('。')+'。'+pilot['stop']
         if pairRows:checked(pilot,'pilot 需含简洁的 deliverable、entry、event、source、guard 字段并保留中文标点')
@@ -290,6 +290,7 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
         if value!=out['title']:
             out['title']=value
             edits[0].append('verifiedHeading')
+    if pairRows:checked(case.safe_fields(out),'成文中残留写作要求，请用当前原问和可核实材料完成相应段落')
     scopeAudit=claim_audit.confirm(out,s,j['book']) if pairRows else {}
     if r.get('workbenchVersion'):
         from .assurance import evaluate

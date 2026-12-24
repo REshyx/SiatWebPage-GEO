@@ -55,7 +55,11 @@ class Issue(f.Book):
 def opening(b,t,r):
     d=b.d
     b.section_start('决策摘要' if d['plan'] else '核心发现',evidence_title(d,t))
-    b.lead(t['lead'] if d['plan'] else matching(d) or t['lead'])
+    if d['plan'] and t.get('agenda'):
+        # Action comes from the selected pilot. All counts below are recomputed from the graph.
+        item=t['agenda'][0]
+        b.lead('建议由'+item['owner']+'先验证“'+item['name']+'”。先核实对应原件，再观察真实选择是否改变。模型列入候选的次数与实际成交要分开核对。')
+    else:b.lead(matching(d) or t['lead'])
     pools=defaultdict(list)
     for x in d['first']:
         pools['点名询问' if x['named'] else '开放选择' if x['choice'] else '其他未点名'].append(x)
@@ -284,11 +288,14 @@ def ranks(b,rows):
             b.rect(xx,yy+3,n*132/largest,8,d['secondary'] if j==2 else d['primary'])
             b.label(xx+141,yy,str(n),10.6,d['ink'],True)
 
+def position_groups(d):
+    # Align the first exact occurrence within each raw response, on a shared scale.
+    return sorted(d['groups'],key=lambda g:(not any(x['hit'] for x in g),g[0]['named'],
+                  -len({x['hit'] for x in g}),-sum(x['links'] for x in g)))[:3]
+
 def answers(b):
     d=b.d
-    # Align the first exact occurrence within each raw response, on a shared scale.
-    groups=sorted(d['groups'],key=lambda g:(not any(x['hit'] for x in g),g[0]['named'],
-                  -len({x['hit'] for x in g}),-sum(x['links'] for x in g)))[:3]
+    groups=position_groups(d)
     maximum=max(1,max(x['length'] for g in groups for x in g))
     y=b.figure('读到哪里，才第一次看见品牌','每条线的长度对应首答字数，圆点标记品牌全名首次出现的位置。优先展示同题有差异的问法。',sum(30+20*len(g) for g in groups)+8)
     for g in groups:
@@ -341,27 +348,27 @@ def focus_heading(d):
     """Name the changed condition, never interpret lexical appearances as recommendations."""
     if d.get('plan'):return ''
     from .commission import one_change
-    from .field_layout import paired
+    from .field_layout import paired,twins
     candidates=[]
     for a,b in paired(d):
         phrase=(b[0].get('factor') or '').strip(' ，,。')
         if not phrase or len(phrase)>13 or not one_change(phrase) or phrase not in b[0]['q']:continue
         if not all(x['choice'] for x in a+b) or len(a)!=len(b) or len(a)<2:continue
         if len({x['model'] for x in a})!=len(a):continue
+        valid=list(twins(a,b))
+        if len(valid)<2:continue
+        a,b=zip(*valid)
         n,m=sum(x['hit'] for x in a),sum(x['hit'] for x in b)
         if n==m:continue
         candidates.append((abs(m-n),len(a),phrase,n,m))
     if not candidates:
         opened=[x for x in d.get('first',[]) if x['choice']]
         if len(opened)>=6 and not any(x['hit'] for x in opened):
-            pair=next((b for a,b in paired(d) if all(x['choice'] for x in a+b) and
-                       (b[0].get('factor') or '') in b[0]['q'] and 0<len(b[0].get('factor') or '')<=13 and one_change(b[0]['factor'])),None)
-            if pair:
-                d['coverEvidence']='开放选择共 %d 份首答，写出全名的有 0 份。只统计本轮模拟回答。'%len(opened)
-                return '加上“%s”，首答仍未写出全名'%pair[0]['factor']
+            d['coverEvidence']='仅统计本轮模拟问法，不能据此推断真实顾客的品牌认知。'
+            return '%d 份开放选择首答均未写出品牌全名'%len(opened)
         return ''
     _,size,phrase,n,m=max(candidates,key=lambda row:row[0])
-    d['coverEvidence']='每题 %d 份首答，写出全名的由 %d 份变为 %d 份。按同一平台配对，只计全名。'%(size,n,m)
+    d['coverEvidence']='每题 %d 份首答，写出全名的由 %d 份变为 %d 份。仅计同平台、同通道的完整首答。'%(size,n,m)
     return '加上“%s”，更多首答写出全名'%phrase if m>n else '加上“%s”，写出全名的首答减少'%phrase
 
 def evidence_title(d,text):
@@ -383,9 +390,11 @@ def evidence_title(d,text):
     return text['title']
 
 def matched_pair(d):
-    from .field_layout import paired
+    from .field_layout import paired,twins
     pairs=paired(d)
     if pairs:
+        pairs=[tuple(zip(*t)) for a,b in pairs if len(t:=list(twins(a,b)))>=2]
+        if not pairs:return ''
         def delta(gs):return abs(sum(x['hit'] for x in gs[0])-sum(x['hit'] for x in gs[1]))
         best=max(pairs,key=delta)
         return best if delta(best) else ''
@@ -468,6 +477,24 @@ def chart_page(b,r,k):
             noteAlways={k1:v for k1,v in note.items() if not isinstance(v,str) or not risk(v,profile)}
             if lead and risk(lead,profile):lead=factline(profile)+role_summary(profile)
         else:noteAlways=note
+        if k=='recall':
+            from .claim_audit import recall_caption
+            lead=recall_caption(d['first'])
+            noteAlways=dict(counter='题面点名只看是否指明研究对象。限定地区或品类依然可能属于未点名。全名按文字匹配，候选和推荐按回答角色统计。',
+                action='从附录回查同一道原问的各平台原答。列入备选时，另查是否给出了优先选择该对象的理由。')
+        if k=='roles':
+            shown=position_groups(d)
+            lines=[x for g in shown for x in g]
+            hits=[x for x in lines if x['hit']]
+            lead='图中 %d 道原问有 %d 道在题面指明品牌。%d 份首答中，%d 份写出全名。'%(len(shown),sum(bool(g[0]['named']) for g in shown),len(lines),len(hits))
+            if hits:
+                first=min(hits,key=lambda x:x['position'])
+                lead+='其中最靠前的一处是 %s，首次写出全名前已有 %d 个字符。'%(first['code'],first['position'])
+            noteAlways=dict(counter='图中按原问分组，只有同一题面下的位置可以直接对照。首答很长时，较早出现也可能只是复述题面。',
+                action='检查圆点附近的原句，记录同段有哪些替代选项，是否给出了选择其中一项的理由。')
+        if lens:
+            _,lead,counter,action,focus=lens
+            noteAlways=dict(counter=counter,action=action)
         if lead:b.para(lead,12.2*z,21*z,after=14)
         if k=='behavior':landscape(b,d['first'])
         elif k=='recall':ranks(b,d['first'])
@@ -478,6 +505,7 @@ def chart_page(b,r,k):
             groups=sorted(d['groups'],key=lambda g:(not g[0]['choice'],not any(x['hit'] for x in g),-sum(not x['bound'] for x in g)))
             matrix(b,groups[:8],'同题首答中可定位的引用','bound')
         summary=fnd['summary']
+        if lens:summary='试点原问　'+focus[0]['q']
         if k=='behavior':
             summary='按全部原问计数。本次各主题的题量反映研究覆盖范围，不能当作用户搜索热度。'
         if k=='strategy':
@@ -487,8 +515,10 @@ def chart_page(b,r,k):
             b.para(noteAlways['counter'],11.4*z,19.7*z,after=9)
         if noteAlways.get('action'):
             b.para(noteAlways['action'],11.4*z,19.7*z,after=9)
-        b.note('　'.join(note.get('refs',[])))
-    feature(b,'图解   /   '+fnd['name'],labels[k],body)
+        b.note('　'.join(x['code'] for x in focus) if lens else '　'.join(note.get('refs',[])))
+    from .strategy_pages import investment_lens
+    lens=investment_lens(d,k)
+    feature(b,'投入评估' if lens else '图解   /   '+fnd['name'],lens[0] if lens else labels[k],body)
 
 def decisions(b,s,t,r):
     d=b.d
@@ -527,7 +557,7 @@ def decisions(b,s,t,r):
         pages=[row for row in facts['pages'] if row[1] in ('部分支持','不能证明','冲突','支持') and 0<len(row[4])<=105]
         if pages and not fields:
             code,level,_,_,why=pages[0]
-            b.para('核对原件时先查 '+code+' 对应的说法。网页比对为“'+level+'”。'+why.rstrip('。')+'。',11.6,19.6,after=9)
+            b.para('先查 '+code+' 所引原页。两段文字的对应程度为“'+level+'”。还需确认材料是否指向同一主体、同一产品或服务，以及当前适用条件。',11.6,19.6,after=9)
     b.sub('下一次复查')
     axes=[x for x in r['notes'] if x['key'] in ('strategy','special','behavior')]
     if axes:
@@ -605,6 +635,7 @@ def render(s,r,book,draft,preview=None):
         from . import strategy_pages as sp
         if d['plan']:roadmap(b,text)
         if strategy:
+            d['investmentAgenda']=text['agenda']
             sp.priorities(b,s,text)
             sp.controls(b,text)
             sp.dossier(b,s,text,audit)

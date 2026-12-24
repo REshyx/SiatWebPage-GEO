@@ -17,6 +17,12 @@ STYLES={
     'mineral':('light','F8F7EF','103D3E','B55221','1F706E',['135758','B55221','35757A','6C8874']),
     'linen':('light','FBF6EF','262938','B34624','236A78',['176571','A84C28','B34E26','206879'])}
 
+def voted_score(base,critic,position,sibling):
+    # House style can break close calls, never compensate a failed readability grade.
+    weakest=min(critic[k] for k in ('contrast','clarity','balance','identity'))
+    passed=weakest>=7 and critic['mean']>=8
+    return 2*critic['mean']+.3*(1-position)+.025*base-.15*int(sibling)-3*int(not passed)-max(0,7-weakest)
+
 def select_style(art,projection,plan,source,loop):
     if not art.get('palette'):return dict(art,projection=projection,paper=art.get('paper','light'))
     preferred=('nocturne' if plan else 'linen') if loop and not source else 'mineral' if source else ''
@@ -60,9 +66,8 @@ def cover_candidates(b,d,art):
         if critic:
             order=b.critic.get('order',[])
             position=order.index(name) if name in order else 1
-            fit=.8 if (d['plan'] and proof['paper']=='dark') or (not d['plan'] and proof['paper']=='light') else 0
-            score=.18*score+1.65*critic['mean']+fit+.6*(1-position)-max(0,7-min(critic['contrast'],critic['clarity']))*2
-        if name==getattr(b,'otherEdition',None):penalty+=2.4
+            score=voted_score(score,critic,position,name==getattr(b,'otherEdition',None))
+        elif name==getattr(b,'otherEdition',None):penalty+=.15
         proofs.append((score-penalty,proof,gallery))
     _,win,gallery=max(proofs,key=lambda v:v[0])
     art.update(edition=win['edition'],projection=win['projection'],paper=win['paper'],

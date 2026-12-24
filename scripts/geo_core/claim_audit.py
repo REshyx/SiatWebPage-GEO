@@ -28,9 +28,22 @@ def role_summary(p):
 def factline(p):
     return '开放选择的 %d 份首答中，%d 份写出了品牌全名。'%(p['opened'],len(p['openHits']))
 
+def recall_caption(first):
+    """Use the same records, name flag and valid role as the plotted bars."""
+    parts=[]
+    for named in (False,True):
+        group=[r for r in first if bool(r['named'])==named]
+        if not group:continue
+        n=Counter(r['role'] for r in group)
+        parts.append('%s的 %d 份首答中，%d 份写出全名，%d 份仅提及，%d 份列为候选，%d 份明确推荐。'%(
+            '题面指名品牌' if named else '题面未指名品牌',len(group),sum(r['hit'] for r in group),
+            n['提及'],n['候选'],n['明确推荐']))
+    return ''.join(parts)
+
 def risk(t,p):
     if p['controls'] and re.search(r'(?:缺少|没有|并无|尚未|未做|未设|未开展)[^，。]{0,9}(?:单变量|单条件|对照实验)',t):return '对照遗漏'
     if p['openHits'] and re.search(r'仅在.{0,28}(?:出现|提及|进入|入选)|只在.{0,24}(?:出现|列出|候选)|只有.{0,30}才|唯一(?:条件|入口|路径)|非.{1,8}不可|(?:开放|未点名|不点名)(?:选择|问|选购|组|题|首答|推荐|中|里|均|从|时|完全|全部|都|未出现过){0,8}(?:缺席|未见|未提及|没有出现|未出现)',t):return '排他判断'
+    if p['named'] and not p['named'].get('候选') and re.search(r'(?<![未不])点名(?![^，。]{0,3}(?:地域|地区|产区|类别|品类))[^。；]{0,32}(?:列为候选|进入候选|列入候选|列作候选)',t):return '角色遗漏'
     if p['named'] and set(p['named'])-{'提及'} and re.search('点名[^。]{0,24}(?:仅被提及|只被提及|均为提及|都是提及|均只提及|全部提及)',t):return '角色遗漏'
     if re.search('(?:地址|资质|能力|认证|产地|来源|承诺|时效|品质|资格|许可|服务|履约).{0,5}(?:有证|属实|已经证实|已确认|已获证实|已核实)|(?:网页|原页|材料|官网).{0,5}(?:证实|确认了|已证明)',t) and not re.search('无法|未能|未获|尚未|不能|不足以|待核',t):return '依据不足'
     if re.search('(?:我们|我司|本店|本公司|品牌方|承诺|保证|可享|可免费|一律|答[：:])[^。]{0,26}(?:免费|赔付|保修|退换|承接|送达|可退|退款|保证|无条件|包换|全额|次|小时)',t) and not re.search('不能|不可|未核|尚未|不得|未见|不应|无法|不能说明|不代表',t):return '未核承诺'

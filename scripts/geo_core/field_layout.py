@@ -13,6 +13,14 @@ def paired(d):
            if len(gs)==2 and {x['model'] for x in gs[0]}=={x['model'] for x in gs[1]}]
     return pairs
 
+def twins(a,z):
+    by_model={v['model']:v for v in z}
+    for x in a:
+        y=by_model.get(x['model'])
+        if y and not x.get('truncated') and not y.get('truncated') and all(x.get(key)==y.get(key)
+                for key in ('alternate','provider','mode','protocol','searchMode')):
+            yield x,y
+
 def pair_page(b,s):
     d=b.d
     pairs=paired(d)
@@ -21,7 +29,7 @@ def pair_page(b,s):
     again={x['code']:y for x,y in d.get('literalPairs',d['pairs'])}
     counts=Counter()
     for a,z in pairs:
-        for x,y in zip(a,z):
+        for x,y in twins(a,z):
             rx,ry=again.get(x['code']),again.get(y['code'])
             delta=int(y['hit'])-int(x['hit'])
             counts['all']+=1
@@ -33,17 +41,18 @@ def pair_page(b,s):
     from .commission import one_change
     bundled=any(not one_change(x[0]['factor']) for x,y in pairs)
     b.section_start('问法对照','加上限制后，品牌会出现吗' if bundled else '问法只加一个条件，品牌会出现吗')
-    b.lead('逐平台对照 %d 组首答。加条件后有 %d 组从未写出全名变为写出，%d 组反向变化。%d 组的两题都有可比复测，其中 %d 组在两轮中出现同方向变化。'%tuple(counts[k] for k in ('all','up','down','tested','stable')))
+    b.lead('剔除通道不同或截断的回答后，逐平台对照 %d 组首答。加条件后有 %d 组从未写出全名变为写出，%d 组反向变化。%d 组的两题都有可比复测，其中 %d 组在两轮中出现同方向变化。'%tuple(counts[k] for k in ('all','up','down','tested','stable')))
     n=len(pairs)
     ht=min(115,368/n)
-    y=b.figure('同一平台的首答与复测','左点为首答，右点为复测。实心表示写出全名，空心表示未写出，短横表示无可比记录。仅按相同平台、搜索方式与完整原答检查字面出现，角色判读另计。',26+ht*n)
+    y=b.figure('同一平台的首答与复测','左点为首答，右点为复测。实心表示写出全名，空心表示未写出，短横表示无可比复测，“异”表示通道不同或原答不完整，整对不计。角色判读另计。',26+ht*n)
     for i,name in enumerate(d['platforms']):
         b.label(R-145+i*53,y,f.shorten(name,48,9.6),9.6,d['primary'],True)
     b.label(L,y,'条件与两道原问',10,d['muted'],True)
     for i,(aa,zz) in enumerate(pairs):
         line=y+25+i*ht
         b.rect(L,line-4,SPAN,.6,d['line'])
-        b.label(L,line+3,'%02d    加入“%s”'%(i+1,aa[0]['factor']),10.6,d['secondary'],True)
+        b.label(L,line+3,'%02d    加入“%s”'%(i+1,aa[0]['factor'].strip(' ，,。；;、：:')),10.6,d['secondary'],True)
+        comparable={x['model'] for x,_ in twins(aa,zz)}
         for j,g in enumerate((aa,zz)):
             yy=line+ht*(.29+.31*j)
             size=10.5
@@ -55,6 +64,9 @@ def pair_page(b,s):
             else:b.label(L,yy,f.shorten(g[0]['q'],SPAN-158,size),size,d['ink'])
             for x in g:
                 xx=R-137+53*d['platforms'].index(x['name'])
+                if x['model'] not in comparable:
+                    b.label(xx-3,yy,'异',9,d['muted'])
+                    continue
                 for pos,row in enumerate([x,again.get(x['code'])]):
                     cx=xx+pos*13
                     co=d['secondary' if j else 'primary']

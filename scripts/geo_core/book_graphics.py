@@ -57,6 +57,7 @@ def scene(s,art,plan):
             continue
         q=qmap[a['qid']]
         x=dict(qid=q['id'],q=q['text'],topic=q['intent'],code=ids[k],name=short(a['model']),model=a['model'],
+               provider=a.get('provider'),mode=a.get('mode'),protocol=a.get('protocol'),truncated=a.get('truncated'),searchMode=a.get('searchMode'),
                alternate=a.get('alternate'),pair=q.get('pair'),factor=q.get('factor'),named=q['named'],choice=choice(q),hit=s['brand'] in a['answer'],role=a['label'] if inquiry.valid(a) else '待核',
                links=len(a['refs']),hosts={t['domain'] for t in a['refs'] if t.get('domain')},
                bound=any(t.get('start',-1)>=0 and t.get('via')!='text' and t.get('depth')=='cited' for t in a['refs']),

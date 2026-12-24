@@ -74,7 +74,7 @@ def critique_prompt(book):
         '按标题与小字号图例清晰度、线条与背景的有效对比、行业辨识度、版心留白四项评分。各项零到十分，逐项独立判断。'
         '不能因底色深就判断清楚，注意暗部消失、曲线粘连、色点喧宾夺主。每项评价引用一个可见细节。'
         '严格只返回五行纯文本，使用英文竖线分隔，不要表头。前三行每行六列，依次为候选号A或B或C、四个阿拉伯数字分数、中文短评。'
-        '第四行三列，首列P，第二列仅填density、hierarchy、contrast、none中的一个，第三列指出内页最薄弱的位置与原因。'
+        '第四行三列，首列P，第二列仅填density、hierarchy、contrast、none中的一个，第三列以实际内页的阿拉伯页码开头，再写最薄弱位置与原因。A、B、C仅代表封面，不能用于内页。'
         '第五行两列，首列R，第二列把三个字母按最适合到最不适合排成三个连续大写字母。')
 
 def inspect(g,s,r,j,draft,log):
@@ -96,10 +96,23 @@ def inspect(g,s,r,j,draft,log):
         content=result['choices'][0]['message']['content']
         log.update(usage=result.get('usage'))
         verdict=ballots(content,keys)
+        reference=re.search(r'\d+',verdict['assessment'])
+        checked(reference and int(reference[0]) in {i+1 for i in indices},'内页评价未指向实际抽样页')
         return dict(verdict,state='reviewed',model=j['model'],proofHash=log['proofHash'],samplePages=[i+1 for i in indices])
     except Exception as exc:
         # A degraded audit remains visible and cannot earn a pass.
         return dict(state='unavailable',model=j.get('model'),error=type(exc).__name__,scores={})
+
+def label_contrast(ops):
+    from .preflight import contrast
+    boxes=[]
+    for op in ops:
+        if op[0]=='box' and op[4]>3:
+            boxes.append(op)
+        if op[0]!='text' or not 62<op[2]<774 or len(op[3].strip())<4:continue
+        x,y=op[1]+op[4]*.4,op[2]+op[4]*.5
+        color=next((bg for _,left,top,w,h,bg in reversed(boxes) if left<=x<left+w and top<=y<top+h),'FFFFFF')
+        yield contrast(op[5],color)
 
 def page_checks(book,visual,critic,style):
     from .preflight import contrast
@@ -107,8 +120,7 @@ def page_checks(book,visual,critic,style):
     for i,(name,ops) in enumerate(book.pages,1):
         labels=[x for x in ops if x[0]=='text' and x[3].strip()]
         body=[x for x in labels if 62<x[2]<774]
-        bg=next((x[5] for x in ops if x[0]=='box' and x[3]>580 and x[4]>830),'FFFFFF')
-        contrast_min=min([contrast(x[5],bg) for x in body if len(x[3])>3]+[21])
+        contrast_min=min(label_contrast(ops),default=21)
         chars=sum(len(x[3]) for x in body)
         flags=[]
         if i in visual['sparse']:flags.append('检查留白')

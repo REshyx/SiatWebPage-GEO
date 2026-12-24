@@ -70,11 +70,35 @@ GUIDE='''
 '''
 EXPERIMENT='''
 策略首项必须是一次小规模现场选择试验。企业尚未核实真实渠道与交易流程，禁止假定存在网页、下单入口和业务系统。只做两版材料的对照测试，核实原件后才能试用。只改变一个有决策价值的条件，次要投入分别说明暂缓理由。pilot.entry 为试验材料的名称，如用行业术语命名的对照说明。event 写受试者在试验中可以观察到的一项具体选择，用动宾短语。source 只写为这次试验新建的人工观察表名称。guard 写一项用户误解或履约风险，不能用系统性能。deliverable 写核对原件并向参与者询问选择的步骤，不得提供模拟商家答复。不得许诺服务、假定顾客已购买或填写占位语。不得追加第二个验收标准。每项内容都要具体到第一道原问。
-另外输出 rationale 对象 {"reason":"结合首项与次项的证据说明先后，七十字内","defer":"暂缓哪项开支以及何时再考虑，六十字内","counter":"能推翻首选的另一种解释，五十字内","check":"试点前对照哪一条原始记录，五十字内"}。'''
+另外输出 rationale 对象，必须写出面向决策人的成文内容。每项不超过七十字。reason 引用首项与次项的实际发现，说明谁先做以及为什么。defer 写出暂缓的具体方向与恢复条件。counter 给出一个可以观察到的反例。check 写明负责人与原始材料。四个值不得照抄本说明、字数或字段定义。'''
+
+def placeholder(t):
+    return isinstance(t,str) and bool(re.search(
+        r'(?:[零一二三四五六七八九十百两0-9]+(?:个)?字(?:以?内|左右|以内)|只填(?:写)?原问题号|暂缓哪项开支|能推翻首选的另一种解释|试点前对照哪一条原始记录|结合首项与次项的证据说明先后|(?:请在此|此处填|待填[写入])|^用户误解或履约风险[。 ]*$)',t))
+
+def safe_fields(obj):
+    if isinstance(obj,dict):return all(safe_fields(v) for v in obj.values())
+    if isinstance(obj,(tuple,list)):return all(safe_fields(v) for v in obj)
+    return not placeholder(obj)
+
 def rationale(reply):
     raw=reply.get('rationale') or {}
     if not isinstance(raw,dict):return {}
-    return {k:short(raw.get(k),104) for k in ('reason','defer','counter','check')}
+    return {k:short(raw.get(k),104) for k in ('reason','defer','counter','check') if not placeholder(raw.get(k))}
+
+def decision_reasons(reply,agenda,s,questions):
+    # Keep a rejected model template out of both the priority page and the closing memo.
+    data=rationale(reply)
+    first=agenda[0]
+    next_name=agenda[1]['name'] if len(agenda)>1 else '其他试点'
+    row=matching(s,questions[first['question']])
+    doc=row.get('record') if fit(questions[first['question']],row)>0 else ''
+    facts=[x for x in s['answers'].values() if x.get('kind')=='collect' and x['qid']==first['question']]
+    defaults=dict(reason='“%s”对应的 %d 份首答中有 %d 份写出全名。先核实这道题的适用条件，现有样本不足以认定它比“%s”收益更高'%(first['name'],len(facts),sum(s['brand'] in x['answer'] for x in facts),next_name),
+        defer='暂缓向“%s”扩大投入，待两项都有可核对的记录后，再按受影响人数与处理成本排序'%next_name,
+        counter='若实际咨询更多涉及“%s”，且处理成本更低，应先试该项'%next_name,
+        check='请%s调阅%s，核实当时答复与最终结果是否相符'%(first['owner'],doc or '与“'+first['name']+'”有关的匿名咨询记录'))
+    return {k:data.get(k) or v for k,v in defaults.items()}
 
 def trial(s,q,pilot,issues):
     """Insufficient operational evidence leads to a proposed observation, never an invented transaction."""
@@ -86,6 +110,7 @@ def trial(s,q,pilot,issues):
         own=fit(sample,row)
         if not own and max(fit(sample,r) for r in sectors(s))>=5:
             issues=issues+['示范转向另一项业务情境']
+    if pilot and not safe_fields(pilot):issues=issues+['试验计划含未填写的说明']
     if issues or not pilot:
         record=row.get('record') if fit(q,row)>0 else ''
         pilot=dict(entry='现场选择说明',source='现场选择记录表',event='选出符合条件的方案并说明依据',
