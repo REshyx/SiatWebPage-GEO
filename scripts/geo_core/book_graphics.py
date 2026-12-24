@@ -30,7 +30,7 @@ def dot(b,x,y,r,c):
     b.arc(x,y,r,r,0,tau,c)
 
 def clean(s):
-    return re.sub(r'[\U00010000-\U0010ffff\u200d\ufe0f\u2600-\u27ff\u2b50\u2b55\u2b1b\u2b1c\x00-\x08]+','',str(s))
+    return re.sub(r'[\U00010000-\U0010ffff\u200b-\u200f\ufeff\ufe0f\u2600-\u27ff\u2b50\u2b55\u2b1b\u2b1c\x00-\x08]+','',str(s))
 
 def composition(art,plan,business=''):
     """Lock the chart frame to the chosen physical motion, even on a contradictory model enum."""
@@ -137,7 +137,7 @@ def cover(b,d,art):
     ratios=[sum(x['bound' if plan else 'hit'] for g in chunk for x in g)/sum(map(len,chunk)) for chunk in bins]
     if orbit:
         cx,cy=W/2,428
-        steps=102 if night else 112
+        steps=86 if night else 112
         for k in range(steps+1):
             u=k/steps
             pts=[]
@@ -155,16 +155,16 @@ def cover(b,d,art):
                 radius=max(22,min(190,radius))
                 x,y=cos(a),sin(a)
                 pts.append((cx+x*radius,cy+y*radius))
-                width=.54+.56*(.5+.5*cos(tau*5*t+9*u))
+                width=(.43 if night else .54)+(.38 if night else .56)*(.5+.5*cos(tau*5*t+9*u))
                 outer.append((cx+x*(radius+width),cy+y*(radius+width)))
             color=mix(tone(d['third'],.68,.71),tone(pc,.71,.65),u) if night else mix(tone(art['palette'][0],.38,.42),tone(ac,.38,.5),u)
             if art.get('edition')=='nocturne':
-                color=mix('478BFF','56EEEA',.5+.5*cos(7*u+.42))
+                color=mix('5AA4FF','59FBFA',.5+.5*cos(7*u+.42))
                 color=mix(color,'C4F5FF',.24*u)
             b.polygon(pts+outer[::-1],mix(paper,color,.54+.42*u) if k%18 else mix(paper,ink,.72))
     else:
         # Terrain is a non-quantitative scaffold. Every bar and dot below it has a shared scale.
-        dot(b,97 if plan else 498,218,17,accent)
+        dot(b,192 if plan else 498,218,17,accent)
         for k in range(91):
             u=k/90
             pts=[]
@@ -185,7 +185,7 @@ def cover(b,d,art):
                 pts.append((z*W,y))
             color=mix(cool,ink,.68*u) if plan else mix(tone(art['palette'][2],.48,.35),ink,u)
             if art.get('edition')=='mineral':
-                color=mix('489C91','103C44',u)
+                color=mix('489C91','073847' if plan else '103C44',u**.8 if plan else u)
             b.polygon(pts+[(x,y+.62+.72*u) for x,y in pts[::-1]],mix(paper,color,.45+.55*u))
     for i,chunk in enumerate(bins):
         a=i*tau/count-tau/4
@@ -218,7 +218,9 @@ def cover(b,d,art):
     while size>14 and f.measure(headline,size,True)>SPAN:size-=.5
     b.label(L,696,f.shorten(headline,SPAN,size,True),size,ink,True)
     guide=('外环厚度' if orbit else '短柱高度')+'表示'+('可定位引用' if plan else '写出全名')+'的首答占比。'+('每组最多 %d 题，点表示组内是否出现。'%step if step>1 else '每组对应一道原问，数字为附录顺序。')
-    b.label(L,733,f.shorten(guide,SPAN,10),10,ink)
+    if d.get('coverEvidence'):
+        b.label(L,721,d['coverEvidence'],10.5,ink,True)
+    b.label(L,737 if d.get('coverEvidence') else 733,f.shorten(guide,SPAN,10),10,ink)
     b.rect(L,760,SPAN,.55,rule)
     dot(b,L+4,784,3.6,accent)
     b.label(L+15,776,'出现全名',10,ink)

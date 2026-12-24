@@ -125,14 +125,17 @@ def record(s,rid,snap):
     failures=sorted({j['kind'] for j in jobs})
     s.setdefault('qualityHistory',[]).append(dict(report=rid,version=REV,at=snap['at'],review=audit,defects=failures,
         scope=s.get('_scope',{}).get('id',''),run=snap['research']['id'],book=snap['title']))
+    basis=inquiry.fingerprint(s)
     for gap in audit['evidence']['gaps']:
         key=digest([s.get('_business'),gap])
-        prior=next((x for x in s.get('requests',[]) if x.get('autoKey')==key and x['state']=='待核对'),None)
-        if prior and prior.get('scope')==s.get('_scope',{}).get('id'):
-            prior.setdefault('related',[]).append(rid)
+        prior=next((x for x in s.get('requests',[]) if x.get('autoKey')==key and x['state']=='待核对' and x.get('evidenceBasis')==basis),None)
+        if prior:
+            if rid!=prior['source']['id'] and rid not in prior.setdefault('related',[]):prior['related'].append(rid)
+            prior.setdefault('reportScopes',{})[rid]=s.get('_scope',{}).get('id','')
             outputs.inspect_gap(s,prior)
             continue
-        item=dict(gap,id='gap-'+digest([key,rid])[:24],autoKey=key,at=now(),creator='system',budget=0,
+        item=dict(gap,id='gap-'+digest([key,rid])[:24],autoKey=key,at=now(),creator='system',budget=0,evidenceBasis=basis,
+              reportScopes={rid:s.get('_scope',{}).get('id','')},
               source=dict(id=rid,title=snap['title'],kind='报告'),section='成品复核',scope=s.get('_scope',{}).get('id',''),
               state='待核对',route=outputs.ROUTES[gap['reason']],profile=s['profileRev'],
               heads=s.get('blackboard',{}).get('heads',{}).copy())

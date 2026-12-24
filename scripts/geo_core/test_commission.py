@@ -127,6 +127,42 @@ class Commission(TestCase):
         with patch.object(audit,'PAGE_SECONDS',.01),patch.object(audit.specialist,'read_page',side_effect=lambda *a:time.sleep(.1)):
             self.assertEqual(audit.load_page(None,j,{})['status'],'单页等待超时')
 
+    def test_no_leading_interview(self):
+        from .book_review import neutral_interview
+        from .book_graphics import clean
+        it=dict(action='是否因为价格而放弃？',decision='需上线查询系统')
+        neutral_interview(it,dict(text='哪家收费合理？'),'品牌')
+        self.assertNotIn('放弃',it['action'])
+        self.assertIn('总价',it['action'])
+        self.assertEqual(clean('甲\u200b乙'),'甲乙')
+    def test_roadmap_keeps_real_metric(self):
+        from .studio_layout import trial_decision
+        item=dict(question='q',decision='看已核对地址比例，出现无效地址时撤回。')
+        draft=dict(agenda=[item],pilot=dict(event='已核对地址',metric='已核对地址比例'))
+        self.assertEqual(trial_decision(dict(plan=True),draft,item),item['decision'])
+    def test_business_basis(self):
+        from .book_review import pilot_issues,assignment
+        self.assertNotIn('提交有效预约',assignment('strategy'))
+        p=dict(entry='介绍页',source='预约日志',event='提交有效预约',deliverable='会议接待条件')
+        self.assertEqual(len(pilot_issues(p,'包装饮用水','餐饮接待有哪些选择')),2)
+        self.assertFalse(pilot_issues(dict(p,deliverable='预约取件时段'),'提供预约取件','可上门取件吗'))
+    def test_changed_condition(self):
+        from .studio_layout import focus_heading
+        def rows(cond):
+            return [dict(q='要'+cond+'的水',pair='p',factor='整箱',model=m,choice=True,hit=bool(cond)) for m in 'abc']
+        d=dict(groups=[rows(''),rows('整箱')])
+        self.assertIn('整箱',focus_heading(d))
+        self.assertIn('0 份变为 3 份',d['coverEvidence'])
+        d['groups'][1].pop()
+        self.assertFalse(focus_heading(d))
+    def test_retry_waits_within_grant(self):
+        old=dict(kind='collect',grant='g',planId='p',state='queued',failures=[{}])
+        fresh=dict(old,failures=[])
+        later=dict(fresh,grant='h')
+        s=dict(cells=[old,fresh,later])
+        self.assertEqual(w.next_queue(s),[fresh,old,later])
+        self.assertEqual(s['cells'][0],old)
+
     def test_cover_language(self):
         from .book_graphics import composition
         art=dict(projection='flow',motif='包装轮廓')

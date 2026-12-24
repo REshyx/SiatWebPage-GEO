@@ -304,6 +304,9 @@ def trial_decision(d,text,item):
     """Escalating from model visibility alone to a costly business change is unsupported."""
     label=item['decision']
     if not d['plan']:return label
+    pilot=text.get('pilot') or {}
+    if text.get('agenda') and item==text['agenda'][0] and pilot.get('event') and pilot['event'] in label and pilot['event'] in pilot.get('metric',''):
+        return label
     if not re.search('诉讼|维权|法律|下架|线下渠道|铺货|联名|终止合作|关闭|撤店|停产|停业|起诉|撤市|索赔|销毁|全面|无效|全部转|三轮',label):
         return label
     scores=[]
@@ -332,7 +335,36 @@ def guides(d,text):
         if len(result)==3:break
     return result
 
+def focus_heading(d):
+    """Name the changed condition, never interpret lexical appearances as recommendations."""
+    if d.get('plan'):return ''
+    from .commission import one_change
+    from .field_layout import paired
+    candidates=[]
+    for a,b in paired(d):
+        phrase=(b[0].get('factor') or '').strip(' ，,。')
+        if not phrase or len(phrase)>13 or not one_change(phrase) or phrase not in b[0]['q']:continue
+        if not all(x['choice'] for x in a+b) or len(a)!=len(b) or len(a)<2:continue
+        if len({x['model'] for x in a})!=len(a):continue
+        n,m=sum(x['hit'] for x in a),sum(x['hit'] for x in b)
+        if n==m:continue
+        candidates.append((abs(m-n),len(a),phrase,n,m))
+    if not candidates:
+        opened=[x for x in d.get('first',[]) if x['choice']]
+        if len(opened)>=6 and not any(x['hit'] for x in opened):
+            pair=next((b for a,b in paired(d) if all(x['choice'] for x in a+b) and
+                       (b[0].get('factor') or '') in b[0]['q'] and 0<len(b[0].get('factor') or '')<=13 and one_change(b[0]['factor'])),None)
+            if pair:
+                d['coverEvidence']='开放选择共 %d 份首答，写出全名的有 0 份。只统计本轮模拟回答。'%len(opened)
+                return '加上“%s”，首答仍未写出全名'%pair[0]['factor']
+        return ''
+    _,size,phrase,n,m=max(candidates,key=lambda row:row[0])
+    d['coverEvidence']='每题 %d 份首答，写出全名的由 %d 份变为 %d 份。按同一平台配对，只计全名。'%(size,n,m)
+    return '加上“%s”，更多首答写出全名'%phrase if m>n else '加上“%s”，写出全名的首答减少'%phrase
+
 def evidence_title(d,text):
+    focus=focus_heading(d)
+    if focus:return focus
     if any(x.get('pair') for x in d['first']):
         group=[x for x in d['first'] if x['choice']]
         return book_review.verified_heading(text['title'],'strategy' if d['plan'] else 'insight',len(group),sum(x['hit'] for x in group))
@@ -463,6 +495,21 @@ def decisions(b,s,t,r):
     else:
         b.sub('证据边界')
         b.para('本次未登记独立核验的企业事实。模型回答可以用于比较说法和发现问题，涉及产品、服务或交易条件的表述应先取得企业依据。')
+        fields={}
+        for src in s.get('sourceCopies',[]):
+            for line in src['text'].splitlines():
+                key,_,value=line.partition(' ')
+                if key in src.get('fields',[]) and key in ('customer_faq','core_products') and 5<=len(value)<=94 and not re.search(r'@|[0-9]{7}|https?://',value):
+                    fields.setdefault(key,set()).add(value)
+        if fields and all(len(values)==1 for values in fields.values()):
+            for key,label in [('core_products','调研表所列业务'),('customer_faq','调研表记录的顾客问题')]:
+                if key in fields:
+                    b.para(label+'　'+next(iter(fields[key])).strip(),11.4,18.8,after=6)
+            b.note('以上为企业提供的材料。具体承诺须回查对应产品或服务规则、适用范围和有效日期。')
+        pages=[row for row in facts['pages'] if row[1] in ('部分支持','不能证明','冲突','支持') and 0<len(row[4])<=105]
+        if pages and not fields:
+            code,level,_,_,why=pages[0]
+            b.para('核对原件时先查 '+code+' 对应的说法。网页比对为“'+level+'”。'+why.rstrip('。')+'。',11.6,19.6,after=9)
     b.sub('下一次复查')
     axes=[x for x in r['notes'] if x['key'] in ('strategy','special','behavior')]
     if axes:
@@ -559,7 +606,7 @@ def render(s,r,book,draft):
     pins=[k for k in pins if k in s.get('blackboard',{}).get('versions',{})]
     issues=assurance.evaluate(s,r,text,book) if r.get('workbenchVersion') else []
     checked(not issues,'成品核对未通过，'+ '、'.join(issues))
-    quality=dict(coverProofs=art.get('proofs',[]),regression=issues,pilot=text.get('pilot'),version=assurance.REV,visual=visual,evidence=evidence,checksHash=digest(audit['rows']),
+    quality=dict(editorial='6.1.2',coverTitle=b.subtitle,coverProofs=art.get('proofs',[]),regression=issues,pilot=text.get('pilot'),version=assurance.REV,visual=visual,evidence=evidence,checksHash=digest(audit['rows']),
                  chosen=art.get('edition',''),candidates=art.get('candidates',{}),checks=len(audit['rows']))
     return dict(quality=quality,pinned=pins,layout='research-v2',composition='feature-4',sourceAudit=audit,fieldDesign=s['manifests'][-1].get('fieldDesign'),delivery=cfg,title=title,at=stamp,research=r,article=text,
                 artwork=art,proof=proof,stats=dict(first=r['first'],valid=r['valid'],repeat=r['repeat']),

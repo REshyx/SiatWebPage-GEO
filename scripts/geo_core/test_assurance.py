@@ -30,6 +30,21 @@ class DeliveryChecks(TestCase):
             c=deepcopy(b);c['_scope'][field]=['changed']
             self.assertNotEqual(iq.fingerprint(a),iq.fingerprint(c),field)
 
+    def test_two_titles_one_open_request(self):
+        self.one()
+        s=self.scoped('研究范围')
+        gap=dict(keyword=s['brand'],reason='资料',text='核实资料')
+        snap=dict(quality=dict(evidence=dict(gaps=[gap])),title='独立报告',research=dict(id='r'),at='now')
+        qa.record(s,'one',snap)
+        s['_scope']['id']=s['manifests'][-1]['id']='display-2'
+        qa.record(s,'two',snap)
+        self.assertEqual(len(s['requests']),1)
+        self.assertEqual(s['requests'][0]['related'],['two'])
+        self.assertEqual(s['requests'][0]['reportScopes']['two'],'display-2')
+        s['_scope']['platforms']=['different']
+        qa.record(s,'three',snap)
+        self.assertEqual(len(s['requests']),2)
+
     def test_adopt_and_pin(self):
         self.one()
         s=self.scoped('研究范围')

@@ -612,6 +612,14 @@ def boundary(j):
     return tuple(j.get(k) for k in ('kind','manifest','batch','grant','mission'))
 
 
+def next_queue(s):
+    # Postpone transient retries within the same grid. Never reorder the ledger or cross a grant.
+    q=[x for x in s['cells'] if x['state']=='queued']
+    if not q or not q[0].get('planId') or not can_roll(q[0]) or not q[0].get('failures'):return q
+    key=boundary(q[0])
+    end=next((i for i,x in enumerate(q) if boundary(x)!=key or x.get('checkpoint')),len(q))
+    return sorted(q[:end],key=lambda x:len(x.get('failures',[])))+q[end:]
+
 def dispatch(c,s,batch):
     for cell in batch:
         cell.update(state='running',at=now(),attempt=uid('try'))
@@ -625,7 +633,7 @@ def refill(sid,key):
         s=get(c,sid)
         if s['status'] not in ('running','queued'):
             return
-        queue=[x for x in s['cells'] if x['state']=='queued']
+        queue=next_queue(s)
         if not queue or boundary(queue[0])!=key:
             return
         j=queue[0]
@@ -645,7 +653,7 @@ def drain(sid):
                 s=get(c,sid)
                 if s['status']!='queued':
                     return
-                queue=[x for x in s['cells'] if x['state']=='queued']
+                queue=next_queue(s)
                 if not queue:
                     s.update(status='done',rev=s['rev']+1)
                     flow=s.get('standardFlow',{})
