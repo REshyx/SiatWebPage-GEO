@@ -83,6 +83,8 @@ def opening(b,t,r):
         b.sub('开放选择中的一例')
         b.quote(best[0]['q'])
         b.para('　　'.join(x['name']+'  '+role(x)+'   '+x['code'] for x in best),10.5,18,d['primary'],True,12)
+    switches='、'.join(x['code'] for x in d['first'] if x.get('alternate'))
+    if switches:b.note('以下首答因服务异常切换了同平台搜索方式，比较时另看　'+switches)
     b.note('%d 道原问，%d 份首答，另有 %d 份复测。数据描述本次模型表现。模拟问句不能推算真实搜索量，原答中的说法仍需查验。'%(len(d['groups']),r['first'],r['repeat']))
 
 def matrix(b,groups,title,kind):
@@ -170,7 +172,7 @@ def chapter(b,s,row,tag,i,show):
             9<=len(q)<=28 and not any(q==entry[1] for entry in b.contents)):
         headline=q
     def body(z):
-        b.para(row['body'],12.6*z,22.4*z,after=14*z)
+        b.para(row['body'],12.6*z,(23.6 if d.get('readingSpace') else 22.4)*z,after=14*z)
         if show:
             b.y+=3
             if headline!=q:b.quote(lead['q'])
@@ -421,7 +423,7 @@ def roadmap(b,t):
             b.rect(L,y+3,SPAN,.75,d['line'])
             c=[d['primary'],d['secondary'],d['third']][i]
             b.label(L,y+12,'0'+str(i+1),24,c,True)
-            ownerWidth=min(192,max(104,f.measure(item['owner'],10.3,True)+2))
+            ownerWidth=min(280,max(104,f.measure(item['owner'],10.3,True)+2))
             b.label(L+56,y+15,f.shorten(item['name'],SPAN-ownerWidth-75,14,True),14,d['ink'],True)
             b.label(R,y+18,f.shorten(item['owner'],ownerWidth,10.3,True),10.3,c,True,'right')
             b.y+=48
@@ -460,6 +462,12 @@ def chart_page(b,r,k):
             choice=[x for x in d['first'] if x['choice']]
             if choice:
                 lead='开放选择组共有 %d 份首答，%d 份写出品牌全名，%d 份提供了可定位引用。点击链接前，还要确认原文具体支持哪条说法。'%(len(choice),sum(x['hit'] for x in choice),sum(x['bound'] for x in choice))
+        from .claim_audit import risk,factline,role_summary
+        profile=d.get('scopeSummary')
+        if profile:
+            noteAlways={k1:v for k1,v in note.items() if not isinstance(v,str) or not risk(v,profile)}
+            if lead and risk(lead,profile):lead=factline(profile)+role_summary(profile)
+        else:noteAlways=note
         if lead:b.para(lead,12.2*z,21*z,after=14)
         if k=='behavior':landscape(b,d['first'])
         elif k=='recall':ranks(b,d['first'])
@@ -475,10 +483,10 @@ def chart_page(b,r,k):
         if k=='strategy':
             summary='有链接的推荐仍可能缺乏依据。复核时把具体说法与来源逐条对齐，优先处理影响用户决定的差异。'
         b.para(summary,11.6*z,20*z,d['ink'],True,10)
-        if note.get('counter'):
-            b.para(note['counter'],11.4*z,19.7*z,after=9)
-        if note.get('action'):
-            b.para(note['action'],11.4*z,19.7*z,after=9)
+        if noteAlways.get('counter'):
+            b.para(noteAlways['counter'],11.4*z,19.7*z,after=9)
+        if noteAlways.get('action'):
+            b.para(noteAlways['action'],11.4*z,19.7*z,after=9)
         b.note('　'.join(note.get('refs',[])))
     feature(b,'图解   /   '+fnd['name'],labels[k],body)
 
@@ -581,25 +589,35 @@ def render(s,r,book,draft,preview=None):
     b.d=d
     b.proof_capture=preview
     b.critic=draft.get('visualVerdict',{})
-    if b.critic.get('concern') in ('contrast','hierarchy'):
+    b.otherEdition=next((x['coverEdition'] for x in s.get('readings',[]) if x.get('coverEdition') and x.get('standard')!=title and x.get('research')==r.get('id')),None)
+    if b.critic.get('concern') in ('contrast','hierarchy','density'):
         d['muted']=mix(d['muted'],'111827',.30)
         d['ink']=mix(d['ink'],'090F19',.18)
+    d['readingSpace']=b.critic.get('concern')=='density'
     d['interpretations']=text.get('interpretations',{})
+    d['scopeSummary']=proof.get('scopeAudit',{}).get('summary',{})
     rows=text['sections']
     focus=cfg.get('pages',22)
     def compose():
         preflight.cover_candidates(b,d,art)
         opening(b,text,r)
+        strategy=d['plan'] and bool(text.get('agenda')) and bool(r.get('workbenchVersion'))
+        from . import strategy_pages as sp
         if d['plan']:roadmap(b,text)
-        case.field_notes(b,s,text,audit)
-        comparison(b,text)
-        field_layout.pair_page(b,s)
-        case.evidence_page(b,s,audit)
-        field_layout.checks(b,audit)
+        if strategy:
+            sp.priorities(b,s,text)
+            sp.controls(b,text)
+            sp.dossier(b,s,text,audit)
+        else:
+            case.field_notes(b,s,text,audit)
+            comparison(b,text)
+            field_layout.pair_page(b,s)
+            case.evidence_page(b,s,audit)
+            field_layout.checks(b,audit)
         order=['strategy','evidence','recall','special','behavior','roles'] if d['plan'] else ['behavior','recall','roles','special','evidence','strategy']
         allowed=[k for k in order if k in r['keys'] and (k!='special' or d['pairs'])]
         count=min(len(allowed),max(1,focus-6-len(rows)))
-        picks=allowed[:count]
+        picks=[x for x in allowed if x in ('recall','roles','special')] if strategy else allowed[:count]
         schedule=defaultdict(list)
         for i,k in enumerate(picks):
             schedule[round(i*len(rows)/len(picks))].append(k)
@@ -611,6 +629,7 @@ def render(s,r,book,draft,preview=None):
         for k in schedule[len(rows)]:chart_page(b,r,k)
         if not d['plan']:roadmap(b,text)
         field_layout.pilot(b,text)
+        if strategy:sp.acceptance(b,s,text)
         decisions(b,s,text,r)
         appendix(b,d)
         return b

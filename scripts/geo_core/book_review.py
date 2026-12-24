@@ -147,7 +147,7 @@ def pilot_issues(pilot,context,question):
 def assignment(book):
     if book=='insight':
         return """这是提问洞察。agenda 只写面向真实顾客的访谈。给三条不同的原问题号。每条 name 是决策障碍，owner 是受访人群，action 直接写第二人称访谈追问，用中文问号收尾，具体到顾客上次做选择的实际行为。decision 描述哪种相反回答会推翻当前解释。每条 name 只写具体障碍，不可写“决策障碍”这个字段解释。受访地点必须有题面依据，未给地点按消费行为招募。问题保持中立，不得预设顾客知道品牌或为什么放弃。禁止客服任务、门店走访、运营建议、虚构受访结果。"""
-    return """这是总体策略。agenda 只写三项有先后的经营试点，每项明确岗位、可直接使用的文案和改变决定的条件。三项对应不同原问题号。另写 pilot 对象，围绕第一项设计一个可逆的试验。必须与第一项原问、交付动作及决策中的业务目标相符。咨询、下单、履约是不同结果，不能互换，不以点击或曝光直接推断业务改善。不得自行推断产品适用人群或承诺，涉及标签先核对具体商品的真实标示。必须写成嵌套在 pilot 里的对象，填写具体内容，不得复制以下格式描述。返回格式为 {"pilot":{"deliverable":"首个触点需先核实的依据及改动示例，八十字以内，不得假设已有页面、问题或承诺","entry":"试验入口名称，十二字内","event":"与首项原问及业务资料相符的真实选择，十五字内","source":"记录该动作的具体日志或工单名称","guard":"需要立即撤回试验的具体业务风险，二十字内"}}。不要擅自设定改善百分比或限额。若没有确认交易流程，改用现场选择测试，记录受试者能否为原问题选定具体方案及正确说明适用条件，不得假设存在专属工单或提供未登记的服务。"""
+    return """这是总体策略。agenda 只写三项有先后的经营试点，每项明确岗位、具体查验动作和改变决定的条件。三项对应不同原问题号。另写 pilot 对象，围绕第一项设计一个可逆的试验。必须与第一项原问、交付动作及决策中的业务目标相符。咨询、下单、履约是不同结果，不能互换，不以点击或曝光直接推断业务改善。不得自行推断产品适用人群或承诺，涉及标签先核对具体商品的真实标示。必须写成嵌套在 pilot 里的对象，填写具体内容，不得复制以下格式描述。返回格式为 {"pilot":{"deliverable":"首个触点需先核实的依据及改动示例，八十字以内，不得假设已有页面、问题或承诺","entry":"试验入口名称，十二字内","event":"与首项原问及业务资料相符的真实选择，十五字内","source":"记录该动作的具体日志或工单名称","guard":"需要立即撤回试验的具体业务风险，二十字内"}}。不要擅自设定改善百分比或限额。若没有确认交易流程，改用现场选择测试，记录受试者能否为原问题选定具体方案及正确说明适用条件，不得假设存在专属工单或提供未登记的服务。"""
 
 def review(g,s,r,j,article,log):
     from .research_book import paragraph
@@ -188,7 +188,7 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
 """+assignment(j["book"])+"必须保留中文标点。所有正文、引言和图解用中文逗号断句、句号收尾，疑问用问号。每句不超过五十个字。只改事实性错误与明显重复，不得把有标点的文本换成没有标点的长句。"+dump(packet)
     prompt+=('独立复核本报告，不沿用前文的推断。不同版块不要复述同一结论。'
              '策略首项的名称应明确要改的具体业务内容，主标题聚焦一个明确的业务决策。摘要写清暂缓投入什么及恢复条件。'
-             'pilot 的 event 只允许体现有业务价值的行动，不要只写点击详情、浏览或曝光。deliverable 含可直接试用的一句具体示范。'
+             'pilot 的 event 只允许体现有业务价值的行动，不要只写点击详情、浏览或曝光。deliverable 只能包含核实原件和现场试问，禁止模拟企业对外承诺。'
              '访谈问题必须中立，不能暗示顾客曾接触品牌。没有材料依据的地点、服务、年龄与身份不得出现。')
     if j['book']=='strategy':
         brief=pilot_context(s)
@@ -199,6 +199,8 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
     if scoped:
         prompt+=case.GUIDE+case.advise(s)
         if j['book']=='strategy':prompt+=case.EXPERIMENT
+    from . import claim_audit
+    if pairRows:prompt+=claim_audit.prompt(j['book'])+dump(dict(allFirst=claim_audit.ledger(s)))
     log.update(phase='chapterReview',inputChars=len(prompt))
     reply=study.ask(g,j['model'],prompt,12000,.1,log)
     edits={}
@@ -252,6 +254,7 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
             if item['question'] in qmap:
                 interview_label(item,qmap[item['question']])
                 neutral_interview(item,qmap[item['question']],s['brand'])
+        if pairRows:claim_audit.interviews(agenda,qmap,s)
     out['agenda']=agenda
     if j['book']=='strategy':
         pilot=pilot_spec(reply.get('pilot') or reply)
@@ -287,9 +290,10 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
         if value!=out['title']:
             out['title']=value
             edits[0].append('verifiedHeading')
+    scopeAudit=claim_audit.confirm(out,s,j['book']) if pairRows else {}
     if r.get('workbenchVersion'):
         from .assurance import evaluate
         issues=evaluate(s,r,out,j['book'])
         checked(not issues,'请重新审校，'+'、'.join(issues))
-    return dict(text=out,proof=dict(model=j['model'],before=digest(article),after=digest(out),
+    return dict(text=out,proof=dict(scopeAudit=scopeAudit,model=j['model'],before=digest(article),after=digest(out),
                 edits={str(i):v for i,v in edits.items()},refs=needed,sections=len(out['sections'])))

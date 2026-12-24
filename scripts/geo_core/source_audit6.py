@@ -54,6 +54,12 @@ def load_page(g,j,log):
     log['status']=result['status']
     return dict(j['item'],**result)
 
+def readable(text,minimum=6):
+    if not isinstance(text,str) or re.search(r'[\x00-\x08\x0b-\x0c\x0e-\x1f\ufffd]',text):return False
+    t=re.sub(r'\s+', '',text)
+    return len(re.findall(r'[\w\u3400-\u9fff]',t))>=minimum and not re.fullmatch(
+        r'(?:数据来源|返回首页|上一页|下一页|免责声明|版权所有|联系(?:我们|方式)|点击查看更多|扫码查看详情|网页加载中|更多精彩内容)[：:。 …]*',t)
+
 def span(src,segment):
     """Recover whitespace in originals, never manufacture a quote from an approximate match."""
     if not isinstance(segment,str) or not 5<=len(segment.strip())<=154:return ''
@@ -117,7 +123,7 @@ def rescue(g,s,j,log):
 
 def review(g,s,j,log):
     pages=s.get('fieldSources',{}).get(j['mid'],[])
-    docs=[x for x in pages if x.get('text')]
+    docs=[x for x in pages if readable(x.get('text'))]
     records={}
     for i,x in enumerate(docs):
         a=s['answers'][x['aid']]
@@ -152,7 +158,7 @@ def review(g,s,j,log):
         quote=cite(body,lookup[k][2],row.get('pagePart'),row.get('quote'))
         verdict=row.get('level')
         why=row.get('why')
-        if not claim or not quote or not isinstance(why,str) or not why.strip() or re.search(r'https?://|\d{9,}',why):continue
+        if not readable(claim) or not readable(quote) or not isinstance(why,str) or not why.strip() or re.search(r'https?://|\d{9,}',why):continue
         if verdict not in ('支持','部分支持','不能证明','冲突','无关','待核'):continue
         if verdict in ('支持','部分支持'):
             nums=set(re.findall(r'\d+(?:\.\d+)?',claim))
@@ -171,7 +177,7 @@ def review(g,s,j,log):
             verdict,why='部分支持','原页提到本品牌，但摘录未写出全名，需连同上下文核对适用范围。'
         found[k]=dict(scopeCheck=scope,aid=x['aid'],question=q,claim=claim,quote=quote,level=verdict,why=why.strip()[:86],
                       domain=x['domain'],located=x['pos']>=0,url=x['url'],hash=x['hash'],at=x['at'],model=j['model'])
-    checked(found or len(docs)<2,'未能回查原答与网页的连续引文')
+    log.update(eligible=len(docs),confirmed=len(found))
     return list(found.values())
 
 def current(s):
@@ -183,8 +189,9 @@ def current(s):
     # Count each source version once per answer and claim. Keep conflicting verdicts.
     seen={}
     for x in rows:
+        if not readable(x.get('quote'),4) or not readable(x.get('claim'),4):continue
         key=tuple(x.get(f) for f in ('aid','url','hash','claim','quote','level'))
         seen[key]=x
     order={'支持':0,'冲突':1,'部分支持':2,'不能证明':3,'待核':4,'无关':5}
-    return dict(attempted=len(pages),read=sum(bool(x.get('text')) for x in pages),
+    return dict(attempted=len(pages),read=sum(readable(x.get('text')) for x in pages),
                 rows=sorted(seen.values(),key=lambda x:order.get(x['level'],6)))

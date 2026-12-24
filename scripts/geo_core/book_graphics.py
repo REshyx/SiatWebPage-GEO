@@ -57,7 +57,7 @@ def scene(s,art,plan):
             continue
         q=qmap[a['qid']]
         x=dict(qid=q['id'],q=q['text'],topic=q['intent'],code=ids[k],name=short(a['model']),model=a['model'],
-               pair=q.get('pair'),factor=q.get('factor'),named=q['named'],choice=choice(q),hit=s['brand'] in a['answer'],role=a['label'] if inquiry.valid(a) else '待核',
+               alternate=a.get('alternate'),pair=q.get('pair'),factor=q.get('factor'),named=q['named'],choice=choice(q),hit=s['brand'] in a['answer'],role=a['label'] if inquiry.valid(a) else '待核',
                links=len(a['refs']),hosts={t['domain'] for t in a['refs'] if t.get('domain')},
                bound=any(t.get('start',-1)>=0 and t.get('via')!='text' and t.get('depth')=='cited' for t in a['refs']),
                repeat=a['kind']=='repeat',length=len(a['answer']),position=a['answer'].find(s['brand']))
@@ -137,7 +137,7 @@ def cover(b,d,art):
     ratios=[sum(x['bound' if plan else 'hit'] for g in chunk for x in g)/sum(map(len,chunk)) for chunk in bins]
     if orbit:
         cx,cy=W/2,428
-        steps=86 if night else 112
+        steps=68 if night else 88
         for k in range(steps+1):
             u=k/steps
             pts=[]
@@ -155,7 +155,7 @@ def cover(b,d,art):
                 radius=max(22,min(190,radius))
                 x,y=cos(a),sin(a)
                 pts.append((cx+x*radius,cy+y*radius))
-                width=(.43 if night else .54)+(.38 if night else .56)*(.5+.5*cos(tau*5*t+9*u))
+                width=(.40 if night else .49)+(.33 if night else .47)*(.5+.5*cos(tau*5*t+9*u))
                 outer.append((cx+x*(radius+width),cy+y*(radius+width)))
             color=mix(tone(d['third'],.68,.71),tone(pc,.71,.65),u) if night else mix(tone(art['palette'][0],.38,.42),tone(ac,.38,.5),u)
             if art.get('edition')=='nocturne':
@@ -165,8 +165,8 @@ def cover(b,d,art):
     else:
         # Terrain is a non-quantitative scaffold. Every bar and dot below it has a shared scale.
         dot(b,192 if plan else 498,218,17,accent)
-        for k in range(91):
-            u=k/90
+        for k in range(77):
+            u=k/76
             pts=[]
             for j in range(193):
                 z=j/192
@@ -186,7 +186,8 @@ def cover(b,d,art):
             color=mix(cool,ink,.68*u) if plan else mix(tone(art['palette'][2],.48,.35),ink,u)
             if art.get('edition')=='mineral':
                 color=mix('489C91','073847' if plan else '103C44',u**.8 if plan else u)
-            b.polygon(pts+[(x,y+.62+.72*u) for x,y in pts[::-1]],mix(paper,color,.45+.55*u))
+            if night:color=mix('63B7CD','DAF0F4',u)
+            b.polygon(pts+[(x,y+.56+.61*u) for x,y in pts[::-1]],mix(paper,color,.57+.43*u))
     for i,chunk in enumerate(bins):
         a=i*tau/count-tau/4
         pct=ratios[i]
@@ -216,10 +217,10 @@ def cover(b,d,art):
     headline=art.get('headline') or b.subtitle
     size=19
     while size>14 and f.measure(headline,size,True)>SPAN:size-=.5
-    b.label(L,696,f.shorten(headline,SPAN,size,True),size,ink,True)
+    b.label(L,688,f.shorten(headline,SPAN,size,True),size,ink,True)
     guide=('外环厚度' if orbit else '短柱高度')+'表示'+('可定位引用' if plan else '写出全名')+'的首答占比。'+('每组最多 %d 题，点表示组内是否出现。'%step if step>1 else '每组对应一道原问，数字为附录顺序。')
     if d.get('coverEvidence'):
-        b.label(L,721,d['coverEvidence'],10.5,ink,True)
+        b.label(L,717,d['coverEvidence'],10.5,ink,True)
     b.label(L,737 if d.get('coverEvidence') else 733,f.shorten(guide,SPAN,10),10,ink)
     b.rect(L,760,SPAN,.55,rule)
     dot(b,L+4,784,3.6,accent)

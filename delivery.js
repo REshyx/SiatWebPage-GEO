@@ -124,7 +124,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
         if(!rec)return '';
         const a=rec.review, e=a.evidence, n=e.open;
         const v=a.aesthetics, review=v?.independent;
-        const inspection=v?note('行业选择情境 '+(a.industry||[]).length+' 项　·　直接引文 '+a.sourceDepth.direct+' 组　·　独立审美 '+esc(review?.state==='reviewed'?v.status:'未取得评审结果')+(v.needsReview?.length?'　·　复看第 '+v.needsReview.join('、')+' 页':'')+(review?.assessment?'<br>'+esc(review.assessment):'')):'';
+        const inspection=v?note('行业选择情境 '+(a.industry||[]).length+' 项　·　直接引文 '+a.sourceDepth.direct+' 组　·　独立审美 '+esc(review?.state==='reviewed'?v.status:'缺评，待验收')+(review?.samplePages?'　·　抽查页 '+review.samplePages.join('、'):'')+(v.needsReview?.length?'　·　复看第 '+v.needsReview.join('、')+' 页':'')+(review?.assessment?'<br>'+esc(review.assessment):'')):'';
         return inspection+note('研究 '+esc(rec.run.slice(-8))+'　·　'+a.visual.rendered+' 页渲染复核　·　'+a.checks+' 组引文核对　·　开放选择写出全名 '+n.named+' / '+n.first+'　·　'+e.gaps.length+' 项证据待回访');
       }
       const restore=r?.briefs?.[book]?btn('dcResume','恢复未完成的编制参数',false,book):'';

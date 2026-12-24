@@ -811,8 +811,13 @@ def settle(sid,s,j):
             methods.failed(live,job,error)
             if live.get('v6'):ps.planner.commission.retry(live,job)
         else:
-            merge(c,live,job,result)
-            job['state']='done'
+            if job['kind']=='geoTaste' and result.get('state')=='unavailable' and not job.get('failures'):
+                job.update(error='视觉评审格式或服务不可用',state='failed')
+                ps.planner.commission.retry(live,job)
+                if job['state']!='queued':job.pop('error',None)
+            if job['state']!='queued':
+                merge(c,live,job,result)
+                job['state']='done'
         live['rev']+=1
         if live['status']=='running' and not any(x['state']=='running' for x in live['cells']):
             live['status']='queued'

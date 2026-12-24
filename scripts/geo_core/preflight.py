@@ -58,7 +58,11 @@ def cover_candidates(b,d,art):
             candidate(b.proof_capture,name,gallery)
         critic=getattr(b,'critic',{}).get('scores',{}).get(name)
         if critic:
-            score=.22*score+1.8*critic['mean']-max(0,7-min(critic['contrast'],critic['clarity']))*2
+            order=b.critic.get('order',[])
+            position=order.index(name) if name in order else 1
+            fit=.8 if (d['plan'] and proof['paper']=='dark') or (not d['plan'] and proof['paper']=='light') else 0
+            score=.18*score+1.65*critic['mean']+fit+.6*(1-position)-max(0,7-min(critic['contrast'],critic['clarity']))*2
+        if name==getattr(b,'otherEdition',None):penalty+=2.4
         proofs.append((score-penalty,proof,gallery))
     _,win,gallery=max(proofs,key=lambda v:v[0])
     art.update(edition=win['edition'],projection=win['projection'],paper=win['paper'],

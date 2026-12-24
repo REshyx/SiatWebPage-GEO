@@ -175,6 +175,7 @@ def blocked(s,j):
         if k=='geoWrite':
             return not d.get('plan')
         if k=='geoTaste':return not d.get('art') or not d.get('proof')
+        if k=='geoPrint' and not d.get('visualVerdict') and any(x['kind']=='geoTaste' and x.get('grant')==j.get('grant') and x.get('book')==j.get('book') and x['state']!='done' for x in s.get('cells',[])):return True
         if s.get('v6') and k in ('geoArt','geoPrint') and not d.get('proof'):
             return True
         return (not d.get('text') or k=='geoPrint' and full(s) and not d.get('art'))
@@ -314,7 +315,7 @@ def merge(w,c,s,j,result):
             from . import assurance
             assurance.record(s,rid,snap)
         s.setdefault('readings',[]).insert(0,dict(id=rid,name=s['brand']+' · '+snap['title'],standard=snap['title'],
-            research=j['run'],coverage=snap['article'].get('coverage'),pdf=True,at=snap['at'],note='GEO 研究 · %d 个方向 · %d 页 · %d 幅正文图'%(
+            research=j['run'],coverEdition=snap.get('quality',{}).get('chosen'),coverage=snap['article'].get('coverage'),pdf=True,at=snap['at'],note='GEO 研究 · %d 个方向 · %d 页 · %d 幅正文图'%(
             len(snap['research']['keys']),snap['pages'],snap['figures'])))
         if snap.get('reflowOf'):
             s['readings'][0]['name']+=' · 排版修订'

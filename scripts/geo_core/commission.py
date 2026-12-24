@@ -23,12 +23,12 @@ def size(s,book,message):
     per=m+math.ceil(m/3)
     ceiling=min(360,int(os.getenv('GEO_V3_STAGE_CALLS','240')))
     pagesMax=min(24,10+pages//4+weight)
-    reserve=9+pagesMax+3+24+6
+    reserve=9+pagesMax+4+25+8
     slots=min(180//m,(ceiling-reserve)//per,count*2+weight)
     checked(slots>=10,'当前项目执行上限无法容纳取证和复测，请改用分步计划')
     cap=min(ceiling,reserve+slots*per)
     return dict(cap=cap,slots=slots,pages=pages,count=count,maxPages=pagesMax,weight=weight,models=s['models'],
-                profile=s['profileRev'],source=s.get('sourceHash',''),book=book,retries=6)
+                profile=s['profileRev'],source=s.get('sourceHash',''),book=book,retries=8,nativeFallback=True)
 def proposal(w,p,message,chat,model,book):
     from .research_flow import VOLUMES
     with w.lock,w.db(True) as c:
@@ -314,8 +314,12 @@ def retry(s,j):
     if pending(s,plan)+len(retries)>=cap:return
     if plan.get('commission') and not plan.get('mandate'):return
     if j['kind'] not in ('collect','repeat','review','generate','qScope','qAudit','qReview','classify','fieldAudit','fieldPairs','fieldRole',
-                         'geoEditor','geoWrite','geoProof','geoArt','geoPlan','geoAnalyse','geoVector','geoRerank','discover','geoIndex'):return
+                         'geoEditor','geoWrite','geoProof','geoArt','geoTaste','geoPlan','geoAnalyse','geoVector','geoRerank','discover','geoIndex'):return
     if re.search('HTTP (401|403)|授权|权限|篡改|依据已|暂停',j.get('error','')):return
+    if (plan.get('commission',{}).get('nativeFallback') and j.get('failures') and
+            alternate_search(s,[j]) and not any(x.get('pair') and x.get('id')==j.get('qid')
+                for m in s['manifests'] for x in m['rows'])):
+        j['alternate']='web_search'
     rec={k:j.pop(k,None) for k in ('attempt','ended','error','received','usage')}
     retries.append(dict(kind=j['kind'],attempt=rec['attempt'],error=rec['error']))
     j.setdefault('failures',[]).append(rec)

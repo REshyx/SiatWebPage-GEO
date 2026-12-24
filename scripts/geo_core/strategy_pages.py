@@ -1,0 +1,104 @@
+"""Strategy-only pages. The common appendix is the primary data, never reused prose."""
+from . import folio as f,business_case as case
+from .folio import L,R,SPAN
+
+def table(b,heads,rows,widths):
+    d=b.d
+    for i,values in enumerate([heads]+rows):
+        cells=[f.lines(t,width-16,11,i==0 or j==0) for j,(t,width) in enumerate(zip(values,widths))]
+        ht=max(len(z) for z in cells)*17+19
+        b.need(ht)
+        y=b.y
+        if not i or i%2:b.rect(L,y,SPAN,ht,d['primary'] if not i else d['pale'])
+        x=L
+        for j,(lines,w) in enumerate(zip(cells,widths)):
+            for k,v in enumerate(lines):
+                b.label(x+8,y+8+k*17,v,11,'FFFFFF' if not i else d['ink'] if j else d['primary'],i==0 or j==0)
+            x+=w
+        b.y+=ht
+    b.y+=14
+
+def priorities(b,s,t):
+    d=b.d
+    by={g[0]['qid']:g for g in d['groups']}
+    items=[x for x in t.get('agenda',[]) if x['question'] in by]
+    if not items:return
+    b.section_start('投入次序','哪项先试，哪项先查原件')
+    b.lead('先试“'+items[0]['name']+'”。'+(t.get('rationale',{}).get('reason') or '核实材料能否改变选择，再决定是否追加投入。').rstrip('。')+'。')
+    rows=[]
+    for i,x in enumerate(items):
+        g=by[x['question']]
+        focus=case.matching(s,g[0]['q'])
+        doc=focus.get('record') if case.fit(g[0]['q'],focus) else ''
+        rows.append((x['name'],str(sum(v['hit'] for v in g))+' / '+str(len(g)),str(sum(v['bound'] for v in g))+' / '+str(len(g)),doc or '由'+x['owner']+'回查该问题对应的原始记录'))
+    table(b,('候选项目','提及全名','定位引用','需调阅的材料'),rows,[140,76,76,SPAN-292])
+    b.note('每项只取前页所列原问。两列均以该题实收首答为分母，引用可以指向其他主体。调阅清单是建议，不表示材料已经备齐。')
+    b.sub('为何暂缓其他投入')
+    b.para((t.get('rationale',{}).get('defer') or '先核实负责人与材料。没有可复核的交付凭据之前，不扩大宣传范围。').rstrip('。')+'。')
+    b.sub('什么情况会改变排序')
+    b.para((t.get('rationale',{}).get('counter') or t['synthesis']['rival']).rstrip('。')+'。')
+    b.note('原答索引　'+'　 /　'.join(' '.join(r['code'] for r in by[x['question']])for x in items))
+
+def dossier(b,s,t,audit):
+    d=b.d
+    codes={r['code'] for r in d['first'] if any(x['question']==r['qid']for x in t.get('agenda',[]))}
+    rows=[x for x in audit['rows'] if x['level']!='无关']
+    rows.sort(key=lambda x:(x['code'] not in codes,not x.get('located'),x['level']=='待核'))
+    p=case.evidence_summary(audit)
+    b.section_start('对外表述','哪些依据能用于当前决策')
+    b.lead('本轮有 %d 组可逐句比对，其中 %d 组在回答里标出了引用位置。进一步要求两侧写出品牌全名且支持该句后，剩余 %d 组。'%(len(audit['rows']),p['direct'],p['supported']))
+    if not rows:
+        b.sub('尚无可采用的双边原句')
+        b.para('先按投入次序表索取原件，逐条登记主体、对象、有效期与适用范围。原件未齐时只保留核实问题。')
+    for x in rows[:3]:
+        y=b.y
+        ok=x.get('located') and x.get('scopeCheck')=='双边提到本品牌' and x['level']=='支持'
+        b.rect(L,y,SPAN,.7,d['line'])
+        b.label(L,y+10,('核对时效' if ok else '暂缓引用')+'    /    '+x['code']+'   '+x['level'],11.5,d['primary'] if ok else d['secondary'],True)
+        b.label(R,y+10,f.shorten(x['domain'],178,10.6),10.6,d['primary'],False,'right')
+        b.operations.append(('url',R-180,y+6,R,y+28,x['url']))
+        b.y+=36
+        b.para('待核说法　'+x['claim'].replace('**',''),11.4,18.4,after=5)
+        b.para('原页摘录　'+x['quote'].replace('**',''),11.4,18.4,d['muted'],after=5)
+        b.para(x['why'].rstrip('。')+'。',11.4,18.4,after=14)
+    b.note('优先展示与候选项目有关的原答。点击域名回查原文。零条支持只说明本次记录不足，任何收费、履约和售后表述须另查原件。')
+
+def acceptance(b,s,t):
+    if not t.get('agenda'):return
+    first=t['agenda'][0]
+    group=next((g for g in b.d['groups'] if g[0]['qid']==first['question']),None)
+    if not group:return
+    q=group[0]['q']
+    ctx=case.matching(s,q)
+    doc=ctx.get('record') if case.fit(q,ctx) else None
+    b.section_start('经营验收','从试验选择追到实际履约')
+    b.lead('由'+first['owner']+'负责“'+first['name']+'”。正式试行前，先找一条经授权且已匿名的真实咨询，按时间核对咨询原话、当时答复和最终结果。')
+    b.sub('先查验'+(doc if doc and len(doc)<=21 else '首项业务的原始凭据'))
+    b.para('以“'+q+'”为对照，标出实际咨询中出现的限制。'+('需查看'+doc+'。' if doc and len(doc)>21 else '')+'如无法取得记录，保留现场选择试验，暂不判断成交效果。',11.5,19,after=11)
+    table(b,('经营问题','按同一渠道和观察期复算','采取的动作'),[
+        ('继续咨询','主动要求进一步办理的人数，除以收到完整说明的去重咨询人数。','只增加页面查看时，回查条件是否说清。'),
+        ('实际成交','有完成交易凭据的去重人数，除以同组有效咨询人数。','记录未成交者改选的办法与原因，单列同期促销。'),
+        ('履约偏差','承诺与实际结果不符的笔数，除以能够核对双方记录的笔数。','发现关键条件不符，暂停相关表述，逐笔追查。'),
+        ('撤回或返工','取消或需重新处理的交易笔数，除以同组可追踪的交易笔数。','核对发生日期与责任边界，无法归因时延长观察。')],[94,212,SPAN-306])
+    b.note('以上为拟议的记录方式。先确定可追踪的环节，缺少凭据和分母时留空并报告缺失数。模型复测、选择试验和真实经营分开记录，不合并为总分。')
+
+def controls(b,t):
+    d=b.d
+    from .field_layout import paired
+    groups=paired(d)
+    if not groups:return
+    b.section_start('投入假设','限制条件改变后，是否值得追加投入')
+    b.lead('先检查同一平台的回答是否改变，再决定要不要把这项条件放进真实选择测试。方向相反的回答要保留，不能用平均差抵消。')
+    rows=[]
+    for a,c in groups:
+        twins=[(x,y) for x in a for y in c if x['model']==y['model'] and x.get('alternate')==y.get('alternate')]
+        plus=sum(y['hit'] and not x['hit'] for x,y in twins)
+        minus=sum(x['hit'] and not y['hit'] for x,y in twins)
+        rows.append((c[0]['factor'],str(len(twins)),str(plus),str(minus),'核查相反结果' if plus and minus else '先查遗漏原因' if minus else '验证新增提及' if plus else '另查实际取舍'))
+    table(b,('加入的条件','配对','新增','消失','下一步'),rows,[172,54,54,54,SPAN-334])
+    b.note('新增和消失只统计写出品牌全名的变化。未出现变化的条件仍可能影响真实购买，不能仅据此否定。')
+    b.sub('优先验证的分歧')
+    b.para(t['synthesis']['argument'],11.8,19.8,after=8)
+    b.sub('怎样推翻这项判断')
+    b.para(t['synthesis']['test'],11.6,19.3,after=8)
+    b.note('原答对照　'+'　'.join(t['synthesis']['refs']))
