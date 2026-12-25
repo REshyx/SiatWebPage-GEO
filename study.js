@@ -256,7 +256,7 @@
       [...active.colors,...(white?[]:active.papers)].map((v,i)=>'<label>'+['主色','强调色','辅助色','对照色','洞察底色','策略底色'][i]+'<input data-tint="'+i+'" type="color" value="#'+v+'"><code>#'+v+'</code></label>').join('')+
       '</div>'+btn('chooseColors','保存自定义配色',false,'custom')+'</details>':'';
     return '<section class="rc" aria-label="报告配色"><div class="rc-head"><h3>报告配色</h3>'+tag(c.pinned?'手动锁定 · '+active.name:active?'自动 · '+active.name:'自动推荐')+'</div>'+
-      styles+note(state?'正在根据品牌档案和资料推荐配色…':white?'白底封面将行业形态与逐题数据结合，内页展示详细图表。下方线条仅示意配色。':active?'两册底色按品牌和使用场景分别确定，可以同色。系统会校正文字和图形的对比度。':'自动编制时，模型在业务发现或报告设计阶段结合行业推荐多套配色，默认采用第一套。')+
+      styles+note(state?'正在根据品牌档案和资料推荐配色…':white?'新编制时由模型设计三张行业封面，数据取自首答。旧报告可在下方「版本和排版」另选 AI 重设计。':active?'两册底色按品牌和使用场景分别确定，可以同色。系统会校正文字和图形的对比度。':'自动编制时，模型在业务发现或报告设计阶段结合行业推荐多套配色，默认采用第一套。')+
       (task?.state==='failed'?note('上次推荐未完成，原配色不变。'+(task.error||'')):'')+
       (c.stale?note('档案有变化，已保留手动选择。可按新资料重新推荐。'):'')+
       (cards?'<div class="rc-grid">'+cards+'</div>':'')+custom+
@@ -632,7 +632,7 @@
     if(s?.v6&&tab==='books'){
       h+=reportColors();
       const volumes=(s.outputCatalog||[]).filter(x=>x.volume);
-      if(volumes.length)h+='<details class="st-card"><summary>研究分册 · 版本和排版</summary>'+volumes.map(x=>'<h4>'+esc(x.title)+' · '+x.id.slice(-5)+'</h4>'+links({id:x.id,pdf:true})+btn('deliveryReflow','复核原答并重新排版',false,x.id)).join('')+'</details>';
+      if(volumes.length)h+='<details class="st-card"><summary>研究分册 · 版本和排版</summary>'+volumes.map(x=>'<h4>'+esc(x.title)+' · '+x.id.slice(-5)+'</h4>'+links({id:x.id,pdf:true})+btn('deliveryReflow','复核原答并重新排版',false,x.id)+(s.coverModel?btn('deliveryRedesign','AI 重设计封面 · 2 次',false,x.id):'')).join('')+'</details>';
     }
     if(s?.v6&&['content','monitor','compare','books','editions','versions','report','blackboard','plan'].includes(tab))h+=feedback();
     const snapshotPage=s&&['monitor','compare'].includes(tab);
@@ -774,6 +774,10 @@
       try{return await collectionDesk.action(a,k);}catch(e){alert(e.message);return;}
     }
     if(a==='recheckOutput')return send(a,{id:k,seal:s.affected.find(x=>x.id===k).seal,reason:val('recheck-'+k)});
+    if(a==='deliveryRedesign'){
+      if(confirm('用 '+s.coverModel+' 根据原研究范围和品牌摘要设计三张封面，再由视觉模型对照校样选优。共调用 2 次，保留原件，另存新版本。继续吗？'))return send(a,{id:k,model:s.coverModel,confirmed:true,calls:2},'books');
+      return;
+    }
     if(a==='deliveryReflow'){
       if(confirm('按原研究范围复核正文，应用'+(s.reportStyle==='brand'?'品牌底色版':'白底研究版')+'和当前配色，另存修订版？保留原件，不调用外部服务。'))return send(a,{id:k,confirmed:true,calls:0},'books');
       return;

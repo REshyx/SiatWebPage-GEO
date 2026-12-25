@@ -152,6 +152,10 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
         s['cells'].append(w.make('geoPrint',run=run,book=book,grant=grant,local=True,model=''))
 
 
+def draft_key(j):
+    return j.get('coverDraft') or j['run']+j['book']
+
+
 def blocked(s,j):
     k=j['kind']
     if k!='geoIndex' and j.get('grant') and any(x['kind']=='geoIndex' and x.get('grant')==j['grant']
@@ -169,7 +173,7 @@ def blocked(s,j):
     if k in ('geoEditor','geoWrite','geoProof','geoArt','geoTaste','geoPrint'):
         if not any(x['id']==j['run'] for x in s.get('researchRuns',[])):
             return True
-        d=s.get('geoDrafts',{}).get(j['run']+j['book'],{})
+        d=s.get('geoDrafts',{}).get(draft_key(j),{})
         if k=='geoEditor':
             return False
         if k=='geoWrite':
@@ -263,7 +267,7 @@ def execute(g,s,j,log):
         a=study.answer(g,s,dict(j,kind='probe',qid=j['id']),log)
         a.update(source=r['id'],origin=j['origin'],gap=r['gaps'][j['gap']]['text'] if j['gap']>=0 else j['text'])
         return a
-    key=r['id']+j['book']
+    key=draft_key(j)
     cfg=s.get('geoDrafts',{}).get(key,{}).get('delivery')
     if cfg:
         j=dict(j,delivery=cfg)
@@ -280,7 +284,9 @@ def execute(g,s,j,log):
     if k=='geoTaste':
         from . import visual_review
         return visual_review.inspect(g,s,r,j,draft,log)
-    return rb.render(s,r,j['book'],draft)
+    result=rb.render(s,r,j['book'],draft)
+    if j.get('coverDraft'):result[0]['reflowOf']=draft['sourceReport']
+    return result
 
 
 def merge(w,c,s,j,result):
@@ -298,7 +304,7 @@ def merge(w,c,s,j,result):
         if len(p['finished'])==len(units(p['keys'],p['depth'])):
             finish(s,j,p)
     elif k in ('geoEditor','geoWrite','geoProof','geoArt','geoTaste'):
-        d=s.setdefault('geoDrafts',{}).setdefault(j['run']+j['book'],{})
+        d=s.setdefault('geoDrafts',{}).setdefault(draft_key(j),{})
         if k=='geoProof':
             d.update(text=result['text'],proof=result['proof'])
             return
@@ -323,11 +329,20 @@ def merge(w,c,s,j,result):
         colorway=(snap.get('artwork') or {}).get('colorway')
         if (snap.get('artwork') or {}).get('reportStyle')=='whitepaper':
             s['readings'][0]['note']+=' · 白底研究版 · 行业封面'
+        artwork=snap.get('artwork') or {}
+        if artwork.get('plates'):
+            winner=artwork['plates'][artwork['edition']]
+            s['readings'][0]['note']+=' · AI 构图 · '+winner['name']
+            rating=snap.get('quality',{}).get('aesthetics',{}).get('cover')
+            if not rating:
+                s['readings'][0]['note']+=' · 未经视觉评分'
+            elif rating.get('matchedCues')==[]:
+                s['readings'][0]['note']+=' · 行业物象待核对'
         if colorway:s['readings'][0]['note']+=' · '+colorway['name']
         if snap.get('reflowOf'):
             s['readings'][0]['name']+=' · 排版修订'
-        else:
-            s.get('geoDrafts',{}).pop(j['run']+j['book'],None)
+        if j.get('coverDraft') or not snap.get('reflowOf'):
+            s.get('geoDrafts',{}).pop(draft_key(j),None)
 
 
 class _Preview:

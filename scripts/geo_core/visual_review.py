@@ -58,8 +58,8 @@ def ballots(raw,keys):
         cols=[v.strip(' *') for v in line.split('|')]
         if len(cols)==6 and cols[0] in ('A','B','C') and len(cols[-1])>=4:
             votes.append(dict(zip(('id','clarity','contrast','identity','balance','reason'),cols)))
-        if len(cols)==3 and cols[0]=='P':
-            risk,assessment=cols[1:]
+        if len(cols) in (3,4) and cols[0]=='P':
+            risk,assessment=cols[1],' '.join(cols[2:])
         if len(cols)==2 and cols[0]=='R':rank=re.sub('[^ABC]','',cols[1])
     checked(len(votes)==3 and len(assessment)>6 and risk in ('none','density','contrast','hierarchy'),'校样评价不完整')
     checked(sorted(rank)==list('ABC'),'候选顺序无效')
@@ -77,6 +77,18 @@ def critique_prompt(book):
         '第四行三列，首列P，第二列仅填density、hierarchy、contrast、none中的一个，第三列以实际内页的阿拉伯页码开头，再写最薄弱位置与原因。A、B、C仅代表封面，不能用于内页。'
         '第五行两列，首列R，第二列把三个字母按最适合到最不适合排成三个连续大写字母。')
 
+def apply_adjustments(verdict,keys,content):
+    # The judge can request optical adjustments only. Geometry and evidence stay immutable.
+    actions={}
+    for line in content.splitlines():
+        fields=line.strip(' |*').replace('｜','|').split('|')
+        if len(fields)==4 and fields[0].strip()=='M':
+            for k,op in zip(keys,fields[1:]):
+                if op.strip() in ('keep','bold','thin','space'):actions[k]=op.strip()
+    verdict['adjustments']=actions
+    return verdict
+
+
 def inspect(g,s,r,j,draft,log):
     from . import studio_layout
     snapshots={}
@@ -85,23 +97,52 @@ def inspect(g,s,r,j,draft,log):
         pages=proof['pages']
         dense=max(range(3,pages-1),key=lambda i:proof['quality']['aesthetics']['pages'][i]['characters'] if '附录' not in proof['quality']['aesthetics']['pages'][i]['section'] else -1)
         indices=list(dict.fromkeys([2,dense,max(3,pages-5),max(3,pages//2)]))[:3]
-        checked(len(snapshots)==3,'候选缺页')
-        keys=sorted(snapshots,key=lambda v:hashlib.sha256((j['run']+j['book']+v).encode()).digest())
-        stream=sheet({k:snapshots[k] for k in keys},pdf,indices)
-        text=critique_prompt(j['book'])
-        payload=dict(model=j['model'],messages=[dict(role='user',content=[dict(type='text',text=text),
-             dict(type='image_url',image_url={'url':'data:image/jpeg;base64,'+base64.b64encode(stream).decode()})])],temperature=.1,max_tokens=1400)
-        log.update(phase='visualReview',proofHash=hashlib.sha256(stream).hexdigest())
-        result=g.provider_post(g.LLM_BASE+'/chat/completions',g.LLM_KEY,payload,timeout=110)
-        content=result['choices'][0]['message']['content']
-        log.update(usage=result.get('usage'))
-        verdict=ballots(content,keys)
-        reference=re.search(r'\d+',verdict['assessment'])
-        checked(reference and int(reference[0]) in {i+1 for i in indices},'内页评价未指向实际抽样页')
-        return dict(verdict,state='reviewed',model=j['model'],proofHash=log['proofHash'],samplePages=[i+1 for i in indices])
+        return compare(g,j,draft,log,snapshots,pdf,indices)
     except Exception as exc:
         # A degraded audit remains visible and cannot earn a pass.
         return dict(state='unavailable',model=j.get('model'),error=type(exc).__name__,scores={})
+
+def recognition(art,verdict):
+    # A judge can score a very legible image of the wrong object highly.
+    # Only positive literal matches count; an absent synonym is inconclusive.
+    product=art.get('productCue','')
+    for key,score in verdict['scores'].items():
+        cues=art['plates'][key].get('clues',[])
+        if product and product in score['reason']:
+            score['productMatch']=True
+            score['matchedCues']=[product]
+        elif cues:
+            score['matchedCues']=[c for c in cues if c in score['reason']]
+    return verdict
+
+
+def compare(g,j,draft,log,snapshots,pdf,indices):
+    checked(len(snapshots)==3,'候选缺页')
+    keys=sorted(snapshots,key=lambda v:hashlib.sha256((j['run']+j['book']+v).encode()).digest())
+    panels={k:snapshots[k] for k in keys}
+    model_art=draft['art'].get('plates')
+    if model_art:
+        # Withhold brand, theme and takeaway. Judge the illustration without its own description.
+        panels={key:img.copy() for key,img in panels.items()}
+        for img in panels.values():
+            for y1,y2 in ((73,175),(716,780)):
+                img.paste(img.getpixel((4,5)),(0,round(y1*img.height/f.H),img.width,round(y2*img.height/f.H)))
+    stream=sheet(panels,pdf,indices)
+    text=critique_prompt(j['book'])
+    if model_art:
+        text=text.replace('只返回五行','只返回六行')+'第六行 M|keep|keep|keep，依次为ABC各自的修订指令。只选 keep 保留、bold 加粗弱线、thin 减轻墨色、space 把拥挤或遮挡主体的数据移至外轮廓。上排特意遮挡了标题、物象名和结论，不因遮挡扣分。短评先独立写出你能看到的具体物体。优先主体结构和使用场景可识别、数据与物体融为一体、能单凭线稿识别行业的方案，无法辨认或误导的主体辨识度最多5分。'
+    payload=dict(model=j['model'],messages=[dict(role='user',content=[dict(type='text',text=text),
+         dict(type='image_url',image_url={'url':'data:image/jpeg;base64,'+base64.b64encode(stream).decode()})])],temperature=.1,max_tokens=1400)
+    log.update(phase='visualReview',proofHash=hashlib.sha256(stream).hexdigest())
+    result=g.provider_post(g.LLM_BASE+'/chat/completions',g.LLM_KEY,payload,timeout=110)
+    content=result['choices'][0]['message']['content']
+    log.update(usage=result.get('usage'),raw=content)
+    verdict=apply_adjustments(ballots(content,keys),keys,content)
+    if model_art:recognition(draft['art'],verdict)
+    reference=re.search(r'\d+',verdict['assessment'])
+    checked(reference and int(reference[0]) in {i+1 for i in indices},'内页评价未指向实际抽样页')
+    return dict(verdict,state='reviewed',model=j['model'],proofHash=log['proofHash'],samplePages=[i+1 for i in indices])
+
 
 def label_contrast(ops):
     from .preflight import contrast
@@ -129,6 +170,7 @@ def page_checks(book,visual,critic,style):
         if any(x[3].endswith('…') for x in body if x[4]>12):flags.append('标题省略')
         rows.append(dict(page=i,section=name or '封面',characters=chars,minContrast=round(contrast_min,2),flags=flags))
     rating=critic.get('scores',{}).get(style,{})
+    if rating.get('matchedCues')==[]:rows[0]['flags'].append('行业物象待核对')
     review=critic.get('state')=='reviewed' and critic.get('distinguished') and critic.get('concern')=='none' and rating.get('mean',0)>=8 and min([rating.get(k,0) for k in ('clarity','contrast','identity','balance')])>=7
     return dict(pages=rows,cover=rating,independent=critic,needsReview=[row['page'] for row in rows if row['flags']],
                 status='符合内部阈值' if review and not any(x['flags'] for x in rows) and visual['rendered']==len(rows) else '需对照复看')

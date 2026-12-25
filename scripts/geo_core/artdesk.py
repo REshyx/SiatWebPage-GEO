@@ -56,10 +56,13 @@ def datasets(s,data,book):
 def design(g,s,j,data,log):
     from .study import ask,dump
     from . import surface
-    from . import outputs
-    groups=outputs.groups(s,data) if s.get('v6') else datasets(s,data,j['book'])[0]
     d=s['standardDraft']
     strategy=j['book']=='strategy'
+    chapters={k:[v['goal' if strategy else 'title'],v.get('visualTerms',[])] for k,v in d['articles'].items()}
+    if s.get('v6'):
+        from . import vector_plate
+        return vector_plate.design(g,s,j,chapters,log)
+    groups=datasets(s,data,j['book'])[0]
     direction=cover.SKILL.read_text('utf8').split('## 构图')[0]
     graphic=graphics.SKILL.read_text('utf8').split('## 布局')[0]
     skill=graphic+direction+graphics.SKILL.with_name('standard.md').read_text('utf8')
@@ -67,50 +70,10 @@ def design(g,s,j,data,log):
                volume='策略册' if strategy else '洞察册',summary=d['opening']['basis' if strategy else 'decision'],
                scenes=[dict(topic=g['label'],question=data[g['tracks'][0]['code']]['question'],
                      lengths=[t['size'] for t in g['tracks']],mentions=[len(t['hits']) for t in g['tracks']]) for g in groups],
-               chapters={k:[v['goal' if strategy else 'title'],v.get('visualTerms',[])] for k,v in d['articles'].items()})
-    if s.get('v6'):
-        skill=skill.replace('四题各有三条主线，每条的宽度来自首答字符数，全名位置由程序计算。主线周围的细线依据本题三份首答长度变化，呈现材质。','全部原问都将映射到图形外围或下沿，出现全名与原答的引用位置取自实测。')
-        skill+="""
-请独立创作两册各自的视觉语言。结合产品形态、工艺和数据形状决定轮廓。用 projection 选择环状坐标 orbit 或连续地形 flow，按企业选择，不因实体有圆形部件就固定选择环形。
-profile 是整体轮廓，grain 是细微变化，线条随深度连续流动，正余弦角度按度。选择有意图的四色关系，第一色是主墨色，第二色与之冷暖对照，第三、四色用于连续变化。避免高饱和亮蓝与统一默认方案。
-决定投影时首先判断业务最具辨识度的形态。产品源头的地貌、水体、地层及路径适合横向延展，用 flow。设备的旋转动作、织物循环与回流适合 orbit。不要让外包装形状支配设计。让主色和对比色有清楚的色相距离。用品牌与场景决定底色，不按图形或分册预设明暗。
-另外输出 coverBackground 为本册封面底色的六位十六进制 RGB。caption 为二十字内视觉所表达的业务问题。每题的数据将由程序从每份首答重新计算。"""
-        from . import report_colors
-        active=report_colors.current(s)
-        if active:
-            brief['colorway']=active
-            brief['coverBackground']=active['papers'][int(strategy)]
-            skill+='优先遵循项目选定的 colorway，palette 按 colors 原顺序输出，封面底色直接使用本册指定的 coverBackground，不能另行改动。'
-        else:
-            skill+=report_colors.PROMPT.replace('与 brief 等字段并列的','与 palette 并列的')+'令 palette 与首套 colors 一致，coverBackground 对应首套方案中本册的 background。'
-        brief.update(topics=list(dict.fromkeys(x['topic'] for x in data.values()))[:20],
-                     questions=len(set(x['qid'] for x in data.values())),first=len(data),
-                     named=sum(x['named'] for x in data.values()),mentions=sum(x['hit'] for x in data.values()))
-    if s.get('v6'):
-        from . import brand_cover
-        spatial=brand_cover.identity(s)
-        if spatial:
-            brief['spatial']=spatial
-            skill+='本项目以商业空间为视觉主体。绘制楼层与动线示意，按项目确定配色。不要把资料中的商圈名写成项目名，示意图不得作为实测平面图。'
-    if s.get('v6') and s.get('reportStyle','whitepaper')=='whitepaper':
-        # Keep the surface protocol for optional reprints, without importing magazine art direction.
-        brief.pop('coverBackground',None)
-        skill='''为白皮书设计一张白底行业主图，大片留白。找出有行业辨识度的产品结构、工艺或场景，将逐题数据嵌在轮廓上。商业选址按 spatial 的真实楼层与业态画建筑或场馆示意。其他项目按品牌选择轮廓，水系地貌用流线，旋转设备用环线。用 profile 决定整体形态，grain 决定纹理。用高对比、色觉友好的品牌色区分数据点和线，避免大片填色。坐标、多图和分布分析放在内页。请为每章从输入词中选出有比较价值的词。不得捏造数据。
-只返回一个 JSON 对象。包含 motif（业务视觉依据）、palette（四个六位 RGB 色值）、chapters（各章编号到词列表）、caption（简述图形表达的业务问题）。主图必须给出 projection（flow 或 orbit）、profile 和 grain（由 z 和 u 在 0 到 1 上与角度制 sin、cos 构成的连续表达式）。'''
-        if active:
-            brief['coverBackground']=active['papers'][int(strategy)]
-            skill+='沿用 colorway.colors，指定底色仅用于另选的品牌版。'
-        else:skill+=report_colors.PROMPT.replace('与 brief 等字段并列的','与 palette 并列的')
+               chapters=chapters)
     log.update(skill='report-graphics',skillHash=digest(skill),coverSkillHash=digest(direction))
-    obj=ask(g,j['model'],skill+'\n本次数据\n'+dump(brief)+'\n信息密度要高。每一处视觉强调都应有对应的证据。',3850 if s.get('v6') and not active else 2400,.58,log)
+    obj=ask(g,j['model'],skill+'\n本次数据\n'+dump(brief)+'\n信息密度要高。每一处视觉强调都应有对应的证据。',2400,.58,log)
     art=surface.validate(obj,brief)
-    if s.get('v6'):
-        if not active:art['colorOptions']=report_colors.proposals(obj)
-        bg=report_colors.codes([obj.get('coverBackground')],1)
-        if active:art['coverBackground']=brief['coverBackground']
-        elif bg:art['coverBackground']=bg[0]
-        elif obj.get('paper') in ('light','dark'):art['paper']=obj['paper']
-        art['caption']=str(obj.get('caption') or '')[:28]
     art.update(skill=log['skill'],skillHash=log['skillHash'],coverSkillHash=log['coverSkillHash'],
                model=j['model'],used=['cover','topics'],protocol='surface-v1')
     log['fallback']=art['fallback']

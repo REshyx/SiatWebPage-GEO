@@ -30,10 +30,10 @@ class WhitePaper(unittest.TestCase):
         self.assertEqual(plate.observations(d),(1,[('0',1,1),('1',18,0)]))
         d['plan']=True
         self.assertEqual(plate.observations(d),(1,[('0',0,1),('1',1,1)]))
+        variants=plate.variants(art,d)
         art['identity']['cue']=True
-        self.assertEqual(next(iter(plate.variants(art,d))),'terrace')
         d['plan']=False
-        self.assertEqual(next(iter(plate.variants(art,d))),'court')
+        self.assertEqual(variants,plate.variants(art,d))
 
     @unittest.skipUnless(folio.available(),'requires server typography')
     def test_draw_all_proofs_and_links(self):
@@ -84,3 +84,61 @@ class Setting(unittest.TestCase):
             for key in ['cells','grants','answers','profileRev']:
                 self.assertEqual(before[key],s[key])
         with self.assertRaises(ValueError):self.cmd('reportStyle',style='unknown')
+
+class GenerativePlate(unittest.TestCase):
+    def specs(self):
+        drawing=[['L',0,1,20,20,433,320],['A',1,1,230,150,100,100,0,111],['E',4,2,265,220,36,20],
+                 ['T',8,8,1,250,160,12,1,['D',2,2,130,215]]]
+        return dict(palette=['836346','066491','756321','661122'],plates=[
+            dict(name=str(i),subject='任意形态',orbit=False,track=['L',0,1,211,100,221,102],
+            drawing=drawing+[['C',i,1.4,50,57,71,230,300,80,376,284]]) for i in range(3)])
+
+    def test_rejects_unbounded_or_non_vector_content(self):
+        from . import vector_plate as vp
+        for bad in [['script',1,1,2,3],['D',0,2,float('nan'),42],['E',1,2,1,1,7000,800],
+                    ['T',40000,1,2,0,0,1,1,['D',0,2,10,12]],['L',0,1,2,3,4]]:
+            obj=self.specs()
+            obj['plates'][1]['drawing'].append(bad)
+            with self.assertRaises(ValueError):vp.validate(obj,dict(chapters={}))
+
+    def test_model_supplies_geometry_and_short_path_gets_spacing(self):
+        from . import vector_plate as vp,visual_review
+        scene=vp.validate(self.specs(),dict(chapters={}))
+        self.assertEqual(len(scene['plates']),3)
+        model=self.specs()
+        model['plates'][0]['clues']=['实体物象','特征部件',None]
+        checked=vp.validate(model,dict(chapters={}))
+        self.assertEqual(next(iter(checked['plates'].values()))['clues'],['实体物象','特征部件'])
+        keys=list(scene['plates'])
+        verdict=visual_review.apply_adjustments({},keys,'M|bold|space|thin')
+        self.assertEqual(verdict['adjustments'][keys[1]],'space')
+        checked['productCue']='测试品类'
+        votes={'scores':{keys[0]:dict(reason='清晰的仪表盘'),keys[1]:dict(reason='测试品类容易辨认')}}
+        visual_review.recognition(checked,votes)
+        self.assertEqual(votes['scores'][keys[0]]['matchedCues'],[])
+        self.assertTrue(votes['scores'][keys[1]]['productMatch'])
+        text='A|9|9|8|9|图形清晰\nB|8|7|9|9|留白适当\nC|8|7|9|9|细节合理\nP|density|05|标记重叠需检查\nR|ABC\nM|keep|thin|bold'
+        self.assertTrue(visual_review.ballots(text,keys)['assessment'].startswith('05'))
+        for plate in scene['plates'].values():
+            lines,path,pts,outside=vp.layout(plate,42)
+            self.assertTrue(outside)
+            self.assertGreater(vp.distance(pts),7.8)
+            self.assertEqual(len(pts),42)
+            self.assertTrue(all(0<x<folio.W and 170<y<575 for x,y in pts))
+
+    @unittest.skipUnless(folio.available(),'requires server typography')
+    def test_reflow_keeps_selected_design(self):
+        from . import vector_plate as vp
+        art,d=sample(30,True)
+        art.update(vp.validate(self.specs(),dict(chapters={})))
+        wp.prepare(art,d)
+        def compose():
+            b=studio_layout.Issue('品牌','研究报告','依据','2026')
+            b.d=d
+            b.preferredPlate=list(art['plates'])[2]
+            preflight.cover_candidates(b,d,art)
+            self.assertEqual(art['edition'],b.preferredPlate)
+            self.assertEqual([qid for box,qid in b.map_links],[str(i) for i in range(30)])
+            studio_layout.appendix(b,d)
+            return b
+        folio.publish(compose)

@@ -644,10 +644,14 @@ def render(s,r,book,draft,preview=None):
     text=draft['text']
     from . import report_colors
     art=report_colors.bind(s,draft['art'],book=='strategy')
-    art=vg.composition(art,book=='strategy',(s.get('products') or '')+' '+(s.get('brief') or ''))
+    if not art.get('plates'):
+        # Existing reports can still be reprinted without buying a new design.
+        # Keep their saved coordinate system. No product keywords pick a drawing.
+        from .preflight import select_style
+        art=select_style(art,'orbit' if art.get('projection')=='orbit' else 'flow')
     from . import brand_cover,claim_audit
     from copy import deepcopy
-    art=brand_cover.prepare(art,brand_cover.identity(s),book=='strategy')
+    spatial=brand_cover.identity(s)
     cfg=draft.get('delivery') or {}
     proof=draft.get('proof',{})
     if proof:checked(proof['after']==digest(text),'审校后正文发生变化')
@@ -667,9 +671,12 @@ def render(s,r,book,draft,preview=None):
     d['subject']=re.split(r'[。；\n]',s.get('products') or '',maxsplit=1)[0].strip()
     art['reportStyle']=s.get('reportStyle','whitepaper')
     if art['reportStyle']=='whitepaper':whitepaper.prepare(art,d)
+    elif art.get('plates'):
+        from .industry_plate import variants
+        art.update(edition=next(iter(art['plates'])),candidates=variants(art,d))
     checked(d['first'] and len(d['first'])==r['first'],'首答范围变化，请更新研究')
     d['omitted']=any(m.get('fieldDesign',{}).get('omitted') for m in s['manifests'])
-    d['propertyStudy']=art.get('projection')=='space'
+    d['propertyStudy']=bool(spatial)
     d['exceptions']=claim_audit.open_excerpts(s,d) if d['propertyStudy'] or any(
         a['choice'] and a['hit'] and a['role']=='待核' for a in d['first']) else []
     local=dict(s,bycode={c:s['answers'][k] for k,c in vg.publication.codes(s).items()})
@@ -678,6 +685,9 @@ def render(s,r,book,draft,preview=None):
     b.d=d
     b.proof_capture=preview
     b.critic=draft.get('visualVerdict',{})
+    if art.get('plates') and draft.get('reusePlate'):
+        b.preferredPlate=draft['art'].get('edition')
+        b.critic=dict(b.critic,adjustments={b.preferredPlate:draft['art'].get('adjustment','keep')})
     b.otherEdition=next((x['coverEdition'] for x in s.get('readings',[]) if x.get('coverEdition') and x.get('standard')!=title and x.get('research')==r.get('id')),None)
     if b.critic.get('concern') in ('contrast','hierarchy','density'):
         d['muted']=mix(d['muted'],'111827',.30)

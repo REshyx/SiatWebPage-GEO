@@ -1011,6 +1011,7 @@ def view(p,sid,after=0,selection=None):
             s=get(c,project)
             ps.scope.request(s,selection)
             ps.present(s)
+            s["coverModel"]=ps.cover_model(G,s)
             s['frameSources']=ps.collection.sources(c,s)
             s['outputCatalog']=ps.outputs.list_for(sys.modules[__name__],c,p,s)
             ps.planner.show(sys.modules[__name__],s)

@@ -31,14 +31,15 @@ def cover_candidates(b,d,art):
     proofs=[]
     for name,score in art['candidates'].items():
         layout=art['projection']
-        if layout=='space' or art.get('reportStyle')=='whitepaper':
+        if layout=='space' or art.get('plates') or art.get('reportStyle')=='whitepaper':
             proof=dict(art,edition=name)
         else:
             if name!=art['edition'] and not hasattr(b,'proof_capture'):
                 layout='orbit' if layout=='flow' else 'flow'
             proof=dict(art,projection=layout,edition=name)
         gallery=type(b)(b.brand,b.title,b.subtitle,b.date,b.edition,b.series)
-        if art.get('reportStyle')=='whitepaper':
+        if art.get('plates') or art.get('reportStyle')=='whitepaper':
+            proof['adjustment']=getattr(b,'critic',{}).get('adjustments',{}).get(name,'keep')
             from . import whitepaper
             whitepaper.cover(gallery,d,proof)
         else:vg.cover(gallery,d,proof)
@@ -50,20 +51,27 @@ def cover_candidates(b,d,art):
         ys=[y for shape in shapes for x,y in shape]
         span=(max(ys)-min(ys)) if ys else 0
         penalty=20*cropped+cuts*2
-        if art.get('reportStyle')!='whitepaper':penalty+=max(0,200-span)*.006+max(0,span-440)*.02
+        if not art.get('plates') and art.get('reportStyle')!='whitepaper':penalty+=max(0,200-span)*.006+max(0,span-440)*.02
         if getattr(b,'proof_capture',None) is not None:
             from .visual_review import candidate
             candidate(b.proof_capture,name,gallery)
         critic=getattr(b,'critic',{}).get('scores',{}).get(name)
+        if art.get('plates') and not critic and getattr(b,'preferredPlate',None)==name:
+            score+=2
         if critic:
             order=b.critic.get('order',[])
             position=order.index(name) if name in order else 1
             score=voted_score(score,critic,position,name==getattr(b,'otherEdition',None))
+            if critic.get('matchedCues')==[]:penalty+=2
+            if critic.get('productMatch') and min(critic['clarity'],critic['contrast'],critic['identity'])>=6:
+                score+=6
         elif name==getattr(b,'otherEdition',None):penalty+=.15
         proofs.append((score-penalty,proof,gallery))
     _,win,gallery=max(proofs,key=lambda v:v[0])
     art.update(edition=win['edition'],projection=win['projection'],paper=win['paper'],
                proofs=[dict(style=a['edition'],projection=a['projection'],score=round(n,2)) for n,a,g in proofs])
+    if art.get('plates'):
+        art.update(motif=win['plates'][win['edition']]['subject'],adjustment=win.get('adjustment','keep'))
     b.pages=gallery.pages
     b.operations=gallery.operations
     b.y=gallery.y
