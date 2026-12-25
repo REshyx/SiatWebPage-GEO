@@ -16,7 +16,7 @@ data 指定实测标记与主体关系。mode 可选 seam 沿某层第 u 条曲�
 def prompt(brief,active):
     instruction=BRIEF
     if brief.get('revision'):
-        instruction+='上轮意见仅供参考，保留有意义的行业关联，自主改变构图。'
+        instruction+='上轮意见仅供参考。若画面过于通用，回到交付发生的现场，辨认谁在选择什么，哪些有业务依据的具体结构能提供尺度和辨识线索。请在轮廓与细节中建立这种关系，让读者先看到场景再读出数据。用能实际画出的形态表达。允许有秩序的直线、重复单元和几何硬边，避免为表现曲面而扭曲结构。不要靠作品名或图解补充画面缺失的部分。'
     if brief.get('sibling'):
         instruction+='另册的主题在 sibling。两册可共享视觉语言，各自解释不同问题。'
     if active:
