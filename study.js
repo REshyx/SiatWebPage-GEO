@@ -592,7 +592,7 @@
     if(s?.rechecks?.length&&tab==='versions')h+=card('已复核的变化',s.rechecks.map(x=>note(x.title+' · '+x.codes.join('、')+' · '+x.reason)).join(''));
     if(s?.v6&&tab==='books'){
       const volumes=(s.outputCatalog||[]).filter(x=>x.volume);
-      if(volumes.length)h+='<details class="st-card"><summary>研究分册 · 版本和排版</summary>'+volumes.map(x=>'<h4>'+esc(x.title)+' · '+x.id.slice(-5)+'</h4>'+links({id:x.id,pdf:true})+btn('deliveryReflow','沿用正文重新排版',false,x.id)).join('')+'</details>';
+      if(volumes.length)h+='<details class="st-card"><summary>研究分册 · 版本和排版</summary>'+volumes.map(x=>'<h4>'+esc(x.title)+' · '+x.id.slice(-5)+'</h4>'+links({id:x.id,pdf:true})+btn('deliveryReflow','复核原答并重新排版',false,x.id)).join('')+'</details>';
     }
     if(s?.v6&&['content','monitor','compare','books','editions','versions','report','blackboard','plan'].includes(tab))h+=feedback();
     const snapshotPage=s&&['monitor','compare'].includes(tab);
@@ -735,7 +735,7 @@
     }
     if(a==='recheckOutput')return send(a,{id:k,seal:s.affected.find(x=>x.id===k).seal,reason:val('recheck-'+k)});
     if(a==='deliveryReflow'){
-      if(confirm('按此分册原有研究、图表和正文另存排版修订版？原文件保留，外部请求 0 次。'))return send(a,{id:k,confirmed:true,calls:0},'books');
+      if(confirm('按原研究范围核对正文中的反例和重复句，更新封面与排版，另存修订版？保留原件，不调用外部服务。'))return send(a,{id:k,confirmed:true,calls:0},'books');
       return;
     }
     if(a==='requestGap')return send(a,{source:val('result'),section:val('section'),reason:val('gapReason'),text:val('gapText'),keyword:val('gapKeyword')});

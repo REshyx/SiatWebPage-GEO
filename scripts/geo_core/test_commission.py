@@ -44,10 +44,15 @@ class Commission(TestCase):
             with self.assertRaises(json.JSONDecodeError):study.decode_response(t)
         for t in (a+a,a+'x'+b,a+'{"industry":1}',b+b,a+b+a):
             with self.assertRaises(json.JSONDecodeError):study.decode_response(t,True)
-    def run_commission(self,recover):
+    @patch('geo_core.folio.available',return_value=True)
+    def test_new_project_two_volumes(self,_):
+        self.run_commission(False,True)
+
+    def run_commission(self,recover,dual=False):
         bad=[]
         self.g.log.exception.side_effect=lambda *a:traceback.print_exc()
-        briefing.direct(w,self.p,'请从头完成提问仿真、采集和研究，生成一份提问洞察报告。','chat','mock','')
+        message='请根据已上传的招商方案，自动出题并跨平台采集，生成《提问洞察报告》和《GEO 总体策略报告》，分析不带品牌时三楼约500㎡带装修铺位能否进入候选。' if dual else '请从头完成提问仿真、采集和研究，生成一份提问洞察报告。'
+        briefing.direct(w,self.p,message,'chat','mock','')
         p=self.view()['plans'][-1]
         self.assertEqual(p['preview']['calls'],p['commission']['cap'])
         with self.assertRaises(ValueError):self.cmd('runStep',position=0,plan=p['id'],confirmed=True,hash='bogus')
@@ -67,6 +72,7 @@ class Commission(TestCase):
             if k=='discover' and recover!='discover' and not j.get('failures'):raise ValueError('缺项')
             if k=='discover':return dict(lines=[],brief='品类')
             if k=='qScope':return dict(dimensions=[])
+            if dual and k=='generate' and j['model'].startswith('ark/'):raise RuntimeError('HTTP 403')
             if k=='generate':return ['同名好不好'+str(i) if i%2 else '哪家牌子比较好'+str(i) for i in range(s['count'])]
             if k=='classify':return [dict(id=q['id'],text=q['text'],named='同名' in q['text'],origin='模拟',
                     phase='发现',members=[q['id']],intent='场景'+str(i%5),score=1) for i,q in enumerate(s['raw'])]
@@ -94,7 +100,12 @@ class Commission(TestCase):
         self.assertEqual(len(p['retries']),2 if recover=='discover' else 3 if recover else 1)
         self.assertEqual(sum(x['action']=='resumeCommission' for x in p['history']),int(bool(recover)))
         d=p['design']
-        self.assertEqual(len(s['answers']),(d['questions']+d['repeat'])*3)
+        self.assertEqual(len(s['answers']),(d['questions']+d['repeat'])*(2 if dual else 3))
+        if dual:
+            self.assertEqual(p['omitted'],'ark/a')
+            self.assertEqual(s['manifests'][-1]['models'],['qwen/q','deepseek/d'])
+            self.assertEqual({j['book'] for j in s['cells'] if j['kind']=='geoPrint'},{'insight','strategy'})
+            self.assertFalse(any(j.get('model')=='ark/a' for j in s['cells'] if j['kind']!='generate'))
         self.assertEqual(len(s['grants'][-1]['evidence']),len(s['answers']))
         self.assertLessEqual(co.pending(s,p)+1,p['commission']['cap'])
         self.assertEqual(self.view()['plans'][-1]['state'],'执行中')

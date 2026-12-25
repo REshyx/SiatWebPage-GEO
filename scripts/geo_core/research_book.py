@@ -33,7 +33,8 @@ def citations(row,seen,where,joint=False):
     ids=row.get('refs')
     checked(isinstance(ids,list) and all(isinstance(x,str) for x in ids),where+' 引用应为原答编号列表')
     ids=list(dict.fromkeys(x.strip() for x in ids))
-    checked(ids and len(ids)<=(12 if joint else 4),where+' 请核对引用数量')
+    checked(ids,where+' 缺少原答引用，请补充本章实际使用的证据编号')
+    checked(len(ids)<=(12 if joint else 4),where+' 引用了 %d 份原答，最多 %d 份'%(len(ids),12 if joint else 4))
     checked(set(ids)<=seen.keys(),where+' 引用了本轮没有读到的原答')
     return ids
 
@@ -79,6 +80,9 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
         else:
             prompt+='从找选择到验证再到下单，按客户决策的难点安排案例。每章最后围绕一句不同的访谈追问来验证需求，避免重复投放、停手、先核验等营销方案。'
     prompt+='每章的 body、contrast、next 各为三个连贯的小段落，每个小段落约七十个汉字。每个字段至少一百五十个汉字，各章合计至少四百五十字。'
+    if j.get('failures'):
+        # Never trim references or invent a replacement to pass the gate.
+        prompt+='上次编制未通过。重新组织各章，每章限定一组对照，refs 只给该组实际支持论述的二至四个不同编号。不得空缺，不复制章节外证据。'
     obj=agents.budgeted(g,j,log,prompt+dump(data)+standard.DENSITY+"""
 最后检查每个字段。仅 refs 数组填写原答编号，其余文字用平台简称和问题情境指代。严禁在标题、摘要、章节中复制具体数字、型号、链接、序号、预算、尺寸或百分号，改用“预算内机型”等定性描述。不要把举例或用户要求当作实测。""",'editor',.25)
     coverage['inputAnalysis']=log['inputChars']

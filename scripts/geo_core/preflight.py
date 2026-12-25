@@ -46,9 +46,12 @@ def cover_candidates(b,d,art):
     proofs=[]
     for name,score in art['candidates'].items():
         layout=art['projection']
-        if name!=art['edition'] and not hasattr(b,'proof_capture'):
-            layout='orbit' if layout=='flow' else 'flow'
-        proof=dict(art,projection=layout,paper=STYLES[name][0],edition=name,palette=STYLES[name][-1])
+        if layout=='space':
+            proof=dict(art,edition=name)
+        else:
+            if name!=art['edition'] and not hasattr(b,'proof_capture'):
+                layout='orbit' if layout=='flow' else 'flow'
+            proof=dict(art,projection=layout,paper=STYLES[name][0],edition=name,palette=art['palette'])
         gallery=type(b)(b.brand,b.title,b.subtitle,b.date,b.edition,b.series)
         vg.cover(gallery,d,proof)
         ops=gallery.pages[0][1]

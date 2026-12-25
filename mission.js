@@ -115,7 +115,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     box.innerHTML='<div class="mc-row mc-title"><strong>'+esc(p.goal)+'</strong><span>'+esc(p.state)+'</span></div>'+
       '<p>'+esc(s.brand)+' · 档案第 '+s.profileRev+' 版 · '+s.attachments.length+' 份资料 · '+(s.evidenceScope?.counts.primary.first||0)+' 份主样本首答</p>'+
       '<ol>'+p.steps.map((x,i)=>'<li>'+(i===p.index?'<b>':'')+esc(x.title+' · '+x.state)+(i===p.index?'</b>':'')+(x.handoff?' · '+esc(x.handoff):'')+'</li>').join('')+'</ol>'+
-      (cfg?'<p>'+esc(cfg.models.map(short).join('、'))+' · 单份报告全程上限 '+cfg.cap+' 次，含最多 '+cfg.retries+' 次自动重试。按实际派发计费，授权有效期 24 小时。</p><small>按行业决策与证据缺口选题。预算含视觉复核，使用当前视觉模型检查三张封面及内页抽样。每个平台首答与复测合计最多 '+cfg.slots+' 次，公开原页最多 '+cfg.maxPages+' 个。'+(cfg.nativeFallback?'豆包助手连续服务端报错时，仅非配对的缺项可改用同平台原搜索，计入总上限并标注。':'')+'档案或平台变化时停止后续步骤。</small>':'')+
+      (cfg?'<p>'+esc(cfg.models.map(short).join('、'))+' · '+(cfg.books?.length===2?'双册共享研究':'单份报告')+'全程上限 '+cfg.cap+' 次，含最多 '+cfg.retries+' 次自动重试。按实际派发计费，授权有效期 24 小时。</p><small>按行业决策与证据缺口选题。预算含视觉复核，使用当前视觉模型检查三张封面及内页抽样。每个平台首答与复测合计最多 '+cfg.slots+' 次，公开原页最多 '+cfg.maxPages+' 个。'+(cfg.allowArkOmission?'若豆包出题返回 403 且另两家完整，自动以 DeepSeek、千问继续并标注缺席。':'')+(cfg.nativeFallback?'豆包助手连续服务端报错时，仅非配对的缺项可改用同平台原搜索，计入总上限并标注。':'')+'档案或平台变化时停止后续步骤。</small>':'')+
       (d?'<p>从 '+d.pool+' 道候选及补缺题中选取 '+d.questions+' 题 · 含 '+d.pairs+' 组问法对照 · 复测 '+d.repeat+' 题'+(d.sourceRequests!=null?' · 查验 '+d.sourceRequests+' 个原页':'')+'</p>':'')+
       (d?.goals?'<small>已覆盖 '+d.covered+' / '+d.goals+' 项研究目标。题量估计 '+d.estimate+'，向上取整后再按可用题池与复测预算调整。</small>':'')+
       (p.retries?.length?'<p>已自动重试 '+p.retries.length+' 次，计入总上限。</p>':'')+
@@ -169,7 +169,15 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
       }
       if(a==='continuePlan'||a==='skipStep'){
         args.skip=a==='skipStep';args.output=$('plan-result')?.value;
-        args.reason=prompt(args.skip?'记录跳过原因，保留未完成标记':'核对成果 '+args.output+' 并说明处理结果');
+        const dialog=document.createElement('dialog');
+        dialog.style.cssText='width:min(420px,90vw);border:1px solid #aaa;border-radius:12px;padding:20px';
+        dialog.innerHTML='<form method="dialog"><label><strong></strong><textarea required maxlength="300" rows="4" style="display:block;width:100%;margin:16px 0" autofocus></textarea></label><button value="cancel" formnovalidate>取消</button> <button value="ok">确认并记录</button></form>';
+        dialog.querySelector('strong').textContent=args.skip?'记录跳过原因，保留未完成标记':'核对成果 '+args.output+' 并说明处理结果';
+        document.body.append(dialog);
+        args.reason=await new Promise(resolve=>{
+          dialog.onclose=()=>{resolve(dialog.returnValue==='ok'?dialog.querySelector('textarea').value.trim():'');dialog.remove();};
+          dialog.showModal();
+        });
         if(args.reason)return send('continuePlan',args);
         if(!args.reason)return;
       }

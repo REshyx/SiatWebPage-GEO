@@ -695,7 +695,8 @@ def drain(sid):
                 if j['kind'] in ('pressEdit','pressPolish') and not press.route(s,j):
                     save(c,s,j.get('skip') or j.get('error'))
                     continue
-                if j['kind']=='classify' and len(s['raw'])!=s['count']*len(s['models']):
+                if (j['kind']=='classify' and len(s['raw'])!=s['count']*len(s['models']) and
+                        not (s.get('v6') and ps.planner.commission.allow_partial_questions(s,j))):
                     j.update(state='blocked',error='三家未收齐，补齐后重新归纳')
                     save(c,s,j['error'])
                     continue

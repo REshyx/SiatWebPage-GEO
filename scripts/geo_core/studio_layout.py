@@ -78,11 +78,13 @@ def opening(b,t,r):
         b.label(L+288,line,ratio(xs,'hit'),12,d['ink'],True)
         b.label(L+382,line,('%d / %d'%(sum(x['role']=='明确推荐' for x in ok),len(ok))) if ok else '—',12,d['ink'],True)
     b.para(t['basis'])
+    if d.get('omitted'):
+        b.note('豆包出题未完成，本轮只覆盖 DeepSeek 与千问。')
     if d['plan'] and t.get('agenda') and (t.get('pilot') or {}).get('event') and b.y<589:
         b.sub('先做与暂缓')
         b.para('先验证“'+t['agenda'][0]['name']+'”。以“'+t['pilot']['event']+'”为主指标。核验前暂缓扩大投放，模型提及和真实业务结果分别记录。',11.5,19,d['primary'],True,11)
     groups=[g for g in d['groups'] if g[0]['choice']]
-    if groups and b.y<610:
+    if groups and b.y<610 and not d.get('exceptions'):
         best=max(groups,key=lambda g:sum(x['hit'] for x in g))
         b.sub('开放选择中的一例')
         b.quote(best[0]['q'])
@@ -90,6 +92,31 @@ def opening(b,t,r):
     switches='、'.join(x['code'] for x in d['first'] if x.get('alternate'))
     if switches:b.note('以下首答因服务异常切换了同平台搜索方式，比较时另看　'+switches)
     b.note('%d 道原问，%d 份首答，另有 %d 份复测。数据描述本次模型表现。模拟问句不能推算真实搜索量，原答中的说法仍需查验。'%(len(d['groups']),r['first'],r['repeat']))
+
+def exception_page(b):
+    d=b.d
+    x=d['exceptions'][0]
+    record=d['records'][x['code']]
+    group=next(g for g in d['groups'] if g[0]['qid']==record['qid'])
+    un=[a for a in d['first'] if not a['named']]
+    opened=[a for a in un if a['choice']]
+    valid=[a for a in opened if a['role']!='待核']
+    def body(z):
+        b.para('在 %d 份未点名首答中，%d 份写出了品牌全名。其中，开放选择题有 %d 份首答，%d 份写出全名。两组有包含关系。'%(
+            len(un),sum(a['hit'] for a in un),len(opened),sum(a['hit'] for a in opened)),12.3*z,21*z)
+        b.sub('原问')
+        b.quote(record['q'])
+        b.para('　　'.join(a['name']+'  '+role(a)+'  '+a['code'] for a in group),11*z,18*z,d['primary'],True,14*z)
+        b.sub(x['name']+' 首答节选　'+x['code'])
+        b.para('“'+x['excerpt']+'”',13*z,23*z,after=12*z)
+        b.para(x['note'],12*z,20*z,d['primary'],True,14*z)
+        b.sub('能下什么结论')
+        b.para('开放选择首答中，%d 份能判断品牌角色，%d 份明确推荐。另有 %d 份待核，不计入推荐率分母。原答反映平台当时的说法，无法代替现场或原件核查。'%(
+            len(valid),sum(a['role']=='明确推荐' for a in valid),len(opened)-len(valid)),11.8*z,20*z)
+        if d.get('propertyStudy'):
+            b.para('按楼层、房号、面积、装修现状和挂牌日期逐项匹配。先向招商方核对同一铺位的平面图、设备清单和现行招租资料，再判断平台是否找对了铺位。',11.8*z,20*z)
+        b.note('同题复测保留原问、模型和检索设置，用独立新对话再次提问。改变一个选址条件属于问法对照。' if d.get('propertyStudy') else '同题复测保留原问与平台设置。改变条件的问法另作对照。')
+    feature(b,'原答复核','写出品牌后，还要核对具体对象',body)
 
 def matrix(b,groups,title,kind):
     d=b.d
@@ -377,8 +404,8 @@ def evidence_title(d,text):
     if any(x.get('pair') for x in d['first']):
         group=[x for x in d['first'] if x['choice']]
         return book_review.verified_heading(text['title'],'strategy' if d['plan'] else 'insight',len(group),sum(x['hit'] for x in group))
-    if d['plan']:return text['title']
     xs=[x for x in d['first'] if x['choice']]
+    if d['plan']:return book_review.verified_heading(text['title'],'strategy',len(xs),sum(x['hit'] for x in xs))
     if len(xs)<6:return text['title']
     mentions=sum(x['hit'] for x in xs)
     if mentions<=len(xs)/5:
@@ -604,15 +631,28 @@ def appendix(b,d):
 def render(s,r,book,draft,preview=None):
     text=draft['text']
     art=vg.composition(draft['art'],book=='strategy',(s.get('products') or '')+' '+(s.get('brief') or ''))
+    from . import brand_cover,claim_audit
+    from copy import deepcopy
+    art=brand_cover.prepare(art,brand_cover.identity(s),book=='strategy')
     cfg=draft.get('delivery') or {}
     proof=draft.get('proof',{})
     if proof:checked(proof['after']==digest(text),'审校后正文发生变化')
+    # Recheck older, already reviewed editions too. The proof of the original
+    # text stays intact, and the additional corrections are recorded separately.
+    text=deepcopy(text)
+    audit_delta=claim_audit.confirm(text,s,book)
+    if audit_delta['corrected']:
+        proof=dict(proof,renderAudit=audit_delta,originalAfter=digest(draft['text']),after=digest(text))
     stamp=now()
     title=research_flow.VOLUMES[book]
     from . import field_layout,source_audit6,business_case as case
     audit=source_audit6.current(s)
     d=vg.scene(s,art,book=='strategy')
     checked(d['first'] and len(d['first'])==r['first'],'首答范围变化，请更新研究')
+    d['omitted']=any(m.get('fieldDesign',{}).get('omitted') for m in s['manifests'])
+    d['propertyStudy']=art.get('projection')=='space'
+    d['exceptions']=claim_audit.open_excerpts(s,d) if d['propertyStudy'] or any(
+        a['choice'] and a['hit'] and a['role']=='待核' for a in d['first']) else []
     local=dict(s,bycode={c:s['answers'][k] for k,c in vg.publication.codes(s).items()})
     day=stamp[:10].replace('-','.')
     b=Issue(s['brand'],title,evidence_title(d,text),day,'GEO   /   '+day,title)
@@ -631,6 +671,7 @@ def render(s,r,book,draft,preview=None):
     def compose():
         preflight.cover_candidates(b,d,art)
         opening(b,text,r)
+        if d['exceptions']:exception_page(b)
         strategy=d['plan'] and bool(text.get('agenda')) and bool(r.get('workbenchVersion'))
         from . import strategy_pages as sp
         if d['plan']:roadmap(b,text)

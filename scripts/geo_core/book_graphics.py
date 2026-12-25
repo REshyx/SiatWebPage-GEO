@@ -99,6 +99,9 @@ def wave(art,z,u):
         return sin(tau*z),cos(2*tau*z)
 
 def cover(b,d,art):
+    if art.get('projection')=='space':
+        from . import brand_cover
+        return brand_cover.cover(b,d,art)
     plan=d['plan']
     groups=d['groups']
     models=d['platforms']

@@ -32,9 +32,28 @@ def face(text,bold):
     return 'BookSC'
 
 
+_FALLBACK=Path('/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf')
+
+def runs(text,bold):
+    # Use exactly the same advances when wrapping and drawing. Keep the original
+    # Unicode in the PDF text layer, including full-width measurement units.
+    name=face(text,bold)
+    if name!='BookSC' or not re.search('[㎡㎥㎝㎞㎜㎏㎖㏄㏊]',text):
+        yield name,text
+        return
+    from reportlab.pdfbase import pdfmetrics
+    for part in re.split('([㎡㎥㎝㎞㎜㎏㎖㏄㏊])',text):
+        if not part:continue
+        if len(part)==1 and not pdfmetrics.getFont(name).face.charToGlyph.get(ord(part)):
+            if 'GeoSymbols' in pdfmetrics.getRegisteredFontNames() and pdfmetrics.getFont('GeoSymbols').face.charToGlyph.get(ord(part)):
+                yield 'GeoSymbols',part
+            else:
+                yield name,dict(zip('㎡㎥㎝㎞㎜㎏㎖㏄㏊',('平方米','立方米','厘米','千米','毫米','千克','毫升','毫升','公顷')))[part]
+        else:yield name,part
+
 def measure(text,size,bold=False):
     from reportlab.pdfbase.pdfmetrics import stringWidth
-    return stringWidth(text,face(text,bold),size)
+    return sum(stringWidth(t,font,size) for font,t in runs(text,bold))
 
 
 def lines(text,width,size,bold=False):
@@ -387,7 +406,9 @@ def draw(book):
                     pdf.setStrokeColor(HexColor('#'+color))
                     pdf.setLineWidth(sz*.033)
                     obj.setTextRenderMode(2)
-                obj.textOut(t)
+                for font,part in runs(t,bold):
+                    obj.setFont(font,sz)
+                    obj.textOut(part)
                 obj.setTextRenderMode(0)
                 pdf.drawText(obj)
                 family='Arial,sans-serif' if name!='BookSC' else 'Noto Serif SC,Songti SC,SimSun,serif'
@@ -428,6 +449,8 @@ def publish(compose,font=None):
         from reportlab.pdfbase.ttfonts import TTFont
         if 'BookSC' not in pdfmetrics.getRegisteredFontNames():
             pdfmetrics.registerFont(TTFont('BookSC',str(font or ROOT/'SerifSC.ttf')))
+        if _FALLBACK.is_file() and 'GeoSymbols' not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont('GeoSymbols',str(_FALLBACK)))
         return draw(compose().finish())
 
 

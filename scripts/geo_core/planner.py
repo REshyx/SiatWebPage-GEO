@@ -110,7 +110,8 @@ def payload(w,s,plan):
             return None
         args['evidenceSeal']=(selected or {}).get('id','')
         if a=='publishBooks':
-            return briefing.brief(w,s,dict(plan,books=[step['book']]),selected)
+            books=plan.get('commission',{}).get('books') or [step['book']]
+            return briefing.brief(w,s,dict(plan,books=books),selected)
         if a=='researchTask':
             args.update(module='roles+evidence',mode='local',confirmed=True,focus=plan['goal'][:300])
         elif a=='strategyRun':
@@ -167,7 +168,7 @@ def sync(s):
         step=plan['steps'][plan['index']]
         jobs=[x for x in s['cells'] if x.get('grant') in step.get('grants',[step.get('grant')])]
         if any(x['state'] in ('running','queued','unknown') for x in jobs):continue
-        if any(x['state'] in ('failed','blocked','cancelled') and not x.get('replaced') for x in jobs):
+        if any(x['state'] in ('failed','blocked','cancelled') and not x.get('replaced') and not x.get('omittedBeforeSampling') for x in jobs):
             step['state']=plan['state']='需处理'
             if plan.pop('mandate',None) or plan.get('reportCap'):
                 plan['warning']=next((x['error'] for x in jobs if x.get('error')),'本轮未完成')

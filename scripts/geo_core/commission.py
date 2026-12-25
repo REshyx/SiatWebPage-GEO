@@ -1,4 +1,4 @@
-"""Bounded, single-book commissioning. Every step is recorded by the regular V6 worker."""
+"""Bounded, single or paired commissioning. Every step is recorded by the regular V6 worker."""
 import math,os,re,time
 from collections import Counter
 from difflib import SequenceMatcher
@@ -8,7 +8,7 @@ STEPS=[('discover','梳理业务与材料'),('questions','仿真、归纳与复�
        ('simSave','按场景与缺口确定题量'),('start','跨平台采集首答'),('repeatSet','同题同平台复测'),
        ('review','判读首答与复测'),('checkPages','复核存疑角色并逐句核验公开原页'),('publishBooks','编制报告')]
 JOBS=('fieldPairs','fieldPage','fieldAudit','fieldRole')
-def size(s,book,message):
+def size(s,book,message,paired=False):
     pages=re.search(r'(\d{1,2})\s*页',message)
     pages=max(6,min(60,int(pages[1]))) if pages else (25 if book=='strategy' else 22)
     m=len(s['models'])
@@ -23,7 +23,7 @@ def size(s,book,message):
     per=m+math.ceil(m/3)
     ceiling=min(360,int(os.getenv('GEO_V3_STAGE_CALLS','240')))
     pagesMax=min(24,10+pages//4+weight)
-    reserve=9+pagesMax+4+25+8
+    reserve=9+pagesMax+4+25+8+8*int(paired)
     slots=min(180//m,(ceiling-reserve)//per,count*2+weight)
     checked(slots>=10,'当前项目执行上限无法容纳取证和复测，请改用分步计划')
     cap=min(ceiling,reserve+slots*per)
@@ -31,19 +31,22 @@ def size(s,book,message):
                 profile=s['profileRev'],source=s.get('sourceHash',''),book=book,retries=8,nativeFallback=True)
 def proposal(w,p,message,chat,model,book):
     from .research_flow import VOLUMES
+    books=book if isinstance(book,list) else [book]
+    checked(1<=len(books)<=2 and len(set(books))==len(books) and set(books)<=set(VOLUMES),'核对报告类型')
     with w.lock,w.db(True) as c:
         s=w.get(c,p.name)
         if s['answers'] or s['manifests'] or s['raw'] or s['pool'] or s['status'] in w.ACTIVE:return
-        cap=size(s,book,message)
+        cap=size(s,'strategy' if 'strategy' in books else books[0],message,len(books)==2)
+        cap.update(books=books,allowArkOmission=not bool(re.search('豆包|三家|三平台|全部平台|所有平台|全平台',message)))
         steps=[dict(action=k,title=name,page=page,state='待确认') for (k,name),page in
                zip(STEPS,('scope','pool','pool','pool','sample','sample','answer','evidence','editions'))]
-        steps[-1].update(book=book,title='生成'+VOLUMES[book])
+        steps[-1].update(book=books[0],title='生成'+'和'.join(VOLUMES[k] for k in books))
         plan=dict(id=w.uid('work'),chat=chat,at=study.now(),model=model,goal=message,selection='',
                   steps=steps,texts=[],use='指定',count=cap['count'],index=0,state='待确认',history=[],
                   profile=s['profileRev'],commission=cap)
         s.setdefault('plans',[]).append(plan)
         s['rev']+=1
-        w.save(c,s,'拟定单份报告研究预算')
+        w.save(c,s,'拟定报告研究预算')
         return dict(project=s['id'],id=plan['id'],goal=message,commission=True,status='待确认')
 def matches(s,plan):
     cfg=plan['commission']
@@ -166,10 +169,40 @@ def sample(s,cfg,extra):
                      estimate=round(score,2),target=target,goals=len(coverage),covered=sum(bool(ids & {q['id'] for q in rows}) for ids,_ in coverage),
                      extras=chosenExtra,pairs=pairs,questions=n,repeat=r,slots=slots,goal=cfg['book'])
 
+def active_models(plan):
+    return [m for m in plan['commission']['models'] if m!=plan.get('omitted')]
+
+def allow_partial_questions(s,job):
+    # Keep the failed attempt. No changes to a frozen batch or to the account catalog.
+    if not job.get('planId') or s['manifests'] or s['answers']:return False
+    plan=next((p for p in s['plans'] if p['id']==job['planId']),None)
+    if not plan or not plan.get('commission',{}).get('allowArkOmission') or not plan.get('mandate'):return False
+    if plan['state']!='执行中' or plan['steps'][plan['index']]['action']!='questions':return False
+    try:guard(s,plan)
+    except ValueError:return False
+    jobs=[j for j in s['cells'] if j.get('grant')==job['grant']]
+    generators=[j for j in jobs if j['kind']=='generate']
+    failed=[j for j in generators if j['state']!='done']
+    if len(failed)!=1 or len(generators)!=3:return False
+    j=failed[0]
+    if not (j['model'].startswith('ark/') and j['state']=='failed' and 'HTTP 403' in j.get('error','')):return False
+    remaining=[m for m in s['models'] if m!=j['model']]
+    if len(remaining)!=2 or {m.split('/')[0] for m in remaining}!={'deepseek','qwen'}:return False
+    if Counter(q['model'] for q in s['raw'])!=Counter({m:s['count'] for m in remaining}):return False
+    plan['omitted']=j['model']
+    plan['steps'][plan['index']]['handoff']='豆包出题返回 HTTP 403。本轮仅采用 DeepSeek 与千问，未采集豆包。'
+    j['omittedBeforeSampling']=True
+    for task in jobs:
+        if task['state']=='queued' and task['kind']=='qAudit' and task['model']==j['model']:
+            task['model']=remaining[1]
+    return True
+
 def freeze(w,s,plan):
     rows,stats=sample(s,plan['commission'],s['fieldPairs'][plan['id']])
     checked(sum(vg.choice(q) for q in rows)>=4 and any(q['named'] for q in rows),'缺少开放选择或点名核对原问')
     cfg=w.simulation.initial(s)
+    cfg['models']=active_models(plan)
+    if plan.get('omitted'):stats['omitted']=plan['omitted']
     cfg['criteria']='按业务场景、决策阶段、题池覆盖及报告深度分层选题，单条件对照单列'
     m=w.freeze_plan(s,cfg,rows,rows,sorted(qs.excluded(s)),cfg['seed'],
                     dict(commission=plan['id'],design='场景分层与单条件对照',fieldDesign=stats))
@@ -203,7 +236,7 @@ def repeats(s,plan):
 def custom(w,s,plan,step):
     """Only reachable via sealed internal steps, never directly from a posted tool."""
     from . import source_audit6 as pages
-    cfg=plan['commission']
+    cfg=dict(plan['commission'],models=active_models(plan))
     op=step['action']
     if op=='simSave':
         freeze(w,s,plan)

@@ -2576,7 +2576,7 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, effort: str
         if proposal:
             session.proposal=proposal
             emit('mission',dict(model=model,stage=proposal['project']))
-            content='已按品牌档案拟好单份报告计划。确认总上限后，自动按场景选题、采集、复测、核对原页并编制 PDF。' if proposal.get('commission') else '已按当前研究范围拟好正式报告计划。确认一次预算后，将自动取证、写作、逐章审校、设计并保存 PDF。不会重新采集。'
+            content='已按品牌档案拟好报告计划。确认总上限后，自动按场景选题、采集、复测、核对原页并编制 PDF。' if proposal.get('commission') else '已按当前研究范围拟好正式报告计划。确认一次预算后，将自动取证、写作、逐章审校、设计并保存 PDF。不会重新采集。'
             emit('content',dict(model=model,text=content))
             return dict(model=model,ok=True,rounds=0,reply=content,shown=content)
     meta = read_meta(project)

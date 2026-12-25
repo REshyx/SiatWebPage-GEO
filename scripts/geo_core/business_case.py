@@ -166,9 +166,11 @@ def field_notes(b,s,t,audit):
         color=d['secondary'] if i==1 else d['primary']
         b.rect(L,b.y,SPAN,.65,d['line'])
         b.label(L,b.y+10,'%02d'%(i+1),17,color,True)
-        b.label(L+38,b.y+12,shorten(row['buyer']+'  /  '+row['occasion'],SPAN-166,12.4,True),12.4,d['ink'],True)
+        headings=lines(row['buyer']+'  /  '+row['occasion'],SPAN-153,11.6,True)
+        for ln,heading in enumerate(headings):
+            b.label(L+38,b.y+12+ln*15,heading,11.6,d['ink'],True)
         b.label(R,b.y+14,'%d / %d  份写出全名'%(sum(x['hit'] for x in g),len(g)),10.3,color,True,'right')
-        b.y+=39
+        b.y+=36+15*(len(headings)-1)
         b.para('“'+q['text']+'”',11.4,17.4,color,True,4)
         unit=row['unit']+'。重点核对'+row['criterion']+'。'
         if row['alternative']:unit+='可一并比较'+row['alternative']+'。'

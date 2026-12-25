@@ -158,6 +158,10 @@ def review(g,s,r,j,article,log):
     needed=list(dict.fromkeys(c for row in rows for c in row.get('refs',[])))
     notes={x['key']:{k:x[k] for k in ('finding','counter','action','refs')} for x in r['notes']}
     needed=list(dict.fromkeys(needed+[c for v in notes.values() for c in v['refs']]))
+    # Include literal counterexamples even if the writing model left them out.
+    open_ids={q[0] for q in breakdown(s)}
+    counter=[code for code,a in refs.items() if a['kind']=='collect' and a['qid'] in open_ids and s['brand'] in a['answer']]
+    needed=list(dict.fromkeys(needed+counter[:8]))
     raw={}
     for c in needed:
         a=refs[c]
@@ -200,7 +204,7 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
         prompt+=case.GUIDE+case.advise(s)
         if j['book']=='strategy':prompt+=case.EXPERIMENT
     from . import claim_audit
-    if pairRows:prompt+=claim_audit.prompt(j['book'])+dump(dict(allFirst=claim_audit.ledger(s)))
+    prompt+=claim_audit.prompt(j['book'])+dump(dict(allFirst=claim_audit.ledger(s)))
     log.update(phase='chapterReview',inputChars=len(prompt))
     reply=study.ask(g,j['model'],prompt,12000,.1,log)
     edits={}
@@ -291,7 +295,7 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
             out['title']=value
             edits[0].append('verifiedHeading')
     if pairRows:checked(case.safe_fields(out),'成文中残留写作要求，请用当前原问和可核实材料完成相应段落')
-    scopeAudit=claim_audit.confirm(out,s,j['book']) if pairRows else {}
+    scopeAudit=claim_audit.confirm(out,s,j['book'])
     if r.get('workbenchVersion'):
         from .assurance import evaluate
         issues=evaluate(s,r,out,j['book'])

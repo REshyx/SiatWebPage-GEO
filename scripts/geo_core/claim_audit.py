@@ -16,10 +16,40 @@ def ledger(s):
     return sorted(rows)
 
 def profile(rows):
-    return dict(openHits=[x[0] for x in rows if x[2]=='开放' and x[4]],
+    return dict(unnamedPending=[x[0] for x in rows if x[2]!='点名' and x[4] and x[5]=='待核'],
+                openPending=[x[0] for x in rows if x[2]=='开放' and x[4] and x[5]=='待核'],
+                unnamedPicks=[x[0] for x in rows if x[2]!='点名' and x[5] in ('候选','明确推荐')],
+                openPicks=[x[0] for x in rows if x[2]=='开放' and x[5] in ('候选','明确推荐')],
+                unnamedRecommendations=[x[0] for x in rows if x[2]!='点名' and x[5]=='明确推荐'],
+                openRecommendations=[x[0] for x in rows if x[2]=='开放' and x[5]=='明确推荐'],
+                unnamedHits=[x[0] for x in rows if x[2]!='点名' and x[4]],
+                unnamed=sum(x[2]!='点名' for x in rows),
+                openHits=[x[0] for x in rows if x[2]=='开放' and x[4]],
                 ordinaryHits=[x[0] for x in rows if x[2]=='开放' and x[4] and not x[6]],
                 opened=sum(x[2]=='开放' for x in rows),named=dict(Counter(x[5] for x in rows if x[2]=='点名')),
                 controls=len(set(x[6] for x in rows if x[6])),observations=len(rows))
+
+def open_excerpts(s,d):
+    # Include the exact surrounding passage even when no aligned quote was
+    # selected by the writer. Numbers here are attributed, not verified facts.
+    bycode={code:s['answers'][key] for key,code in publication.codes(s).items() if key in s['answers']}
+    target=re.search(r'(\d{2,5})\s*(?:㎡|平方米|平米)',s.get('brief') or '')
+    result=[]
+    for row in d['first']:
+        if not row['choice'] or not row['hit']:continue
+        answer=bycode[row['code']]['answer']
+        start=answer.find(s['brand'])
+        if start<0:continue
+        part=answer[start:].split('\n\n')[0]
+        part=graphics.clean(re.sub(r'\s+',' ',part.replace('**',''))).strip()
+        if not part or re.search(r'http|1[3-9]\d{9}|[\w.-]+@',part):continue
+        snippet=part[:92]+('…' if len(part)>92 else '')
+        note='此处只确认回答写出了品牌。是否符合本次条件，还要核对同一对象的原始凭据。'
+        area=re.search(r'(\d{2,5})\s*(?:㎡|平方米|平米)',snippet[:38])
+        if target and area and area[1]!=target[1] and d.get('propertyStudy'):
+            note='原答写的是 %s㎡，项目简述关注约 %s㎡。尚不能确认是同一铺位，不能计作目标铺位入选。'%(area[1],target[1])
+        result.append(dict(code=row['code'],name=row['name'],excerpt=snippet,note=note,unresolved=row['role']=='待核'))
+    return sorted(result,key=lambda x:not x['unresolved'])
 
 def role_summary(p):
     items=['%d 份%s'%(n,'无法判定' if k=='待核' else '仅提及' if k=='提及' else k) for k,n in sorted(p['named'].items())]
@@ -41,6 +71,20 @@ def recall_caption(first):
     return ''.join(parts)
 
 def risk(t,p):
+    # A pending judgment with a literal match is a counterexample to blanket
+    # absence. It is not proof that this particular offer was recommended.
+    if re.search(r'未点名|不点名|不带品牌|开放(?:选择|问法|提问)',t):
+        open_only=bool(re.search('开放(?:选择|问法|提问)',t))
+        matches=p['openHits'] if open_only else p.get('unnamedHits',p['openHits'])
+        deny=r'(?:均未|全部未|都没|都未|从未|没有一家|无一|从不|没有任何|一律未|完全未)[^。；]{0,28}'
+        prefix='open' if open_only else 'unnamed'
+        if p.get(prefix+'Pending') and re.search(deny+r'(?:列为|入选|进入|候选)',t):
+            return '待核候选'
+        if (matches and re.search(deny+r'(?:出现|提及|写出|提到|找到)',t) or
+            p.get(prefix+'Picks') and re.search(deny+r'(?:列为|入选|进入|候选)',t) or
+            p.get(prefix+'Recommendations') and re.search(deny+'推荐',t)):
+            return '排他判断' if open_only else '未点名反例'
+    if re.search(r'只改(?:变)?一(?:个|项|处)条件的复测|复测[^。]{0,18}只改|只改[^。]{0,12}条件后复测|做一次复测，?只改',t):return '混淆复测'
     if p['controls'] and re.search(r'(?:缺少|没有|并无|尚未|未做|未设|未开展)[^，。]{0,9}(?:单变量|单条件|对照实验)',t):return '对照遗漏'
     if p['openHits'] and re.search(r'仅在.{0,28}(?:出现|提及|进入|入选)|只在.{0,24}(?:出现|列出|候选)|只有.{0,30}才|唯一(?:条件|入口|路径)|非.{1,8}不可|(?:开放|未点名|不点名)(?:选择|问|选购|组|题|首答|推荐|中|里|均|从|时|完全|全部|都|未出现过){0,8}(?:缺席|未见|未提及|没有出现|未出现)',t):return '排他判断'
     if p['named'] and not p['named'].get('候选') and re.search(r'(?<![未不])点名(?![^，。]{0,3}(?:地域|地区|产区|类别|品类))[^。；]{0,32}(?:列为候选|进入候选|列入候选|列作候选)',t):return '角色遗漏'
@@ -51,7 +95,9 @@ def risk(t,p):
 
 def confirm(out,s,book):
     p=profile(ledger(s)); flags=[]
-    lines={'依据不足':'页面表述仍需与同一对象的原始凭证核对。','角色遗漏':role_summary(p),
+    pending='、'.join(p['unnamedPending'][:3])
+    lines={'待核候选':pending+' 写出了品牌全名，是否符合目标条件仍待核，无法断言所有未点名回答都排除了该品牌。','混淆复测':'先在相同设置下原样重问，记录回答波动。另设一组只改变一个条件的问法，比较两组差异。','未点名反例':'未点名的 %d 份首答中，%d 份写出品牌全名。还需逐条核对出现的对象和条件。'%(p['unnamed'],len(p['unnamedHits'])),
+           '依据不足':'页面表述仍需与同一对象的原始凭证核对。','角色遗漏':role_summary(p),
            '排他判断':factline(p),'未核承诺':'对外表述应以对应的原件、适用条件和有效期为限。',
            '对照遗漏':'本轮设置了条件对照，复测结果仍受样本和检索波动限制。'}
     def clean(row,k,field):
@@ -60,7 +106,7 @@ def confirm(out,s,book):
         if k=='title':
             reason=risk(t,p)
             if not reason:return
-            fallback={'角色遗漏':'点名后的回答角色有何不同','排他判断':'哪些问法出现了品牌全名','对照遗漏':'改变问法后还要复测什么',
+            fallback={'待核候选':'未点名时的备选是否符合目标条件','混淆复测':'如何区分自然波动与条件差异','未点名反例':'未点名时，哪些回答出现了品牌','角色遗漏':'点名后的回答角色有何不同','排他判断':'哪些问法出现了品牌全名','对照遗漏':'改变问法后还要复测什么',
                       '未核承诺':'哪些承诺还缺少原始依据','依据不足':'哪些说法仍需要查验原件'}
             target=fallback[reason]
             flags.append([field,k,reason])
@@ -77,6 +123,18 @@ def confirm(out,s,book):
     sections=out['sections']
     for idx,r in enumerate([out,out['synthesis']]+sections):
         for k in ('title','argument','rival','test','body','next','contrast','lead','basis','close','fieldTest'):clean(r,k,str(idx))
+    # Do not repeat an identical long sentence in body, contrast and next.
+    for idx,row in enumerate(sections):
+        seen=set()
+        for field in ('body','contrast','next'):
+            text=row.get(field)
+            if not isinstance(text,str):continue
+            sentences=re.findall('[^。！？]+[。！？]?|[。！？]',text)
+            kept=''.join(v for v in sentences if len(v)<14 or v not in seen)
+            if kept!=text and len(kept)>=65:
+                row[field]=kept
+                flags.append([str(idx+2),field,'重复句'])
+            seen.update(sentences)
     for key,row in out.get('interpretations',{}).items():
         for k in row:clean(row,k,key)
     for i,a in enumerate(out.get('agenda',[])):

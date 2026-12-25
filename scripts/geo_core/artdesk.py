@@ -79,6 +79,12 @@ profile 是整体轮廓，grain 是细微变化，线条随深度连续流动，
         brief.update(topics=list(dict.fromkeys(x['topic'] for x in data.values()))[:20],
                      questions=len(set(x['qid'] for x in data.values())),first=len(data),
                      named=sum(x['named'] for x in data.values()),mentions=sum(x['hit'] for x in data.values()))
+    if s.get('v6'):
+        from . import brand_cover
+        spatial=brand_cover.identity(s)
+        if spatial:
+            brief['spatial']=spatial
+            skill+='本项目以商业空间为视觉主体。绘制楼层与动线示意，按项目确定配色。不要把资料中的商圈名写成项目名，示意图不得作为实测平面图。'
     log.update(skill='report-graphics',skillHash=digest(skill),coverSkillHash=digest(direction))
     obj=ask(g,j['model'],skill+'\n本次数据\n'+dump(brief)+'\n信息密度要高。每一处视觉强调都应有对应的证据。',2400,.58,log)
     art=surface.validate(obj,brief)
