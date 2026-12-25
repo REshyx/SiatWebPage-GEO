@@ -294,6 +294,9 @@ def command(w,c,p,s,b):
                          note='选题草稿，发布前核验企业事实与适用范围。'))
     elif a=='selectEvidence':
         scope.select(c,s,b)
+    elif a=='reportStyle':
+        checked(b.get('style') in ('whitepaper','brand'),'未知报告样式')
+        s['reportStyle']=b['style']
     elif a=='chooseColors':
         from . import report_colors
         report_colors.choose(s,b)

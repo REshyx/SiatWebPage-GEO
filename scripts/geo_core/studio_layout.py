@@ -64,7 +64,7 @@ def opening(b,t,r):
     for x in d['first']:
         pools['点名询问' if x['named'] else '开放选择' if x['choice'] else '其他未点名'].append(x)
     y=b.figure('同一品牌，在三类提问中如何出现',
-        '按题面识别找品牌、找商家等开放选择，排除指定品牌及排除型问题。色条表示写出全名的比例。推荐只计角色可判定的首答。',149)
+        '按题面识别找品牌、找商家等开放选择，排除指定品牌及排除型问题。横向位置表示写出全名的比例。推荐只计角色可判定的首答。',149)
     for x,label in [(0,'问法'),(113,'写出全名'),(288,'全名 / 首答'),(382,'推荐 / 可判定')]:
         b.label(L+x,y,label,10,d['muted'],True)
     for i,k in enumerate(['开放选择','点名询问','其他未点名']):
@@ -73,8 +73,12 @@ def opening(b,t,r):
         line=y+30+38*i
         b.label(L,line,k,11,d['ink'],True)
         if xs:
-            b.rect(L+113,line+3,151,9,d['pale'])
-            b.rect(L+113,line+3,151*sum(x['hit'] for x in xs)/len(xs),9,[d['secondary'],d['primary'],d['third']][i])
+            width=151*sum(x['hit'] for x in xs)/len(xs)
+            color=[d['secondary'],d['primary'],d['third']][i]
+            b.rect(L+113,line+7,151,.7,d['line'])
+            for tick in (0,75.5,151):b.rect(L+113+tick,line+4,.5,7,d['line'])
+            b.rect(L+113,line+6.6,width,1.3,color)
+            dot(b,L+113+width,line+7.2,3.7,color)
         b.label(L+288,line,ratio(xs,'hit'),12,d['ink'],True)
         b.label(L+382,line,('%d / %d'%(sum(x['role']=='明确推荐' for x in ok),len(ok))) if ok else '—',12,d['ink'],True)
     b.para(t['basis'])
@@ -275,7 +279,7 @@ def origins(b):
         for i,m in enumerate(names):
             v=sum(x['name']==m and host in x['hosts'] for x in d['first'])
             size=v/rows[0][1]*281
-            b.rect(start,line+1,max(0,size-.75),12,[d['primary'],d['secondary'],d['third']][i%3])
+            b.rect(start,line+4,max(0,size-.75),5,[d['primary'],d['secondary'],d['third']][i%3])
             start+=size
         b.label(R,line,str(total),11.5,d['ink'],True,'right')
 
@@ -311,8 +315,12 @@ def ranks(b,rows):
         for i in range(2):
             n=sum(x['named']==bool(i) and role(x)==key for x in rows)
             xx=L+100+198*i
-            b.rect(xx,yy+3,132,8,d['pale'])
-            b.rect(xx,yy+3,n*132/largest,8,d['secondary'] if j==2 else d['primary'])
+            color=d['secondary'] if j==2 else d['primary']
+            width=n*132/largest
+            b.rect(xx,yy+7,132,.7,d['line'])
+            b.rect(xx,yy+6.5,width,1.2,color)
+            if n:dot(b,xx+width,yy+7,3,color)
+            else:b.arc(xx,yy+7,2.8,.7,0,math.tau,d['muted'])
             b.label(xx+141,yy,str(n),10.6,d['ink'],True)
 
 def position_groups(d):
@@ -330,8 +338,8 @@ def answers(b):
         y+=21
         for x in g:
             b.label(L,y,x['code']+'  '+x['name'],9.5,d['muted'])
-            b.rect(L+105,y+6,327*x['length']/maximum,3.4,d['primary'])
-            if x['hit']:dot(b,L+105+327*x['position']/maximum,y+7.5,4,d['secondary'])
+            b.rect(L+105,y+6,327*x['length']/maximum,1.15,d['primary'])
+            if x['hit']:dot(b,L+105+327*x['position']/maximum,y+6.5,3.3,d['secondary'])
             b.label(R,y,str(x['length']),10,d['ink'],True,'right')
             y+=20
         y+=9
@@ -649,7 +657,11 @@ def render(s,r,book,draft,preview=None):
     title=research_flow.VOLUMES[book]
     from . import field_layout,source_audit6,business_case as case
     audit=source_audit6.current(s)
+    from . import whitepaper
     d=vg.scene(s,art,book=='strategy')
+    d['region']=s.get('region','')
+    art['reportStyle']=s.get('reportStyle','whitepaper')
+    if art['reportStyle']=='whitepaper':whitepaper.prepare(art,d)
     checked(d['first'] and len(d['first'])==r['first'],'首答范围变化，请更新研究')
     d['omitted']=any(m.get('fieldDesign',{}).get('omitted') for m in s['manifests'])
     d['propertyStudy']=art.get('projection')=='space'
@@ -674,6 +686,7 @@ def render(s,r,book,draft,preview=None):
         preflight.cover_candidates(b,d,art)
         opening(b,text,r)
         if d['exceptions']:exception_page(b)
+        if d.get('whitepaper') and focus>=12:whitepaper.pair_page(b,d)
         strategy=d['plan'] and bool(text.get('agenda')) and bool(r.get('workbenchVersion'))
         from . import strategy_pages as sp
         if d['plan']:roadmap(b,text)

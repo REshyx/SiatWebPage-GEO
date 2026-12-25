@@ -321,6 +321,8 @@ def merge(w,c,s,j,result):
             research=j['run'],coverEdition=snap.get('quality',{}).get('chosen'),coverage=snap['article'].get('coverage'),pdf=True,at=snap['at'],note='GEO 研究 · %d 个方向 · %d 页 · %d 幅正文图'%(
             len(snap['research']['keys']),snap['pages'],snap['figures'])))
         colorway=(snap.get('artwork') or {}).get('colorway')
+        if (snap.get('artwork') or {}).get('reportStyle')=='whitepaper':
+            s['readings'][0]['note']+=' · 白底研究版'
         if colorway:s['readings'][0]['note']+=' · '+colorway['name']
         if snap.get('reflowOf'):
             s['readings'][0]['name']+=' · 排版修订'

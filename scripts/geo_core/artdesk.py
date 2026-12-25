@@ -92,6 +92,15 @@ profile 是整体轮廓，grain 是细微变化，线条随深度连续流动，
         if spatial:
             brief['spatial']=spatial
             skill+='本项目以商业空间为视觉主体。绘制楼层与动线示意，按项目确定配色。不要把资料中的商圈名写成项目名，示意图不得作为实测平面图。'
+    if s.get('v6') and s.get('reportStyle','whitepaper')=='whitepaper':
+        # Keep the surface protocol for optional reprints, without importing magazine art direction.
+        brief.pop('coverBackground',None)
+        skill='''为品牌研究白皮书设计白底科研图。结合行业与选址或购买情境选择高对比、色觉友好的墨色与强调色，用于点、线、坐标和少量注释，避免大片填色和装饰。程序根据原始记录绘制逐题小多图、分组比例和分布图。请为每章从输入词中选出有比较价值的词。不得捏造数据。
+只返回一个 JSON 对象。包含 motif（业务视觉依据）、palette（四个六位 RGB 色值）、chapters（各章编号到词列表）、caption（简述图形表达的业务问题）。为兼容备选品牌版另给 projection（flow 或 orbit）、profile 和 grain（由 z 和 u 在 0 到 1 上与角度制 sin、cos 构成的连续表达式）。'''
+        if active:
+            brief['coverBackground']=active['papers'][int(strategy)]
+            skill+='沿用 colorway.colors，指定底色仅用于另选的品牌版。'
+        else:skill+=report_colors.PROMPT.replace('与 brief 等字段并列的','与 palette 并列的')
     log.update(skill='report-graphics',skillHash=digest(skill),coverSkillHash=digest(direction))
     obj=ask(g,j['model'],skill+'\n本次数据\n'+dump(brief)+'\n信息密度要高。每一处视觉强调都应有对应的证据。',3850 if s.get('v6') and not active else 2400,.58,log)
     art=surface.validate(obj,brief)

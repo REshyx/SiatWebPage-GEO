@@ -31,14 +31,17 @@ def cover_candidates(b,d,art):
     proofs=[]
     for name,score in art['candidates'].items():
         layout=art['projection']
-        if layout=='space':
+        if layout=='space' or art.get('reportStyle')=='whitepaper':
             proof=dict(art,edition=name)
         else:
             if name!=art['edition'] and not hasattr(b,'proof_capture'):
                 layout='orbit' if layout=='flow' else 'flow'
             proof=dict(art,projection=layout,edition=name)
         gallery=type(b)(b.brand,b.title,b.subtitle,b.date,b.edition,b.series)
-        vg.cover(gallery,d,proof)
+        if art.get('reportStyle')=='whitepaper':
+            from . import whitepaper
+            whitepaper.cover(gallery,d,proof)
+        else:vg.cover(gallery,d,proof)
         ops=gallery.pages[0][1]
         cuts=sum(x[0]=='text' and x[3].endswith('…') for x in ops)
         cropped=sum(x[0]=='text' and (x[1]<3 or x[1]+folio.measure(x[3],x[4],x[6])>folio.W-3) for x in ops)
@@ -46,7 +49,8 @@ def cover_candidates(b,d,art):
         shapes=[v[1] for v in ops if v[0]=='poly' and len(v[1])>375]
         ys=[y for shape in shapes for x,y in shape]
         span=(max(ys)-min(ys)) if ys else 0
-        penalty=20*cropped+cuts*2+max(0,200-span)*.006+max(0,span-440)*.02
+        penalty=20*cropped+cuts*2
+        if art.get('reportStyle')!='whitepaper':penalty+=max(0,200-span)*.006+max(0,span-440)*.02
         if getattr(b,'proof_capture',None) is not None:
             from .visual_review import candidate
             candidate(b.proof_capture,name,gallery)

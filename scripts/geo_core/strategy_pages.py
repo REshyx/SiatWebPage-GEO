@@ -9,11 +9,14 @@ def table(b,heads,rows,widths):
         ht=max(len(z) for z in cells)*17+19
         b.need(ht)
         y=b.y
-        if not i or i%2:b.rect(L,y,SPAN,ht,d['primary'] if not i else d['pale'])
+        if d.get('whitepaper'):
+            b.rect(L,y,SPAN,1 if not i else .48,d['ink'] if not i else d['line'])
+            if i==len(rows):b.rect(L,y+ht,SPAN,.75,d['ink'])
+        elif not i or i%2:b.rect(L,y,SPAN,ht,d['primary'] if not i else d['pale'])
         x=L
         for j,(lines,w) in enumerate(zip(cells,widths)):
             for k,v in enumerate(lines):
-                b.label(x+8,y+8+k*17,v,11,'FFFFFF' if not i else d['ink'] if j else d['primary'],i==0 or j==0)
+                b.label(x+8,y+8+k*17,v,11,'FFFFFF' if not i and not d.get('whitepaper') else d['ink'] if j else d['primary'],i==0 or j==0)
             x+=w
         b.y+=ht
     b.y+=14

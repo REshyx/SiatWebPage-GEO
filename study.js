@@ -230,11 +230,14 @@
       area('goal','希望了解什么（可选）')+field('exclude','排除范围（可选）')+field('region','适用地域')+field('taskName','项目名称（选填）')+attachments()+btn('create','完善品牌档案',true)+note('完善品牌档案不会调用模型。')));
   }
   function reportColors(){
+    const white=s.reportStyle!=='brand';
+    const styles='<div class="rc-mode" role="group" aria-label="研究分册版式">'+
+      [['whitepaper','白底研究版'],['brand','品牌底色版']].map(([k,t])=>'<button type="button" data-act="reportStyle" data-key="'+k+'" aria-pressed="'+(white===(k==='whitepaper'))+'">'+t+'</button>').join('')+'</div>';
     const c=s.reportColors||{}, options=c.options||[], active=c.pinned||options[0];
     const task=s.cells.filter(j=>j.kind==='recommendColors').at(-1);
     const state=['running','queued'].includes(task?.state);
     const swatch=(color,i)=>'<span style="background:#'+color+'" title="'+['主色','强调色','辅助色','对照色'][i]+' #'+color+'"></span>';
-    const sample=(bg,i,v)=>'<span style="background:#'+bg+';color:#'+ink(bg)+';border-left:5px solid #'+v.colors[i]+'">'+(i?'02　策略':'01　洞察')+'</span>';
+    const sample=(bg,i,v)=>white?'<span class="rc-mini"><svg viewBox="0 0 104 38" aria-hidden="true"><path d="M4 3V34H101 M4 18H101" fill="none" stroke="#d6dee3"/><path fill="none" stroke="#'+v.colors[0]+'" stroke-width="2" d="M4 33H15V29H21V26H29V17H38V14H49V10H67V5H100"/><path fill="none" stroke="#'+v.colors[1]+'" stroke-width="2" d="M4 33H24V31H39V25H60V12H77V7H95V5H100"/></svg></span>':'<span style="background:#'+bg+';color:#'+ink(bg)+';border-left:5px solid #'+v.colors[i]+'">'+(i?'02　策略':'01　洞察')+'</span>';
     function ink(hex){
       const rgb=hex.match(/../g).map(h=>parseInt(h,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
       return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>.179?'111111':'FFFFFF';
@@ -244,16 +247,16 @@
     const cards=list.map((v,i)=>{
       const selected=active.id===v.id;
       return '<article class="rc-item'+(selected?' rc-active':'')+'"><header><strong>'+esc(v.name)+'</strong>'+(i===0&&options.length?tag('首选'):'')+'</header>'+
-        '<div class="rc-duo">'+v.papers.map((bg,i)=>sample(bg,i,v)).join('')+'</div>'+
+        '<div class="rc-duo">'+(white?sample(null,0,v):v.papers.map((bg,i)=>sample(bg,i,v)).join(''))+'</div>'+
         '<div class="rc-strip">'+v.colors.map(swatch).join('')+'</div><p>'+esc(v.reason)+'</p>'+
-        (v.paperReasons?'<div class="rc-why">'+v.paperReasons.map((reason,j)=>'<div><b>'+(j?'策略':'洞察')+'</b> '+esc(reason)+'</div>').join('')+'</div>':'')+
+        (!white&&v.paperReasons?'<div class="rc-why">'+v.paperReasons.map((reason,j)=>'<div><b>'+(j?'策略':'洞察')+'</b> '+esc(reason)+'</div>').join('')+'</div>':'')+
         (selected&&c.pinned?'<strong>已手动锁定</strong>':btn('chooseColors',selected?'自动使用中 · 锁定此方案':'使用此方案',false,v.id))+'</article>';
     }).join('');
     const custom=active?'<details class="rc-custom"><summary>微调当前方案</summary><div>'+
-      [...active.colors,...active.papers].map((v,i)=>'<label>'+['主色','强调色','辅助色','对照色','洞察底色','策略底色'][i]+'<input data-tint="'+i+'" type="color" value="#'+v+'"><code>#'+v+'</code></label>').join('')+
+      [...active.colors,...(white?[]:active.papers)].map((v,i)=>'<label>'+['主色','强调色','辅助色','对照色','洞察底色','策略底色'][i]+'<input data-tint="'+i+'" type="color" value="#'+v+'"><code>#'+v+'</code></label>').join('')+
       '</div>'+btn('chooseColors','保存自定义配色',false,'custom')+'</details>':'';
     return '<section class="rc" aria-label="报告配色"><div class="rc-head"><h3>报告配色</h3>'+tag(c.pinned?'手动锁定 · '+active.name:active?'自动 · '+active.name:'自动推荐')+'</div>'+
-      note(state?'正在根据品牌档案和资料推荐配色…':active?'两册底色按品牌和使用场景分别确定，可以同色。系统会校正文字和图形的对比度。':'自动编制时，模型在业务发现或报告设计阶段结合行业推荐多套配色，默认采用第一套。')+
+      styles+note(state?'正在根据品牌档案和资料推荐配色…':white?'两册均用白底，品牌色用于图表与重点标记。下方线条仅示意配色。':active?'两册底色按品牌和使用场景分别确定，可以同色。系统会校正文字和图形的对比度。':'自动编制时，模型在业务发现或报告设计阶段结合行业推荐多套配色，默认采用第一套。')+
       (task?.state==='failed'?note('上次推荐未完成，原配色不变。'+(task.error||'')):'')+
       (c.stale?note('档案有变化，已保留手动选择。可按新资料重新推荐。'):'')+
       (cards?'<div class="rc-grid">'+cards+'</div>':'')+custom+
@@ -772,7 +775,7 @@
     }
     if(a==='recheckOutput')return send(a,{id:k,seal:s.affected.find(x=>x.id===k).seal,reason:val('recheck-'+k)});
     if(a==='deliveryReflow'){
-      if(confirm('按原研究范围复核正文，应用当前配色并另存排版修订版？保留原件，不调用外部服务。'))return send(a,{id:k,confirmed:true,calls:0},'books');
+      if(confirm('按原研究范围复核正文，应用'+(s.reportStyle==='brand'?'品牌底色版':'白底研究版')+'和当前配色，另存修订版？保留原件，不调用外部服务。'))return send(a,{id:k,confirmed:true,calls:0},'books');
       return;
     }
     if(a==='requestGap')return send(a,{source:val('result'),section:val('section'),reason:val('gapReason'),text:val('gapText'),keyword:val('gapKeyword')});
@@ -788,11 +791,12 @@
       const batches=Object.fromEntries([...dialog.querySelectorAll('[data-batch-role]')].filter(x=>x.value).map(x=>[x.dataset.batchRole,x.value]));
       return send(a,{batches,business:val('business'),name:val('rangeName'),since:val('since'),until:val('until'),platforms:[...dialog.querySelectorAll('[data-range-model]:checked')].map(x=>x.dataset.rangeModel)});
     }
-    if(a==='recommendColors'||a==='chooseColors'){
+    if(a==='recommendColors'||a==='chooseColors'||a==='reportStyle'){
       remember();
+      if(a==='reportStyle')return k===(s.reportStyle||'whitepaper')?true:send(a,{style:k});
       if(a==='recommendColors')return send(a,{calls:1});
       const values=[...dialog.querySelectorAll('input[data-tint]')].map(el=>el.value);
-      return send(a,k==='custom'?{choice:k,colors:values.slice(0,4),papers:values.slice(4)}:{choice:k});
+      return send(a,k==='custom'?{choice:k,colors:values.slice(0,4),papers:values.length>4?values.slice(4):(s.reportColors.pinned||s.reportColors.options[0]).papers}:{choice:k});
     }
     if(a==='profile'||a==='profileColors')return send('profile',{...(a==='profileColors'?{recommendColors:true,calls:1}:{}),profileRev:s.profileRev,store:val('store'),products:val('products'),competitors:val('competitors'),matter:val('matter'),counter:val('counter'),brand:val('brand'),goal:val('goal'),brief:val('brief'),region:val('region'),exclude:val('exclude'),aliases:val('aliases'),files:[...selected]});
     if(a==='manual')return send(a,{texts:val('texts').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),origin:val('origin'),use:val('use'),purpose:val('purpose'),name:val('batchName'),models:[...dialog.querySelectorAll('[data-v6-model]:checked')].map(x=>x.dataset.v6Model),arkSearch:val('manualA'),qwenSearch:val('manualQ')},'sample');
