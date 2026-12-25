@@ -132,14 +132,15 @@ def matrix(b,groups,title,kind):
     ns=d['platforms']
     w=176/max(len(ns),1)
     legend='实心点表示出现全名，空心点表示未出现。缺位留空。' if kind=='hit' else '实心点表示有可定位引用，空心点表示未取得可定位引用。缺位留空。'
-    y=b.figure(title,legend+' 每行取同一道问题的首答。',30+24*len(groups))
+    pitch=29 if len(groups)<=3 else 24
+    y=b.figure(title,legend+' 每行取同一道问题的首答。',30+pitch*len(groups))
     b.label(L,y,'原问',10,d['muted'],True)
     for i,m in enumerate(ns):
         b.label(R-176+(i+.5)*w,y,f.shorten(m,w-3,9.4),9.4,d['muted'],True,'center')
     for i,group in enumerate(groups):
-        line=y+26+i*24
+        line=y+26+i*pitch
         b.rect(L,line-5,SPAN,.45,d['line'])
-        b.label(L,line,f.shorten(group[0]['q'],300,10.1),10.1,d['ink'])
+        b.label(L,line,f.shorten(group[0]['q'],300,10.7),10.7,d['ink'])
         for j,m in enumerate(ns):
             x=next((x for x in group if x['name']==m),None)
             if x is not None:
@@ -165,7 +166,7 @@ def comparison(b,t):
     if pair and re.search('决定|导致|阻碍|造成|依赖|取决于|必然',title):
         title='相近的问法，哪些平台的回答不同'
     def body(z):
-        b.para(x['argument'],12.2*z,21.2*z)
+        b.para(x['argument'],12.2*z,22.5*z)
         picks=sorted([g for g in b.d['groups'] if g[0]['choice']],key=lambda g:-sum(x['hit'] for x in g))
         if pair:
             matrix(b,list(pair),'相近原问的逐平台对照','hit')
@@ -175,9 +176,9 @@ def comparison(b,t):
             if len(picks)>2:chosen.insert(1,picks[len(picks)//2])
             matrix(b,chosen,'开放选择中的不同场景','hit')
         b.sub('还可能是什么原因')
-        b.para(x['rival'],12*z,21*z)
+        b.para(x['rival'],12.2*z,23*z)
         b.sub('怎样判断先做哪一步' if b.d['plan'] else '如何区分这两种解释')
-        b.para(x['test'],12*z,21*z)
+        b.para(x['test'],12.2*z,23*z)
         b.note('原答对照　'+'、'.join(x['refs']))
     feature(b,'决策依据' if b.d['plan'] else '问法与选择',title,body)
 
@@ -219,16 +220,28 @@ def chapter(b,s,row,tag,i,show):
             else:
                 group=[r for r in d['first'] if r['qid']==lead['qid']]
                 b.quote('　　'.join(r['name']+'  '+role(r) for r in group))
-            label=lead['code']+'   '+lead['name']+(' 复测' if lead['repeat'] else ' 首答')+'节选　'
-            b.para(label+excerpt(s,lead),10.4*z,17.8*z,d['muted'],after=14*z)
+            paired=[x for x in refs if x['qid']==lead['qid'] and not x['repeat']]
+            if len({x['model'] for x in paired})==len(paired) and 2<=len(paired)<=3:
+                width=SPAN/len(paired)
+                for n,x in enumerate(paired):
+                    left=L+n*width
+                    b.rect(left,b.y,width-7,46*z,mix('FFFFFF',d['primary'],.065))
+                    b.label(left+8,b.y+5*z,x['code']+'   '+x['name'],10*z,d['primary'],True)
+                    b.label(left+8,b.y+23*z,role(x),11*z,d['ink'],True)
+                    b.label(left+width-16,b.y+24*z,'全名出现' if x['hit'] else '无全名',9.6*z,d['muted'],False,'right')
+                b.y+=58*z
+            else:
+                label=lead['code']+'   '+lead['name']+(' 复测' if lead['repeat'] else ' 首答')+'节选　'
+                b.para(label+excerpt(s,lead),10.4*z,17.8*z,d['muted'],after=14*z)
         def subhead(title):
+            b.need(68*z)
             b.label(L,b.y,title,10.6*z,d['primary'],True)
             b.y+=19*z
         subhead('对照与限制' if d['plan'] else '不同条件下的回答')
         b.para(row['contrast'],12.6*z,22.4*z,after=13*z)
         subhead('行动与验收' if d['plan'] else '如何验证')
         b.para(row['next'],12.6*z,22.4*z,after=15*z)
-        if show and i%3==1 and b.y<630:
+        if show and len(paired)<2 and i%3==1 and b.y<630:
             sample=next(g for g in d['groups'] if g[0]['qid']==lead['qid']) if any(g[0]['qid']==lead['qid'] for g in d['groups']) else []
             if 1<len(sample)<=3:
                 y=b.figure('同一原问，各平台怎样回应','比较本题首答的角色与随答链接数。链接条数不代表证据强弱。',51)

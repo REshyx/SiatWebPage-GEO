@@ -39,13 +39,22 @@ def citations(row,seen,where,joint=False):
     return ids
 
 
+CHAPTER_MIN=330
+
+
+def chapter_depth(row,where):
+    lengths=[len(row[k].strip()) for k in ('body','contrast','next')]
+    checked(min(lengths)>=65 and sum(lengths)>=CHAPTER_MIN,
+            where+' 论述、对照和验证方案字数为 %d、%d、%d，单项至少 65，合计至少 %d'%(*lengths,CHAPTER_MIN))
+
+
 def write(g,s,r,j,log,plan):
     data,seen,coverage=agents.pack(s,r,r['keys'],plan,j['book'])
     aim=agents.EDITORS[j['book']]
     cross=len(r['keys'])>1
     prompt=feature.longform()+'\n本次仅写《'+VOLUMES[j['book']]+'》。'+aim+agents.RULES+"""
 你是内容主笔，按 editorial 指定的读者、主线、目录与逐章问题组织论证，依据取证结果重新检验假设。先提出一个值得决策的跨方向发现，把不同方向的观测连起来，说明另一种解释以及区分它们的最小试验。
-按证据安排篇幅，每个方向至少一章，允许多个独立案例。每章约六百字，至少三百六十字。材料有限时写清能推翻判断的条件和验证方案，禁止凑字数或复述表格。
+按证据安排篇幅，每个方向至少一章，允许多个独立案例。每章约四百五十字。先用一句有主语的短句点出具体差异，再说明哪条原答支持它。用经营者会说的话，解释首次出现的专业术语，删去含义空泛的管理词。材料有限时写清能推翻判断的条件和验证方案，禁止凑字数或复述表格。
 完整六方向建议七至九章，最多十二章。逐章比较原问和原答中的具体条件。每章一到四个 evidence 编号，正文避免直接引用无法核对的原话。
 只返回 {"title":"二十字内核心发现","lead":"约一百字的具体取舍","basis":"约一百五十字，重要结论与边界",
 "synthesis":{"keys":["两个或更多所选方向键，单方向研究填一个"],"title":"新发现","argument":"约二百字，联系多项观察检验假设",
@@ -80,7 +89,7 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
             prompt+='每个标题聚焦具体业务决策，正文重点交代为什么这样分配资源、先服务哪类客户、先核对什么原件、如何用两版选择材料做单一条件对照。未确认业务渠道前先做现场测试，不得假设现有入口、系统或交易能力，不要全篇只讲核验风险。各章优先级要有区别。'
         else:
             prompt+='从找选择到验证再到下单，按客户决策的难点安排案例。每章最后围绕一句不同的访谈追问来验证需求，避免重复投放、停手、先核验等营销方案。'
-    prompt+='每章的 body、contrast、next 各为三个连贯的小段落，每个小段落约七十个汉字。每个字段至少一百五十个汉字，各章合计至少四百五十字。'
+    prompt+='每章 body、contrast、next 各约一百五十字，每段只回答一个问题。每章建议合计三百六十至五百二十字。避免从个别访谈推断群体选择。题面未写品牌就说“不点名”或“没有写品牌名”，避免“匿名问法”。把同一题原样再问与仅改变一个条件的对照分清。body 说观察，contrast 说相反证据和不能推出的结论，next 给一项能改变决定的验证。若直接比较两平台，refs 先放同题两份首答。'
     if not r.get('repeat'):prompt+='本次没有同题复测，不能声称复测发现或跨次稳定。涉及复测的章节只能提出未来的验证设计。'
     if j.get('failures'):
         # Never trim references or invent a replacement to pass the gate.
@@ -105,8 +114,7 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
         checked(row.get('key') in r['keys'],where+' 未标明对应方向 '+allowed)
         section=dict(key=row['key'],title=paragraph(row,'title',where,seen,42),refs=citations(row,seen,where),
                      **{k:paragraph(row,k,where,seen) for k in ('body','contrast','next')})
-        lengths=[len(section[k]) for k in ('body','contrast','next')]
-        checked(min(lengths)>=65 and sum(lengths)>=360,where+' 论述、对照和验证方案字数为 %d、%d、%d，单项至少 65，合计至少 360'%tuple(lengths))
+        chapter_depth(section,where)
         out['sections'].append(section)
     checked(set(r['keys'])=={v['key'] for v in out['sections']},'报告方向与研究不一致')
     if plan.get('editorial'):

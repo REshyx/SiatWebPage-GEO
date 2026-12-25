@@ -278,11 +278,11 @@ def merge(w,c,s,j,result):
             s['readings'][0].update(book=j['book'],artSubjects=[winner['subject']])
             s['readings'][0]['note']+=' · AI 构图 · '+winner['name']
             rating=snap.get('quality',{}).get('aesthetics',{}).get('cover')
-            s['readings'][0]['industryMatch']=bool(rating and rating.get('matchedCues'))
+            s['readings'][0]['industryMatch']=bool(rating and rating.get('identity',0)>=7)
             if not rating:
                 s['readings'][0]['note']+=' · 未经视觉评分'
-            elif rating.get('matchedCues')==[]:
-                s['readings'][0]['note']+=' · 行业物象待核对'
+            elif not s['readings'][0]['industryMatch']:
+                s['readings'][0]['note']+=' · 行业关联待核对'
         if colorway:s['readings'][0]['note']+=' · '+colorway['name']
         if snap.get('reflowOf'):
             s['readings'][0]['name']+=' · 排版修订'

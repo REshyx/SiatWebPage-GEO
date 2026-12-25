@@ -119,23 +119,18 @@ class GenerativePlate(unittest.TestCase):
             with self.assertRaises(ValueError):list(vp.expand(bad))
 
     def test_model_supplies_geometry_and_short_path_gets_spacing(self):
-        from . import vector_plate as vp,visual_review
+        from . import vector_plate as vp,visual_review,preflight
         scene=vp.validate(self.specs(),dict(chapters={}))
         self.assertEqual(len(scene['plates']),3)
-        model=self.specs()
-        model['plates'][0]['clues']=['实体物象','特征部件',None]
-        checked=vp.validate(model,dict(chapters={}))
-        self.assertEqual(next(iter(checked['plates'].values()))['clues'],['实体物象','特征部件'])
         keys=list(scene['plates'])
         verdict=visual_review.apply_adjustments({},keys,'M|bold|space|thin')
         self.assertEqual(verdict['adjustments'][keys[1]],'space')
-        checked['productCue']='测试品类'
-        votes={'scores':{keys[0]:dict(reason='清晰的仪表盘'),keys[1]:dict(reason='测试品类容易辨认')}}
-        visual_review.recognition(checked,votes)
-        self.assertEqual(votes['scores'][keys[0]]['matchedCues'],[])
-        self.assertTrue(votes['scores'][keys[1]]['productMatch'])
         text='A|9|9|8|9|图形清晰\nB|8|7|9|9|留白适当\nC|8|7|9|9|细节合理\nP|density|05|标记重叠需检查\nR|ABC\nM|keep|thin|bold'
-        self.assertTrue(visual_review.ballots(text,keys)['assessment'].startswith('05'))
+        result=visual_review.ballots(text,keys)
+        self.assertTrue(result['assessment'].startswith('05'))
+        score=result['scores'][keys[0]]
+        self.assertEqual(preflight.voted_score(8,score,0,False),
+                         preflight.voted_score(8,dict(score,reason='品类与商品名',productMatch=True),0,False))
         for plate in scene['plates'].values():
             lines,path,pts,outside=vp.layout(plate,42)
             self.assertTrue(outside)

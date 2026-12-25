@@ -110,7 +110,9 @@ def editorial(raw,keys,pages):
             and sorted(order)==sorted(keys),'总编目录要完整覆盖所选研究方向')
     aims=raw.get('aims')
     checked(type(aims) is dict,'总编缺少各章问题')
-    return dict(pages=pages,order=order,aims={k:line(aims.get(k)) for k in order},
+    questions={k:line(aims.get(k)) for k in order}
+    checked(len(set(questions.values()))==len(order),'每章须有独立的问题')
+    return dict(pages=pages,order=order,aims=questions,
                 thesis=line(raw.get('thesis')),visual=line(raw.get('visual')),
                 reader=line(raw.get('reader')))
 
@@ -180,6 +182,8 @@ class Engine:
             charts=quality['charts'],chartSource=d['art'].get('chartSource'),plan=d['plan'],issued=d['at'])
         quality['pipeline']=dict(version=VERSION,models=d['route'],state=state,
             thesis=d['plan']['editorial']['thesis'],charts=snap['pipeline']['charts'])
+        chosen=snap['artwork']['plates'][snap['artwork']['edition']]
+        quality['pipeline']['concept']=chosen.get('rationale','')
         if d.get('sourceReport'):snap['reflowOf']=d['sourceReport']
         return snap,html,pdf
 

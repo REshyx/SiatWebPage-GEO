@@ -66,7 +66,7 @@ def make_plan(g,s,r,j,log,book=None):
         if book:prompt+=case.PLAN
     if book:
         prompt=prompt.replace('唯一顶层键 plans','顶层键 plans 和 editorial')
-        prompt+='你是本册总编。请另在 JSON 顶层给出 editorial 对象，交由内容与设计两位同事分头执行。reader 写清目标读者及其决策，thesis 是需要验证的主线，visual 写从资料中挑出的、可以直接观察到的行业实物、材质、空间或使用动作，不许用研究流程或数据隐喻。本次只做'+('提问洞察报告，围绕用户如何在具体情境中做选择。' if book=='insight' else '总体策略报告，围绕一项可落地的投入取舍。')+'所有研究方向都为本册服务。读者、主线和章节问题不要写其他分册的任务或名称。order 是以下研究键的排序，每个必须且只能出现一次，aims 是这些英文键到各章待回答问题的对象。每项中文不超过八十字。目标页数 %d。研究键 '%j['delivery']['pages']+dump(keys)
+        prompt+='你是本册总编。请另在 JSON 顶层给出 editorial 对象，交由内容与设计两位同事分头执行。reader 写明谁要做哪项决定。thesis 用一个可能被推翻的判断串起全文，指出什么反例会改变判断。visual 用业务中有依据的动词讲清材料、空间或服务关系怎样变化，交代与本册问题的联系。把构图、具体物象与色彩留给设计。本次只做'+('提问洞察报告，围绕用户如何在具体情境中做选择。' if book=='insight' else '总体策略报告，围绕一项可落地的投入取舍。')+'所有研究方向都为本册服务。读者、主线和章节问题不要写其他分册的任务或名称。order 是以下研究键的排序，每个必须且只能出现一次，aims 是这些英文键到各章待回答问题的对象。每项中文不超过八十字。目标页数 %d。研究键 '%j['delivery']['pages']+dump(keys)
         if not r.get('repeat'):prompt+='本次未做同题复测，只能交代如何复核，不得推断稳定性。'
     obj=budgeted(g,j,log,prompt,'plan')
     plans={}

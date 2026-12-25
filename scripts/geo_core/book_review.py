@@ -150,7 +150,7 @@ def assignment(book):
     return """这是总体策略。agenda 只写三项有先后的经营试点，每项明确岗位、具体查验动作和改变决定的条件。三项对应不同原问题号。另写 pilot 对象，围绕第一项设计一个可逆的试验。必须与第一项原问、交付动作及决策中的业务目标相符。咨询、下单、履约是不同结果，不能互换，不以点击或曝光直接推断业务改善。不得自行推断产品适用人群或承诺，涉及标签先核对具体商品的真实标示。必须写成嵌套在 pilot 里的对象，填写具体内容，不得复制以下格式描述。返回格式为 {"pilot":{"deliverable":"首个触点需先核实的依据及改动示例，八十字以内，不得假设已有页面、问题或承诺","entry":"试验入口名称，十二字内","event":"与首项原问及业务资料相符的真实选择，十五字内","source":"记录该动作的具体日志或工单名称","guard":"需要立即撤回试验的具体业务风险，二十字内"}}。不要擅自设定改善百分比或限额。若没有确认交易流程，改用现场选择测试，记录受试者能否为原问题选定具体方案及正确说明适用条件，不得假设存在专属工单或提供未登记的服务。"""
 
 def review(g,s,r,j,article,log):
-    from .research_book import paragraph
+    from .research_book import paragraph,chapter_depth,CHAPTER_MIN
     out=deepcopy(article)
     refs={c:a for k,c in publication.codes(s).items() if (a:=s['answers'].get(k))}
     rows=[out,out['synthesis']]+out['sections']
@@ -203,7 +203,7 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
         if j['book']=='strategy':prompt+=case.EXPERIMENT
     from . import claim_audit
     prompt+=claim_audit.prompt(j['book'])+dump(dict(allFirst=claim_audit.ledger(s)))
-    prompt+='只提交本册。按原序核对所有章节，优先定位证据冲突，不生成审校过程或多套方案。'
+    prompt+='只提交本册。核对同题与跨题、提及与入选、模拟与真实行为。缺少同题证据就收窄表述。核对验证的样本量与决策条件，单人访谈不能推断多数。把没有写品牌名说成“不点名”，别写成“匿名”。原题复测判断重复性，单因素对照才用于检验条件差异，二者不可混用。先看标题能否独立成立，再删去重复推断和写作套话。每章只留一个关键行动，准确的段落不用改写。'
     log.update(phase='chapterReview',inputChars=len(prompt))
     reply=study.ask(g,j['model'],prompt,12000,.1,log)
     edits={}
@@ -211,7 +211,7 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
         i=int(item['index'])
         checked(0<=i<len(rows) and i not in edits,'审校章节编号无效')
         changes=item.get('edits') or {}
-        if i>=2 and set(changes)-{'title'}=={'body'} and isinstance(changes.get('body'),str) and len(changes['body'])>=330:
+        if i>=2 and set(changes)-{'title'}=={'body'} and isinstance(changes.get('body'),str) and len(changes['body'])>=CHAPTER_MIN:
             replacement=paragraphs(changes['body'])
             if replacement:changes=dict(changes,**replacement)
         edits[i]=[]
@@ -228,8 +228,9 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
             edits[i].append(k)
             rows[i][k]=new
     checked(len(edits)==len(rows),'审校未覆盖所有章节，请续做审校')
-    for row in out['sections']:
-        checked(sum(len(row[k]) for k in ('body','contrast','next'))>=330,'审校后分析过短')
+    for i,row in enumerate(out['sections'],1):
+        chapter_depth(row,'审校后第%d章'%i)
+    checked(len({x['title'].strip() for x in out['sections']})==len(out['sections']),'审校后章节标题重复')
     if pairRows:check_chapters(out)
     def valid_para(t):
         return readable(t) and 18<=len(t)<=340 and not re.search(r'https?://|\d|[%％<>]',t)
