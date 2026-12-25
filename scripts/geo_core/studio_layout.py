@@ -131,7 +131,7 @@ def matrix(b,groups,title,kind):
     d=b.d
     ns=d['platforms']
     w=176/max(len(ns),1)
-    legend='实心点表示出现全名，空心点表示未出现。缺位留空。' if kind=='hit' else '实心点表示有可定位引用，空心点表示未取得可定位引用。缺位留空。'
+    legend='实心点表示出现全名，空心点表示未出现。横线表示缺答。' if kind=='hit' else '实心点表示有可定位引用，空心点表示未取得可定位引用。横线表示缺答。'
     pitch=29 if len(groups)<=3 else 24
     y=b.figure(title,legend+' 每行取同一道问题的首答。',30+pitch*len(groups))
     b.label(L,y,'原问',10,d['muted'],True)
@@ -139,14 +139,15 @@ def matrix(b,groups,title,kind):
         b.label(R-176+(i+.5)*w,y,f.shorten(m,w-3,9.4),9.4,d['muted'],True,'center')
     for i,group in enumerate(groups):
         line=y+26+i*pitch
-        b.rect(L,line-5,SPAN,.45,d['line'])
+        b.rect(L,line-5,SPAN,.65,mix(d['line'],d['muted'],.28))
         b.label(L,line,f.shorten(group[0]['q'],300,10.7),10.7,d['ink'])
         for j,m in enumerate(ns):
             x=next((x for x in group if x['name']==m),None)
             if x is not None:
                 cx=R-176+(j+.5)*w
                 if x[kind]:dot(b,cx,line+6,5,d['secondary'] if kind=='hit' else d['primary'])
-                else:b.arc(cx,line+6,3.5,.8,0,math.tau,d['muted'])
+                else:b.arc(cx,line+6,4.2,1.25,0,math.tau,d['ink'])
+            else:b.label(R-176+(j+.5)*w,line,'—',10,d['ink'],False,'center')
 
 def feature(b,tag,title,fn):
     # Measure complete paragraphs together. Never clip the body or shrink below reading size.

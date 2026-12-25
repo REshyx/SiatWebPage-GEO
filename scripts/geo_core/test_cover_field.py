@@ -29,6 +29,15 @@ class SurfaceTest(unittest.TestCase):
         narrow=field.validate(specimen(x='10*t'))
         self.assertNotEqual(field.position(narrow,42)[1],'seam')
 
+    def test_review_knows_commission_but_not_solution(self):
+        s=dict(brand='例名',brief='例名是一家剧场。',products='演出')
+        draft=dict(plan=dict(editorial=dict(reader='剧场经理',visual='幕布')),
+                   art=dict(plates=dict(a=dict(rationale='舞台'))))
+        ctx=str(visual_review.business_context(s,draft))
+        self.assertIn('剧场',ctx)
+        for term in ('例名','幕布','舞台'):
+            self.assertNotIn(term,ctx)
+
     def test_draft_and_review_depth(self):
         from .research_book import chapter_depth
         row=dict(body='甲'*124,contrast='乙'*124,next='丙'*102)
