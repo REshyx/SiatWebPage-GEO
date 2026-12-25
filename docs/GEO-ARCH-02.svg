@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1120" height="946" viewBox="0 0 1120 946" role="img"
+     aria-labelledby="geo-heading geo-detail" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
+  <title id="geo-heading">GEO 交付中心架构图（GEO-ARCH-02）｜交付中心架构与研究双册编制</title>
+  <desc id="geo-detail">
+    展开 GEO-ARCH-01 的交付中心。报告库、报告编制、版本与审读是三个界面入口。下图只展开提问洞察报告与 GEO 总体策略报告的研究分册流程，专项、综合报告和简报另有路径。
+    蓝色实线表示资料和任务的流向。双册可共用同一研究快照，按册独立编制。程序按依赖调度四个角色，多个角色可使用同一个模型。
+    总编 geoEditor 定主线和取证计划。内容 geoWrite 与设计 geoArt 分别读取总编方案。审核 geoProof 先核对正文和证据。
+    设计用 JSON 提交一至六层绘图方案，程序校验注册函数、参数或受限的曲面表达式，按观测数据绘图。当前接口不依赖模型原生工具调用。
+    默认 Flash 路径中，设计 geoRevise 查看三张实际封面校样，保留或改稿。引擎重绘，设计 geoCompare 逐案比较两版。开启视觉评审时，审核 geoTaste 独立查看匿名封面和内页抽样。
+    确定性引擎 geoPrint 核对版本，计算图表、分页、建立证据链接、逐页检查，生成 PDF 和 HTML。缺评或低分标记待复看，硬性检查失败不签发。
+    橙色虚线表示反向需求。报告缺证据时先回 GEO 研究核对资料与原答，仍缺观测再经授权回到提问与采集（GEO-ARCH-03）。新证据入库后另编新版。
+  </desc>
+  <defs>
+    <style>
+      text { fill:#142e49; font-size:16px }
+      .title { font-size:30px; font-weight:700; letter-spacing:.3px }
+      .id { fill:#536d85; font:600 15px 'Consolas',monospace; letter-spacing:1px }
+      .label { font-weight:700; font-size:21px }
+      .small { font-size:15px; fill:#445f78 }
+      .note { fill:#445f78 }
+      .bold { font-weight:700; font-size:18px }
+      .blue { fill:#125d9f }
+      .warm { fill:#a14611 }
+      .center { text-anchor:middle }
+      .card { fill:white; stroke:#bdcfdf; stroke-width:1.4 }
+      .glyph { fill:none; stroke:#24649f; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+      .art { fill:white; stroke:#627a92; stroke-width:1.3; stroke-linejoin:round; stroke-linecap:round }
+      .line, .back { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:2.2 }
+      .line { stroke:#2079bf }
+      .back { stroke:#d56a21; stroke-dasharray:6 6 }
+      .port { fill:white; stroke:#d56a21; stroke-width:2 }
+      .pane { fill:#f0f7ff; stroke:#83b7e4; stroke-width:1.5 }
+      .rail { fill:#fff6ed; stroke:#f3c59f }
+      .light { fill:#f1f8ff }
+      .white { fill:white }
+      .rule { fill:none; stroke:#c3dbf1 }
+      .section { font-size:23px; font-weight:700; fill:#125d9f }
+      .end { text-anchor:end }
+    </style>
+    <marker id="geo-tip" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 11 6 1 11Z" fill="#2079bf"/>
+    </marker>
+    <marker id="geo-back" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 11 6 1 11Z" fill="#d56a21"/>
+    </marker>
+    <g id="geo-folder">
+      <path d="M4 35V7H16L20 11H36V35Z" fill="#b6dbff"/>
+      <path d="M9 26V4H29L34 9V26Z" fill="#ffffff"/>
+      <path d="M14 10H24M14 15H27"/>
+      <path d="M4 35 1 18H16L19 21H38L36 35Z" fill="#daedff"/>
+    </g>
+    <g id="geo-query">
+      <path d="M13 13H38V32H33V38L25 32H13Z" fill="#daedff"/>
+      <path d="M2 3H28V23H14L7 29V23H2Z" fill="#ffffff"/>
+      <path d="M11 10C11 5 20 5 19 11Q19 13 15 14V15M15 18V18.4M24 27H32"/>
+    </g>
+    <g id="geo-verify">
+      <path d="M5 4H24L31 11V36H5Z" fill="#ffffff"/>
+      <path d="M24 4V11H31M11 13H18M11 19H22M11 25H15"/>
+      <circle cx="28" cy="27" r="10" fill="#daedff"/>
+      <path d="M23 27L27 31L33 23"/>
+    </g>
+    <g id="geo-tune">
+      <path d="M4 9H36M4 20H36M4 31H36"/>
+      <circle cx="13" cy="9" r="4" fill="#ffffff"/>
+      <circle cx="27" cy="20" r="4" fill="#b6dbff"/>
+      <circle cx="17" cy="31" r="4" fill="#ffffff"/>
+    </g>
+    <g id="geo-book" class="art">
+      <g transform="matrix(.96 .23 -.45 .68 37 4)">
+        <path d="M0 0H76L82 8V97H6L0 89Z" fill="#daedff"/>
+        <path d="M0 0H76L80 5V94H4L0 89Z" fill="#ffffff"/>
+        <path d="M0 0H76V89H0Z" fill="#f1f8ff"/>
+        <path d="M0 0H8V89H0Z" fill="#b6dbff" stroke="#2a6eae"/>
+        <path d="M18 17H62M18 24H44" stroke="#2a6eae" stroke-width="2.5"/>
+        <path d="M18 35H63M18 41H55M18 47H60" stroke="#cacbcb"/>
+        <path d="M18 76V65H24V76ZM29 76V60H35V76ZM40 76V54H46V76Z" stroke="none" fill="#339cff"/>
+      </g>
+      <circle cx="87" cy="61" r="15" stroke="#2a6eae" fill="#daedff"/>
+      <path d="M80 61 85 66 95 55" fill="none" stroke="#2a6eae" stroke-width="2.3"/>
+    </g>
+    <g id="geo-data" class="art" stroke="#2a6eae">
+      <g stroke="#2a6eae">
+        <path d="M4 13V49A32 10 0 0 0 68 49V13Z" fill="#daedff"/>
+        <path d="M4 25V37A32 10 0 0 0 68 37V25A32 10 0 0 1 4 25Z" fill="#f1f8ff"/>
+        <ellipse cx="36" cy="13" rx="32" ry="10" fill="#ffffff"/>
+        <ellipse cx="36" cy="13" rx="22" ry="5.7" fill="#daedff" stroke="none"/>
+        <path d="M12 25 17 27M12 37 17 39M12 49 17 51" stroke-width="2.2"/>
+      </g>
+    </g>
+  </defs>
+  <rect width="1120" height="946" fill="#fff"/>
+  <g id="header">
+    <text x="40" y="50" class="title">交付中心架构与研究双册编制</text>
+    <path class="line" d="M624 43h35" marker-end="url(#geo-tip)"/>
+    <text x="671" y="49" class="blue">正向驱动</text>
+    <path class="back" d="M762 43h35" marker-end="url(#geo-back)"/>
+    <text x="809" y="49" class="warm">反向驱动</text>
+    <text x="1080" y="48" class="id end">V6.0  /  GEO-ARCH-02</text>
+    <path d="M40 70H1080" stroke="#d6e1eb"/>
+  </g>
+  <g id="workspace" class="center">
+    <rect x="40" y="92" width="800" height="86" rx="13" class="card"/>
+    <path d="M306 110v50M574 110v50" stroke="#d6e1eb"/>
+    <text x="173" y="127" class="label">报告库</text>
+    <text x="173" y="154" class="note">查看报告、简报与校样</text>
+    <text x="440" y="127" class="label blue">报告编制</text>
+    <text x="440" y="154" class="note">选分册、证据范围与页数</text>
+    <text x="707" y="127" class="label">版本与审读</text>
+    <text x="707" y="154" class="note">核对快照、原文和审读记录</text>
+    <rect x="866" y="92" width="214" height="86" rx="13" fill="#f8fbff" stroke="#97b7d4" stroke-dasharray="5 4"/>
+    <text x="973" y="126" class="bold blue">其他交付方式</text>
+    <text x="973" y="154" class="small">专项报告、综合报告与简报</text>
+  </g>
+  <path class="line" d="M440 178v28" marker-end="url(#geo-tip)"/>
+  <g id="research-snapshot">
+    <rect x="40" y="208" width="800" height="84" rx="14" fill="#113c62"/>
+    <use xlink:href="#geo-data" transform="translate(62 224) scale(.8)"/>
+    <text x="143" y="243" class="label white">GEO 研究成果</text>
+    <text x="143" y="269" class="light">锁定研究版本与证据范围</text>
+    <path d="M370 224v52" stroke="#507a9f"/>
+    <text x="400" y="243" class="bold white">提问洞察报告　 /　 GEO 总体策略报告</text>
+    <text x="400" y="269" class="light">两册可共用一份研究快照，各自编制，也可只做一册</text>
+    <path class="line" d="M440 292v29" marker-end="url(#geo-tip)"/>
+  </g>
+  <g id="report-roles">
+    <rect x="40" y="323" width="800" height="226" rx="16" class="pane"/>
+    <text x="64" y="358" class="section">四个 Agent 的分工</text>
+    <text x="814" y="357" class="blue end">程序按任务依赖调度，四个角色可以共用一个模型</text>
+    <path d="M64 372H816M64 510H816" class="rule"/>
+    <g class="center" transform="translate(146 0)">
+      <use xlink:href="#geo-folder" class="glyph" x="-20" y="383"/>
+      <text y="448" class="bold">总编 Agent</text>
+      <text y="473" class="note">确定读者与主线</text>
+      <text y="496" class="note">安排章节和取证</text>
+    </g>
+    <g class="center" transform="translate(342 0)">
+      <use xlink:href="#geo-query" class="glyph" x="-20" y="383"/>
+      <text y="448" class="bold">内容 Agent</text>
+      <text y="473" class="note">引用原答写正文</text>
+      <text y="496" class="note">解释差异与反例</text>
+    </g>
+    <g class="center" transform="translate(538 0)">
+      <use xlink:href="#geo-tune" class="glyph" x="-20" y="383"/>
+      <text y="448" class="bold">设计 Agent</text>
+      <text y="473" class="note">构思封面与配色</text>
+      <text y="496" class="note">选择图表、回看改稿</text>
+    </g>
+    <g class="center" transform="translate(734 0)">
+      <use xlink:href="#geo-verify" class="glyph" x="-20" y="383"/>
+      <text y="448" class="bold">审核 Agent</text>
+      <text y="473" class="note">审校正文与证据</text>
+      <text y="496" class="note">独立评审封面和内页</text>
+    </g>
+    <text x="440" y="536" class="blue center">总编定方案　→　内容与设计分头执行　→　审校正文　→　看样改稿　→　独立评图</text>
+    <path class="line" d="M538 549v28" marker-end="url(#geo-tip)"/>
+  </g>
+  <g id="cover-design">
+    <rect x="40" y="579" width="800" height="205" rx="14" class="card"/>
+    <text x="64" y="613" class="section">封面如何生成</text>
+    <text x="814" y="612" class="end note">默认由 DeepSeek Flash 回看程序渲染的整页 PDF 校样</text>
+    <path d="M64 627H816" class="rule"/>
+    <g class="center">
+      <text x="169" y="660" class="bold">设计提交三套方案</text>
+      <text x="169" y="688" class="note">用 JSON 指定绘图函数</text>
+      <text x="169" y="712" class="note">图层顺序、颜色与参数</text>
+      <text x="440" y="660" class="bold">程序校验并绘图</text>
+      <text x="440" y="688" class="note">11 种绘图函数与自由曲面</text>
+      <text x="440" y="712" class="note">图表数值取自实测记录</text>
+      <text x="711" y="660" class="bold">设计回看三张校样</text>
+      <text x="711" y="688" class="note">逐案决定沿用或修改</text>
+      <text x="711" y="712" class="note">两版对照后选稿，交审核评图</text>
+    </g>
+    <path class="line" d="M274 684h45" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M561 684h41" marker-end="url(#geo-tip)"/>
+    <path class="back" d="M711 726v17q0 10-10 10H450q-10 0-10-10v-15" marker-end="url(#geo-back)"/>
+    <text x="575" y="746" class="small center warm">按改稿重绘</text>
+    <text x="169" y="758" class="small blue center">每案 1 至 6 层，如 loom 经纬织物</text>
+    <path class="line" d="M440 784v28" marker-end="url(#geo-tip)"/>
+  </g>
+  <g id="output">
+    <rect x="40" y="814" width="800" height="104" rx="13" class="card"/>
+    <use xlink:href="#geo-book" transform="translate(58 831) scale(.72)"/>
+    <text x="154" y="849" class="label">确定性排版引擎</text>
+    <text x="154" y="876" class="note">核对版本、分页、生成附录与证据链接</text>
+    <text x="154" y="900" class="note">逐页查版，硬性检查失败则停止签发</text>
+    <path class="line" d="M475 866h45" marker-end="url(#geo-tip)"/>
+    <text x="552" y="849" class="label blue">PDF 与 HTML</text>
+    <text x="552" y="876" class="note">归入报告库，保留历史版本</text>
+    <text x="552" y="900" class="small warm">视觉缺评或低分时标记待复看</text>
+  </g>
+  <g id="evidence-review">
+    <path class="back" d="M840 866H961q12 0 12-12V760M973 596V514M973 350V262q0-12-12-12H843" marker-end="url(#geo-back)"/>
+    <circle cx="840" cy="866" r="3.6" class="port"/>
+    <text x="905" y="850" class="warm center">报告缺证</text>
+    <g transform="translate(866 596)" class="center">
+      <rect class="rail" width="214" height="164" rx="14"/>
+      <text x="107" y="35" class="warm label">先回查证据</text>
+      <text x="107" y="64" class="warm">核对资料原件与原答</text>
+      <text x="107" y="87" class="warm">定位结论缺少的依据</text>
+      <path d="M20 102H194" stroke="#efd1b4"/>
+      <text x="107" y="126" class="warm small">现有证据足够时</text>
+      <text x="107" y="148" class="warm small">复核判读或重算指标</text>
+    </g>
+    <g transform="translate(866 350)" class="center">
+      <rect class="rail" width="214" height="164" rx="14"/>
+      <text x="107" y="35" class="warm label">仍有缺口</text>
+      <text x="107" y="64" class="warm">缺品牌证明就补原件</text>
+      <text x="107" y="87" class="warm">缺观测则授权后补采</text>
+      <path d="M20 102H194" stroke="#efd1b4"/>
+      <text x="107" y="126" class="warm small">新证据入库后复核研究</text>
+      <text x="107" y="148" class="warm small">另编新版，保留已签发版</text>
+    </g>
+    <text x="909" y="235" class="warm center">回到研究</text>
+  </g>
+</svg>
