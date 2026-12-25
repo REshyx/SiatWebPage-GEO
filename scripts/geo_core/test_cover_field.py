@@ -20,6 +20,13 @@ class SurfaceTest(unittest.TestCase):
         with self.assertRaises(ValueError):field.validate(specimen('made-up'))
         with self.assertRaises(ValueError):field.validate(dict(specimen(),layers=specimen()['layers']*7))
 
+    def test_ramp_matches_facet_budget(self):
+        for n in (9,40):
+            colors=[i%4 for i in range(n)]
+            self.assertEqual(field.validate(specimen(colors=colors))['layers'][0]['colors'],colors)
+        with self.assertRaises(ValueError):
+            field.validate(specimen(colors=[0]*41))
+
     def test_data_spacing_and_fallback(self):
         for mode in ('base','seam','rim'):
             layers,kind,path,pts=field.position(field.validate(specimen(mode)),42)

@@ -17,7 +17,7 @@ def unit(v):
 def layer(raw):
     checked(isinstance(raw,dict),'缺少曲面')
     colors=raw['colors']
-    checked(type(colors) is list and 1<=len(colors)<=8 and
+    checked(type(colors) is list and 1<=len(colors)<=40 and
             all(type(i) is int and 0<=i<6 for i in colors),'色阶无效')
     count=raw.get('lines',0)
     fill=unit(raw['fill'])
