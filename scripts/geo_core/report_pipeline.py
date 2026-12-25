@@ -184,6 +184,9 @@ class Engine:
             thesis=d['plan']['editorial']['thesis'],charts=snap['pipeline']['charts'])
         chosen=snap['artwork']['plates'][snap['artwork']['edition']]
         quality['pipeline']['concept']=chosen.get('rationale','')
+        if chosen.get('layers'):
+            from .generative import description
+            quality['pipeline']['drawing']=description(chosen,snap['artwork'].get('coverMode'))
         if snap['artwork'].get('commission'):
             quality['pipeline']['commission']=snap['artwork']['commission']
         if d.get('sourceReport'):snap['reflowOf']=d['sourceReport']

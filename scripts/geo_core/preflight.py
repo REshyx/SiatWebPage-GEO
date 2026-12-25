@@ -77,6 +77,7 @@ def cover_candidates(b,d,art):
                proofs=[dict(style=a['edition'],projection=a['projection'],score=round(n,2)) for n,a,g in proofs])
     if art.get('plates'):
         art.update(motif=win['plates'][win['edition']]['subject'],adjustment=win.get('adjustment','keep'))
+    if hasattr(gallery,'cover_mode'):art['coverMode']=gallery.cover_mode
     b.pages=gallery.pages
     b.operations=gallery.operations
     b.y=gallery.y

@@ -1,6 +1,6 @@
 """Continuous model-authored surfaces. Only bounded arithmetic, no scripts or external assets."""
 import math
-from . import marks, report_colors
+from . import marks, report_colors, generative
 from .book_graphics import mix,dot
 from .brand_cover import line
 from .folio import W
@@ -16,6 +16,11 @@ def unit(v):
 
 def layer(raw):
     checked(isinstance(raw,dict),'缺少曲面')
+    # Normalise only single colour indices sometimes emitted as JSON strings.
+    if type(raw.get('colors')) is list:
+        raw=dict(raw,colors=[int(c) if type(c) is str and c in ('0','1','2','3','4','5') else c
+                             for c in raw['colors']])
+    if 'fn' in raw:return generative.layer(raw)
     colors=raw['colors']
     checked(type(colors) is list and 1<=len(colors)<=40 and
             all(type(i) is int and 0<=i<6 for i in colors),'色阶无效')
@@ -31,7 +36,7 @@ def plate(raw):
     layers=raw['layers']
     checked(type(layers) is list and 1<=len(layers)<=6,'曲面层数应为一至六')
     data=raw['data']
-    checked(isinstance(data,dict) and data.get('mode') in ('rim','base','seam'),'缺少观测读法')
+    checked(isinstance(data,dict) and data.get('mode') in ('rim','base','seam','step'),'缺少观测读法')
     idx=data.get('layer',0) if data['mode']=='seam' else 0
     checked(type(idx) is int and 0<=idx<len(layers),'数据线缺少对应曲面')
     return dict(layers=[layer(row) for row in layers],data=dict(mode=data['mode'],layer=idx,
@@ -52,10 +57,17 @@ def curve(spec):
     return sample
 
 
-def mesh(item):
+def mesh(item,styles=None):
     surfaces=[]
     by_layer=[]
     for spec in item['layers']:
+        if 'fn' in spec:
+            paths,track,style=generative.geometry(spec,item['data']['u'])
+            surfaces.append(paths)
+            if styles is not None:styles.append(style)
+            by_layer.append(lambda u,n,path=track:path)
+            continue
+        if styles is not None:styles.append(None)
         fn=curve(spec)
         by_layer.append(fn)
         n=max(40 if spec['fill'] else 2,spec['lines']-1)
@@ -65,7 +77,9 @@ def mesh(item):
     xs,ys=zip(*cloud)
     w,h=max(xs)-min(xs),max(ys)-min(ys)
     checked(min(w,h)>.01 and max(w,h)<=20*min(w,h),'图形缺少二维轮廓')
-    checked(max(math.dist(p,q) for rows in surfaces for row in rows for p,q in zip(row,row[1:]))<.36*max(w,h),'曲面存在跳变')
+    for spec,rows in zip(item['layers'],surfaces):
+        if 'fn' in spec:continue
+        checked(max(math.dist(p,q) for row in rows for p,q in zip(row,row[1:]))<.36*max(w,h),'曲面存在跳变')
     d=item['data']
     seam=by_layer[d['layer']](d['u'],180) if d['mode']=='seam' else []
     return surfaces,seam,((max(xs)+min(xs))/2,(max(ys)+min(ys))/2,w,h)
@@ -80,15 +94,15 @@ def validate(raw):
         raise ValueError('曲面参数无效 '+str(exc)[:45]) from exc
 
 
-def position(item,n,adjust=None):
+def position(item,n,adjust=None,styles=None):
     from .vector_plate import hull,stations,distance
     data=item['data']
-    surfaces,seam,(cx,cy,w,h)=mesh(item)
+    surfaces,seam,(cx,cy,w,h)=mesh(item,styles)
     mode='rim' if adjust=='space' and data['mode']=='seam' else data['mode']
     for choice in dict.fromkeys([mode,'rim','base']):
-        width,height,mid={'rim':(397,286,380),'base':(455,292,354),'seam':(454,340,381)}[choice]
+        width,height,mid={'rim':(397,286,380),'base':(455,292,354),'step':(455,292,354),'seam':(454,340,381)}[choice]
         scale=min(width/w,height/h)
-        if choice=='base':
+        if choice in ('base','step'):
             mid=min(389,482-h*scale/2)
             baseline=mid+h*scale/2+62
         def fit(x,y):return W/2+(x-cx)*scale,mid+(y-cy)*scale
@@ -116,7 +130,11 @@ def paint(b,spec,rows,sw,paper,adjust):
     colors=[sw[i] for i in spec['colors']]
     n=len(rows)-1
     strength=spec['fill']
-    if strength:
+    if strength and len(set(colors))==1:
+        # A single perimeter avoids seams in opaque masks and constant-colour strips.
+        rim=rows[0]+[r[-1] for r in rows[1:-1]]+rows[-1][::-1]+[r[0] for r in rows[-2:0:-1]]
+        b.polygon(rim,mix(paper,colors[0],strength))
+    elif strength:
         for i,(lo,hi) in enumerate(zip(rows,rows[1:])):
             u=(i+.5)/n
             col=mix(paper,ramp(colors,u),strength)
@@ -142,39 +160,55 @@ def draw(b,d,art):
     item=art['plates'][art['edition']]
     step,bins=observations(d)
     adjust=art.get('adjustment')
-    surfaces,mode,path,pts=position(item,len(bins),adjust)
+    styles=[]
+    surfaces,mode,path,pts=position(item,len(bins),adjust,styles)
     paper=art['coverColors']['paper']
     ink=art['coverColors']['ink']
     palette=(art.get('colorway') or {}).get('colors') or art['palette']
     sw=list(palette)+[paper,ink]
-    for spec,rows in zip(item['layers'],surfaces):
-        paint(b,spec,rows,sw,paper,adjust)
+    for spec,rows,style in zip(item['layers'],surfaces,styles):
+        if style is None:paint(b,spec,rows,sw,paper,adjust)
+        else:generative.paint(b,spec,rows,sw,paper,adjust,style)
+    b.cover_mode=mode
     primary,accent=[report_colors.readable(c,paper,4.5) for c in palette[:2]]
     top=max(1,max(v for _,v,_ in bins))
     gap=distance(pts)
     if mode=='seam':stroke(b,path,2.7,paper)
     stroke(b,path,.78,mix(paper,ink,.48))
+    plotted=mode=='step' or (mode=='base' and any(styles))
+    if plotted:
+        from .plot_geometry import baseline
+        shapes=baseline(pts,[41*v/top for _,v,_ in bins],mode)
+        if mode=='step':
+            b.polygon(shapes[0],mix(paper,primary,.19))
+            stroke(b,shapes[0],.93,primary)
+        else:
+            for shape,(_,value,yes) in zip(shapes,bins):
+                if value:b.polygon(shape,mix(paper,accent if yes else primary,.83))
+        # Label the scale explicitly. The measured baseline and peak sit left of the plot.
+        for dy,label in [(0,'0'),(41,('%g'%round(top,1)))]:
+            b.label(61,pts[0][1]-dy-5,label,8.5,ink,False,'right')
     marks=[]
     for i,((x,y),(qid,v,yes)) in enumerate(zip(pts,bins)):
         col=accent if yes else primary
         if mode!='seam':
-            if mode=='base' or len(pts)<3:
+            if mode in ('base','step') or len(pts)<3:
                 dx,dy=0,-1
             else:
                 a,c=pts[i-1]
                 e,f=pts[(i+1)%len(pts)]
                 dx,dy=f-c,a-e
-            if mode=='base' and (not i or (i+1)%5==0):
+            if mode in ('base','step') and (not i or (i+1)%5==0):
                 b.label(x,y+9,'%02d'%(i*step+1),9,ink,False,'center')
-            size=(41 if mode=='base' else 23)*v/top/max(.001,math.hypot(dx,dy))
+            size=(41 if mode in ('base','step') else 23)*v/top/max(.001,math.hypot(dx,dy))
             tip=x+dx*size,y+dy*size
-            if v:line(b,(x,y),tip,min(7 if mode=='base' else 5,gap*.48),mix(paper,col,.86))
+            if v and not plotted:line(b,(x,y),tip,min(7 if mode in ('base','step') else 5,gap*.48),mix(paper,col,.86))
             x,y=tip
         marks.append((x,y,qid,col,yes,v))
     spacing=distance([(x,y) for x,y,*_ in marks])
     checked(spacing>=7.5,'观测标记相交')
     for i,(x,y,qid,col,yes,v) in enumerate(marks):
-        r=math.sqrt(4+(min(.36*spacing,4.9)**2-4)*v/top) if mode=='seam' else min(.36*spacing,3.8 if mode=='base' else 2.9)
+        r=math.sqrt(4+(min(.36*spacing,4.9)**2-4)*v/top) if mode=='seam' else min(.36*spacing,3.8 if mode in ('base','step') else 2.9)
         dot(b,x,y,r+1.1,paper)
         dot(b,x,y,r,col)
         if not yes:dot(b,x,y,r-1.12,paper)
@@ -182,6 +216,7 @@ def draw(b,d,art):
         hit=min(8,spacing*.48)
         b.map_links.append(((x-hit,y-hit,x+hit,y+hit),qid))
     if mode=='rim':return '从圈标沿外缘顺时针读，柱长'
+    if mode=='step':return '下标为附录题序，从左向右读。阶梯高度'
     if mode=='base':return '下标为附录题序，从左向右读。柱长'
     dx,dy=(pts[1][j]-pts[0][j] for j in (0,1)) if len(pts)>1 else (1,0)
     direction=('右' if dx>0 else '左') if abs(dx)>=abs(dy) else ('下' if dy>0 else '上')

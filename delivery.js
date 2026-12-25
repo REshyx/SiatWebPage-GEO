@@ -149,7 +149,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
           (v?.cover?.subjectFit?note('主图复核 · '+({core:'符合项目业务',incidental:'主图偏离项目业务',unclear:'业务关系待核'}[v.cover.subjectFit]||'待核')+'　'+(v.cover.reason||'')):''):'';
         const idea=flow?.concept || '';
         const concept=idea.match(/^.{8,180}?[。！？]/u)?.[0] || (idea.length>100?idea.slice(0,100)+'…':idea);
-        const detail=flow?'<details><summary>本版分工 · '+esc(flow.state)+'</summary>'+roles(null,flow)+note('总编主线 · '+flow.thesis)+subject+(concept?note('设计构想 · '+concept):'')+'</details>':'';
+        const detail=flow?'<details><summary>本版分工 · '+esc(flow.state)+'</summary>'+roles(null,flow)+note('总编主线 · '+flow.thesis)+subject+(flow.drawing?note('绘图方法 · '+flow.drawing):'')+(concept?note('设计构想 · '+concept):'')+'</details>':'';
         return detail+inspection+note('研究 '+esc(rec.run.slice(-8))+'　·　'+a.visual.rendered+' 页渲染复核　·　'+a.checks+' 组引文核对　·　开放选择写出全名 '+n.named+' / '+n.first+'　·　'+e.gaps.length+' 项证据待回访');
       }
       const restore=r?.briefs?.[book]?btn('dcResume','恢复未完成的编制参数',false,book):'';
