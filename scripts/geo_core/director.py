@@ -55,7 +55,7 @@ def launch(w,c,p,s,b):
     checked(retrieval=='off' or rf.vl.default(w.G,s)!='off','百炼不可用')
     extra=len(rf.vl.remaining({},retrieval))*(len(rf.units(keys,depth))+len(rf.VOLUMES))
     reserve=rf.vl.INDEX_RESERVE if extra else 0
-    cap=len(rf.VOLUMES)*bool(opts['vision'])+extra+reserve+(CALLS if mode=='review' and set(keys)&rf.iq.ROLE_MODULES else BASE_CALLS)+2*(len(rf.units(keys,depth))-1)
+    cap=len(rf.VOLUMES)*(bool(opts['vision'])+opts['iterationCalls'])+extra+reserve+(CALLS if mode=='review' and set(keys)&rf.iq.ROLE_MODULES else BASE_CALLS)+2*(len(rf.units(keys,depth))-1)
     checked(m.get('standard') and not m.get('started') and b.get('confirmed') is True and
             b.get('calls')==cap and b.get('manifest')==m['id'],'请确认完整标准研究题单和请求总量')
     used=sum(bool(j.get('attempt')) for j in s['cells'])
@@ -85,7 +85,7 @@ def advance(w,s,c=None):
             count=(len(rf.iq.pending(s))+rf.BATCH-1)//rf.BATCH if labels else 0
             opts=rf.pipe.options(w.G,s)
             flash=opts['creative']
-            count+=len(rf.VOLUMES)*bool(opts['vision'])+BASE_CALLS-144+2*(len(rf.units(keys,flow.get('depth','joint')))-1)
+            count+=len(rf.VOLUMES)*(bool(opts['vision'])+opts['iterationCalls'])+BASE_CALLS-144+2*(len(rf.units(keys,flow.get('depth','joint')))-1)
             retrieval=flow.get('retrieval','off')
             if retrieval!='off':
                 batches=len(rf.vl.index_jobs(w,c,s))

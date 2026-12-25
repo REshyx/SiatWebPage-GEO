@@ -171,7 +171,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     return '<details id="iq-preset"><summary>调整研究方向和标注方式</summary>'+
       items.map(([k,[title]])=>tick('iqStd'+k,title)).join('')+
       menu('iqStdMode','角色标注',opt('review','按所选方向补标')+opt('analyse','只用已有标注，未标注时不判断推荐率'))+
-      depthMenu('iqStdDepth')+retrievalMenu('iqStdRetrieval')+field('iqStdFocus','研究问题（选填）')+note('采集、复测共 144 次，联合研判 2 次或分方向各 2 次，双册编制共 '+(stage().publicationFlow?.vision?10:8)+' 次。补标最多 24 次。')+'</details>';
+      depthMenu('iqStdDepth')+retrievalMenu('iqStdRetrieval')+field('iqStdFocus','研究问题（选填）')+note('采集、复测共 144 次，联合研判 2 次或分方向各 2 次，双册编制共 '+(stage().publicationFlow?.vision?10+2*(stage().publicationFlow.iterationCalls||0):8)+' 次。补标最多 24 次。')+'</details>';
   }
   function launch(){
     const info=stage().inquiry,keys=pick(info.modules,'iqStd'),mode=val('iqStdMode');
@@ -179,7 +179,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     const depth=val('iqStdDepth')||'joint';
     const retrieval=retrievalChoice('iqStdRetrieval'),units=depth==='deep'?keys.length:1;
     const reserve=retrieval==='off'?0:info.index.reserve;
-    return {keys,mode,depth,retrieval,focus:val('iqStdFocus'),calls:144+(stage().publicationFlow?.vision?10:8)+2*units+(needs?Math.ceil(144/info.batch):0)+reserve+extra(retrieval)*(units+2)};
+    return {keys,mode,depth,retrieval,focus:val('iqStdFocus'),calls:144+(stage().publicationFlow?.vision?10+2*(stage().publicationFlow.iterationCalls||0):8)+2*units+(needs?Math.ceil(144/info.batch):0)+reserve+extra(retrieval)*(units+2)};
   }
   function update(){
     const settings=document.getElementById('iq-preset');

@@ -27,7 +27,7 @@
   const search=v=>({ai_search:'豆包助手 · 有检索轨迹',ai_search_unconfirmed:'豆包助手 · 未确认检索',native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
   const channel=a=>a.provider==='doubao_app.ai_search'?'豆包助手联网':a.provider==='ark_web_search_options'?'豆包原搜索':short(a.model);
   const names={create:'项目',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',methods:'方法与工具',log:'记录'};
-  const tasks={recommendColors:'报告配色推荐',pressPlan:'总编取证',pressRead:'分章研读',pressProof:'逐章编校',pressPolish:'交付终校',pressEdit:'跨章核查',pressPrint:'总策略排版',boardRead:'研究 · 交叉研判',strategyDesign:'优化 · 实验设计',sourceRead:'信源 · 读取原页',sourceJudge:'信源 · 逐句核验',competeRead:'竞争 · 原答判读',competePage:'竞争 · 核对原页',recallRead:'召回 · 原答判读',recallExplain:'召回 · 情境对照',demandMap:'提问 · 需求归组',demandAudit:'提问 · 补题复核',brandSearch:'品牌公开检索',brandPage:'品牌原页核对',brandRead:'品牌诊断',snapshotRead:'快照判读',geoIndex:'回答向量化',geoVector:'语义检索',geoRerank:'候选重排',geoPlan:'研究取证计划',geoEditor:'总编 · 目录与取证',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'内容 · 撰写分册',geoProof:'审核 · 逐章核对原答',geoTaste:'审核 · 视觉校样',geoArt:'设计 · 封面与正文图表',geoPrint:'排版引擎 · 交付',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
+  const tasks={recommendColors:'报告配色推荐',pressPlan:'总编取证',pressRead:'分章研读',pressProof:'逐章编校',pressPolish:'交付终校',pressEdit:'跨章核查',pressPrint:'总策略排版',boardRead:'研究 · 交叉研判',strategyDesign:'优化 · 实验设计',sourceRead:'信源 · 读取原页',sourceJudge:'信源 · 逐句核验',competeRead:'竞争 · 原答判读',competePage:'竞争 · 核对原页',recallRead:'召回 · 原答判读',recallExplain:'召回 · 情境对照',demandMap:'提问 · 需求归组',demandAudit:'提问 · 补题复核',brandSearch:'品牌公开检索',brandPage:'品牌原页核对',brandRead:'品牌诊断',snapshotRead:'快照判读',geoIndex:'回答向量化',geoVector:'语义检索',geoRerank:'候选重排',geoPlan:'研究取证计划',geoEditor:'总编 · 目录与取证',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'内容 · 撰写分册',geoProof:'审核 · 逐章核对原答',geoTaste:'审核 · 视觉校样',geoArt:'设计 · 封面与正文图表',geoRevise:'设计 · 看校样改稿',geoCompare:'设计 · 对照两版选稿',geoPrint:'排版引擎 · 交付',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
   const failText=x=>x==='TimeoutError'?'接口超时，已发费用待核':x;
   const status={ready:'待规划',queued:'排队中',running:'执行中',paused:'已暂停',cancelled:'已取消',done:'本轮结束',failed:'失败',unknown:'待对账',blocked:'待补齐'};
   let project='',stage='',data={},s=null,tab='',timer=0,sequence=0,pending=false,current='',detail=null,draft={},lastError='';
@@ -413,7 +413,7 @@
       (first?'<details><summary>按报告编号查原答 · '+(first+again)+' 份</summary>'+
         note('A 为 DeepSeek，B 为千问，C 为豆包。带 R 的编号为复测。')+
         m.rows.map(q=>'<p>'+esc(q.text)+'</p>'+rows.filter(a=>a.qid===q.id&&bookCode(a)).sort((a,b)=>bookCode(a).localeCompare(bookCode(b))).map(a=>btn('stdEvidence',bookCode(a),false,a.id)).join('')).join('')+'</details>':'')+
-      (!m.started?note('默认研究六个方向，含 120 次采集、24 次复测、最多 24 次补标、2 次联合研判及 '+(s.publicationFlow?.vision?10:8)+' 次双册编制。'+(s.publicationFlow?.creative?'编制默认使用 DeepSeek V4.1 Flash · Max 和本地检索。':'')+'也可只采集，再到研究组合选方向。'):'')+
+      (!m.started?note('默认研究六个方向，含 120 次采集、24 次复测、最多 24 次补标、2 次联合研判及 '+(s.publicationFlow?.vision?10+2*(s.publicationFlow.iterationCalls||0):8)+' 次双册编制。'+(s.publicationFlow?.creative?'编制默认使用 DeepSeek V4.1 Flash · Max 和本地检索。':'')+'也可只采集，再到研究组合选方向。'):'')+
       (live()?note('正在执行，可在记录中查看进度。'):!m.started?researchUI.preset()+btn('standardLaunch','完整研究与双册',true)+btn('tab','仅采集，前往事实采集',false,'sample'):
        first<120||again>0&&again<24?note('尚有未完成的首答或复测。')+btn('tab','查看采集进度',false,'sample'):
        !again?btn('tab','前往事实采集完成复测',true,'sample'):
@@ -632,7 +632,7 @@
     if(s?.v6&&tab==='books'){
       h+=reportColors();
       const volumes=(s.outputCatalog||[]).filter(x=>x.volume);
-      if(volumes.length)h+='<details class="st-card"><summary>研究分册 · 版本和排版</summary>'+volumes.map(x=>'<h4>'+esc(x.title)+' · '+x.id.slice(-5)+'</h4>'+links({id:x.id,pdf:true})+btn('deliveryReflow','复核原答并重新排版',false,x.id)+(s.coverModel?btn('deliveryRedesign','AI 重设计封面 · 2 次',false,x.id):'')).join('')+'</details>';
+      if(volumes.length)h+='<details class="st-card"><summary>研究分册 · 版本和排版</summary>'+volumes.map(x=>'<h4>'+esc(x.title)+' · '+x.id.slice(-5)+'</h4>'+links({id:x.id,pdf:true})+btn('deliveryReflow','复核原答并重新排版',false,x.id)+(s.coverModel?btn('deliveryRedesign','AI 重设计封面 · '+(2+(s.publicationFlow?.iterationCalls||0))+' 次',false,x.id):'')).join('')+'</details>';
     }
     if(s?.v6&&['content','monitor','compare','books','editions','versions','report','blackboard','plan'].includes(tab))h+=feedback();
     const snapshotPage=s&&['monitor','compare'].includes(tab);
@@ -775,7 +775,8 @@
     }
     if(a==='recheckOutput')return send(a,{id:k,seal:s.affected.find(x=>x.id===k).seal,reason:val('recheck-'+k)});
     if(a==='deliveryRedesign'){
-      if(confirm('用 '+s.coverModel+' 根据原研究范围和品牌摘要设计三张封面，再由视觉模型对照校样选优。共调用 2 次，保留原件，另存新版本。继续吗？'))return send(a,{id:k,model:s.coverModel,confirmed:true,calls:2},'books');
+      const rounds=s.publicationFlow?.iterationCalls||0;
+      if(confirm('用 '+s.coverModel+' 根据原研究范围和品牌摘要设计三张封面，'+(rounds?'看校样改稿并逐案对比两版，':'')+'再由审核独立评图。共调用 '+(2+rounds)+' 次，保留原件，另存新版本。继续吗？'))return send(a,{id:k,model:s.coverModel,confirmed:true,calls:2+rounds},'books');
       return;
     }
     if(a==='deliveryReflow'){

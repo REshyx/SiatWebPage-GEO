@@ -1046,7 +1046,7 @@ def view(p,sid,after=0,selection=None):
         s.pop('brandStudies',None)
         s.pop('researchDecisions',None)
         s['publicationFlow']=rf.pipe.options(G,s)
-        rf.present(s,index['batches'],bool(s['publicationFlow']['vision']))
+        rf.present(s,index['batches'],s['publicationFlow']['vision'])
         s['inquiry']['references']=references
         s['inquiry']['index']=index
         s['frames']=monitor.history(c,s)

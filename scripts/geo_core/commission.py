@@ -23,7 +23,9 @@ def size(s,book,message,paired=False):
     per=m+math.ceil(m/3)
     ceiling=min(360,int(os.getenv('GEO_V3_STAGE_CALLS','240')))
     pagesMax=min(24,10+pages//4+weight)
-    reserve=9+pagesMax+4+25+8+8*int(paired)
+    from . import report_pipeline as pipe
+    proof_rounds=len(pipe.ITERATION)*(1+int(paired)) if pipe.FLASH in s['models'] else 0
+    reserve=9+pagesMax+4+25+8+8*int(paired)+proof_rounds
     slots=min(180//m,(ceiling-reserve)//per,count*2+weight)
     checked(slots>=10,'当前项目执行上限无法容纳取证和复测，请改用分步计划')
     cap=min(ceiling,reserve+slots*per)
@@ -255,7 +257,9 @@ def custom(w,s,plan,step):
         # Keep space for the actual project index and the complete report chain after recoveries.
         if any(x.get('action')=='resumeCommission' for x in plan['history']):
             from . import vl_search
-            reserve=max(24,len(vl_search.batches(vl_search.documents(s),{}))+15)
+            from . import report_pipeline as pipe
+            rounds=pipe.options(w.G,s)['iterationCalls']*len(cfg.get('books') or [cfg['book']])
+            reserve=max(24,len(vl_search.batches(vl_search.documents(s),{}))+15+rounds)
             allowance=cfg['cap']-pending(s,plan)-len(plan.get('retries',[]))-len(jobs)-1-reserve
             checked(not items or allowance>0,'原页核对和报告所需额度不足')
             items=items[:max(allowance,0)]
@@ -349,7 +353,7 @@ def retry(s,j):
     if pending(s,plan)+len(retries)>=cap:return
     if plan.get('commission') and not plan.get('mandate'):return
     if j['kind'] not in ('collect','repeat','review','generate','qScope','qAudit','qReview','classify','fieldAudit','fieldPairs','fieldRole',
-                         'geoEditor','geoWrite','geoProof','geoArt','geoTaste','geoPlan','geoAnalyse','geoVector','geoRerank','discover','geoIndex'):return
+                         'geoEditor','geoWrite','geoProof','geoArt','geoRevise','geoCompare','geoTaste','geoPlan','geoAnalyse','geoVector','geoRerank','discover','geoIndex'):return
     if re.search('HTTP (401|403)|授权|权限|篡改|依据已|暂停',j.get('error','')):return
     if (plan.get('commission',{}).get('nativeFallback') and j.get('failures') and
             alternate_search(s,[j]) and not any(x.get('pair') and x.get('id')==j.get('qid')

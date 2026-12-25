@@ -47,10 +47,10 @@ class Contract(unittest.TestCase):
 
     def test_agent_contract(self):
         self.assertEqual(set(rp.AGENTS),{'editor','content','design','review'})
-        self.assertEqual([x['role'] for x in self.jobs],['editor','content','design','review','review'])
-        self.assertEqual([x['model'] for x in self.jobs],[rp.FLASH,'second',rp.FLASH,rp.FLASH,rp.FLASH])
+        self.assertEqual([x['role'] for x in self.jobs],['editor','content','design','review','design','design','review'])
+        self.assertEqual([x['model'] for x in self.jobs],[rp.FLASH,'second']+[rp.FLASH]*5)
         self.assertEqual(len(self.jobs),rf.book_cost(self.s,'r','insight',True))
-        editor,writer,art,proof,vision=self.jobs
+        editor,writer,art,proof,revise,compare,vision=self.jobs
         self.assertTrue(rp.blocked(self.s,art))
         rp.accept(self.s,editor,dict(editorial=sample()))
         self.assertFalse(rp.blocked(self.s,writer))
@@ -62,6 +62,15 @@ class Contract(unittest.TestCase):
         self.assertFalse(rp.blocked(self.s,proof))
         self.assertTrue(rp.blocked(self.s,vision))
         rp.accept(self.s,proof,dict(text={'title':'修订'},proof=dict(after='sealed')))
+        self.assertFalse(rp.blocked(self.s,revise))
+        self.assertTrue(rp.blocked(self.s,compare))
+        rp.accept(self.s,revise,dict(art={'draft':2}))
+        self.assertTrue(rp.blocked(self.s,vision))
+        self.assertFalse(rp.blocked(self.s,compare))
+        pending=rp.enqueue(self.w,self.s,'r','insight',self.cfg)
+        self.assertEqual([x['kind'] for x in pending],['geoCompare','geoTaste'])
+        rp.accept(self.s,compare,dict(art={'draft':3},audit={'selected':['x']}))
+        self.assertEqual(self.d['art']['draft'],3)
         self.assertFalse(rp.blocked(self.s,vision))
         print_job=dict(vision,kind='geoPrint')
         self.assertTrue(rp.blocked(self.s,print_job))

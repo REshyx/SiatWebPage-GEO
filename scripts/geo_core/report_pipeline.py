@@ -7,16 +7,19 @@ VERSION='report-4a-v1'
 LAYOUT='report-4a'
 FLASH='deepseek/deepseek-flash'
 ROLES={'editor':'总编','content':'内容','design':'设计','review':'审核'}
-# Execution records are tasks, not agents. Only the reviewer has two passes.
+# Execution records are tasks, not agents. Design and review have distinct passes.
 STEPS={
     'geoEditor':('editor','plan',()),
     'geoWrite':('content','text',('plan',)),
     'geoArt':('design','art',('plan',)),
     'geoProof':('review','proof',('text','art')),
+    'geoRevise':('design','revision',('art','text','proof')),
+    'geoCompare':('design','selection',('art','text','proof','revision')),
     'geoTaste':('review','visualVerdict',('proof','art','text')),
     'geoPrint':('engine','output',('plan','proof','art','text')),
 }
 JOBS=tuple(STEPS)
+ITERATION=('geoRevise','geoCompare')
 
 
 def preferred(g,s):
@@ -32,7 +35,7 @@ def preferred(g,s):
 def options(g,s):
     from . import visual_review
     flash=preferred(g,s)
-    return dict(version=VERSION,creative=flash,effort='max' if flash else '',
+    return dict(version=VERSION,iterationCalls=len(ITERATION) if flash else 0,creative=flash,effort='max' if flash else '',
                 vision=flash or (g.VISION_MODEL if visual_review.enabled(g) else ''))
 
 
@@ -67,7 +70,8 @@ def key(j):
 
 
 def remaining(d,vision):
-    return [k for k,(_,field,_) in STEPS.items()
+    loop=bool(d.get('loop') or vision==FLASH) and not d.get('visualVerdict')
+    return [k for k,(_,field,_) in STEPS.items() if (k not in ITERATION or loop)
             if k!='geoPrint' and (k!='geoTaste' or vision) and not d.get(field)]
 
 
@@ -81,6 +85,7 @@ def enqueue(w,s,run,book,cfg):
         d.update(version=VERSION,delivery=cfg,route=route,at=now(),trace={})
     checked(d['route']==route,'编制期间模型配置已变，请重新核对')
     jobs=[]
+    if route['design']==route['vision']==FLASH and not d.get('visualVerdict'):d['loop']=True
     for k in remaining(d,route['vision']):
         role=STEPS[k][0]
         if k=='geoWrite':
@@ -95,6 +100,8 @@ def blocked(s,j):
     if not any(x['id']==j['run'] for x in s.get('researchRuns',[])):return True
     d=s.get('geoDrafts',{}).get(key(j),{})
     required=STEPS[j['kind']][2]
+    if j['kind'] in ('geoTaste','geoPrint') and d.get('loop'):
+        required+=('selection',)
     if j['kind']=='geoPrint' and (d.get('route',{}).get('vision') or any(x['kind']=='geoTaste' and x.get('grant')==j.get('grant') and x.get('book')==j['book'] for x in s.get('cells',[]))):
         required+=('visualVerdict',)
     return any(not d.get(field) for field in required)
@@ -134,6 +141,9 @@ class Content:
 class Design:
     @staticmethod
     def run(g,s,r,j,d,log):
+        if j['kind'] in ITERATION:
+            from . import design_loop
+            return design_loop.run(g,s,r,j,d,log)
         from . import vector_plate
         brief=d['plan']['editorial']
         chapters={k:[brief['aims'][k],[]] for k in brief['order']}
@@ -167,6 +177,8 @@ class Engine:
         checked(d['art'].get('plates') and d['art'].get('briefHash')==digest(d['plan']['editorial']),
                 '设计稿与总编方案不符')
         checked(d['proof']['after']==digest(d['text']),'审校后正文发生变化')
+        if preview is None and d.get('loop'):
+            checked(d.get('selection',{}).get('selected')==d['art'].get('plateOrder'),'缺少校样取舍或图稿已变化')
         if preview is None and d['route']['vision']:
             checked(d.get('visualVerdict'),'缺少视觉审读记录')
         outputs.valid(s,r)
@@ -184,6 +196,10 @@ class Engine:
             thesis=d['plan']['editorial']['thesis'],charts=snap['pipeline']['charts'])
         chosen=snap['artwork']['plates'][snap['artwork']['edition']]
         quality['pipeline']['concept']=chosen.get('rationale','')
+        if d.get('selection'):
+            snap['pipeline']['iteration']=d['selection']
+            quality['pipeline']['iteration']=d['selection']['notes']
+            quality['pipeline']['comparisonOrder']=d['selection']['order']
         if chosen.get('layers'):
             from .generative import description
             quality['pipeline']['drawing']=description(chosen,snap['artwork'].get('coverMode'))
@@ -213,6 +229,9 @@ def accept(s,j,result):
     role,field,_=STEPS[k]
     if k=='geoProof':
         d.update(text=result['text'],proof=result['proof'])
+    elif k=='geoCompare':
+        d['art']=result['art']
+        d[field]=result['audit']
     else:
         if k=='geoArt':
             from . import report_colors
@@ -227,4 +246,4 @@ def restore(snap):
     meta=snap.get('pipeline',{})
     checked(snap.get('layout')==LAYOUT and meta.get('version')==VERSION,'请用当前研究重新编制四角色版本')
     return dict(version=VERSION,delivery=snap['delivery'],plan=meta['plan'],route=meta['models'],
-                at=meta['issued'],trace=meta['trace'],text=snap['article'],art=snap['artwork'],proof=snap['proof'])
+                at=meta['issued'],trace=meta['trace'],selection=meta.get('iteration'),text=snap['article'],art=snap['artwork'],proof=snap['proof'])

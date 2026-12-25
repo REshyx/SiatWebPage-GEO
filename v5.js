@@ -84,7 +84,7 @@ window.Geo5=(()=>{
     if(['qReview','qScope','classify','generate','qAudit'].includes(kind))return 'pool';
     if(['review','repeat','follow'].includes(kind))return 'answer';
     if(['discover','signal'].includes(kind))return 'scope';
-    if(['geoEditor','geoWrite','geoProof','geoArt','geoPrint'].includes(kind))return 'editions';
+    if(['geoEditor','geoWrite','geoProof','geoArt','geoRevise','geoCompare','geoTaste','geoPrint'].includes(kind))return 'editions';
     const routes={press:'editions',std:'standard',lab:'special',ed:'editions',brand:'brand',demand:'behavior',recall:'recall',compete:'roles',source:'evidence',
       board:'blackboard',strategy:'strategy',snapshot:'monitor',geo:'inquiry',method:'methods',collect:'sample',report:'report'};
     return routes[Object.keys(routes).find(prefix=>kind.startsWith(prefix))]||'log';

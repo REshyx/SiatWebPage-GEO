@@ -263,7 +263,7 @@ def command(w,c,p,s,b):
         key=b.get('id')
         source=s.get('outputRefs',{}).get(key,{})
         redesign=a=='deliveryRedesign'
-        checked(source.get('scope') and b.get('confirmed') is True and b.get('calls')==(2 if redesign else 0),'请确认按原版依据另存')
+        checked(source.get('scope') and b.get('confirmed') is True and b.get('calls')==(2+pipe.options(w.G,s)['iterationCalls'] if redesign else 0),'请确认按原版依据另存')
         row=checked(c.execute('SELECT snapshot FROM reports WHERE id=? AND project_id=?',(key,s['id'])).fetchone(),'找不到报告')
         snap=json.loads(row[0])
         draft=pipe.restore(snap)
@@ -284,8 +284,13 @@ def command(w,c,p,s,b):
             previous=snap.get('quality',{}).get('aesthetics',{}).get('cover') or {}
             feedback=dict(subject=draft['art'].get('motif'),reading=previous.get('reason','')[:160]) if previous and draft['art'].get('plates') else None
             draft['route'].update(design=writer,vision=vision)
-            for field in ('art','visualVerdict'):draft['trace'].pop(field,None)
-            jobs=[w.make('geoArt',role='design',model=writer,previousDesign=feedback,**args),w.make('geoTaste',role='review',model=vision,**args)]
+            draft.pop('selection',None)
+            for field in ('art','revision','selection','visualVerdict'):draft['trace'].pop(field,None)
+            jobs=[w.make('geoArt',role='design',model=writer,previousDesign=feedback,**args)]
+            if vision==pipe.FLASH and writer==pipe.FLASH:
+                draft['loop']=True
+                jobs.extend(w.make(k,role='design',model=writer,**args) for k in pipe.ITERATION)
+            jobs.append(w.make('geoTaste',role='review',model=vision,**args))
             w.authorize(s,b,jobs)
             draft['fixedCharts']=draft.pop('art')['charts']
             s.setdefault('geoDrafts',{})[token]=dict(draft,sourceReport=key)

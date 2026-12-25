@@ -63,7 +63,7 @@ def brief(w,s,plan,selected):
     visual=bool(local.get('v6') and opts['vision'])
     for key in books:
         d=local.get('geoDrafts',{}).get(rid+key,{})
-        jobs+=flow.book_cost(local,rid,key,visual)
+        jobs+=flow.book_cost(local,rid,key,opts['vision'] if visual else False)
         if not d.get('text'):
             extra+=len(vl.remaining(d.get('plan',{}),mode))
     price=jobs+extra+(idx.get('batches',0) if extra else 0)

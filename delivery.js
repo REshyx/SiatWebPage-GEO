@@ -91,7 +91,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     return '<div class="dc-grid">'+[
       ['总编','定主线、目录和取证范围',short(roles.editor)],
       ['内容','写正文，标注原答依据',short(roles.content)],
-      ['设计','三套封面，选择正文图表',short(roles.design)],
+      ['设计',(record?record.iteration:f.iterationCalls)?'设计三案和正文图表，看校样改稿、对照选稿':'三套封面，选择正文图表',short(roles.design)],
       ['审核','逐章核对原答'+(roles.vision?'，审读校样':'，未配置视觉评审'),short(roles.review)+(roles.vision&&roles.vision!==roles.review?' · '+short(roles.vision):'')]
     ].map(([name,work,model])=>'<div><b>'+name+'</b>'+note(work)+note(model)+'</div>').join('')+
     '</div>'+note('排版引擎按原答计算图表、检查版面并生成 PDF 和 HTML，不调用模型。');
@@ -125,7 +125,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     const r=runs().find(x=>x.id===run);
     if(!r){
       const m=val('dcRetrieval')||'off';
-      return 6+Number(!!stage().publicationFlow?.vision)+(m==='off'?0:(stage().inquiry.index?.batches||0)+(m==='rerank'?4:2));
+      return 6+(stage().publicationFlow?.iterationCalls||0)+Number(!!stage().publicationFlow?.vision)+(m==='off'?0:(stage().inquiry.index?.batches||0)+(m==='rerank'?4:2));
     }
     const books=selectedBooks(),m=val('dcRetrieval')||'off',extra=m==='rerank'?2:m==='off'?0:1;
     const build=extra&&books.some(k=>r.extra[k][m]===extra)?stage().inquiry.index.batches:0;
@@ -149,7 +149,9 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
           (v?.cover?.subjectFit?note('主图复核 · '+({core:'符合项目业务',incidental:'主图偏离项目业务',unclear:'业务关系待核'}[v.cover.subjectFit]||'待核')+'　'+(v.cover.reason||'')):''):'';
         const idea=flow?.concept || '';
         const concept=idea.match(/^.{8,180}?[。！？]/u)?.[0] || (idea.length>100?idea.slice(0,100)+'…':idea);
-        const detail=flow?'<details><summary>本版分工 · '+esc(flow.state)+'</summary>'+roles(null,flow)+note('总编主线 · '+flow.thesis)+subject+(flow.drawing?note('绘图方法 · '+flow.drawing):'')+(concept?note('设计构想 · '+concept):'')+'</details>':'';
+        const order=flow?.comparisonOrder?.map((v,i)=>'XY'[i]+' 为'+(v==='new'?'改稿':'原稿')).join('，');
+        const iteration=(order?note('设计回看 · '+order):'')+(flow?.iteration||[]).map(v=>note('校样 '+v.id+' · '+(v.take==='new'?'采用改稿':v.action==='keep'?'原样保留':'比较后保留原稿')+'　'+v.observation+'　'+v.reason)).join('');
+        const detail=flow?'<details><summary>本版分工 · '+esc(flow.state)+'</summary>'+roles(null,flow)+note('总编主线 · '+flow.thesis)+subject+(flow.drawing?note('绘图方法 · '+flow.drawing):'')+(concept?note('设计构想 · '+concept):'')+iteration+'</details>':'';
         return detail+inspection+note('研究 '+esc(rec.run.slice(-8))+'　·　'+a.visual.rendered+' 页渲染复核　·　'+a.checks+' 组引文核对　·　开放选择写出全名 '+n.named+' / '+n.first+'　·　'+e.gaps.length+' 项证据待回访');
       }
       const restore=r?.briefs?.[book]?btn('dcResume','恢复未完成的编制参数',false,book):'';

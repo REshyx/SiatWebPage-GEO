@@ -68,12 +68,12 @@ class StandardCommission(unittest.TestCase):
         self.g.model_route=lambda m: {}
         self.g.DASHSCOPE_KEY='stub'
         with patch.object(w,'G',self.g):
-            self.launch(cap=d.CALLS+2)
+            self.launch(cap=d.CALLS+6)
             self.finish()
             self.finish()
         self.assertEqual(self.s['standardFlow']['retrieval'],'off')
         jobs=[j for j in self.s['cells'] if j['kind'] in d.rf.pipe.JOBS and not j.get('local')]
-        self.assertEqual(len(jobs),10)
+        self.assertEqual(len(jobs),14)
         self.assertTrue(all(j['model']==d.rf.pipe.FLASH for j in jobs))
         self.assertTrue(all(j['reportMax'] for j in self.s['cells'] if j['kind'] in ('geoPlan','geoAnalyse')))
 
