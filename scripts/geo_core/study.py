@@ -113,7 +113,7 @@ def discover(g,s,log):
     if suggest:
         from . import report_colors
         prompt=prompt.replace('四个键必须并列','五个键必须并列').removesuffix('输入\n')+report_colors.PROMPT+'\n输入\n'
-    obj = ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump(info),3950 if suggest else 3100,.2,log)
+    obj = ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump(info),4550 if suggest else 3100,.2,log)
     checked(isinstance(obj.get('brief'),str) and obj['brief'].strip(),'简述缺失')
     fields={}
     if suggest:

@@ -246,13 +246,14 @@
       return '<article class="rc-item'+(selected?' rc-active':'')+'"><header><strong>'+esc(v.name)+'</strong>'+(i===0&&options.length?tag('首选'):'')+'</header>'+
         '<div class="rc-duo">'+v.papers.map((bg,i)=>sample(bg,i,v)).join('')+'</div>'+
         '<div class="rc-strip">'+v.colors.map(swatch).join('')+'</div><p>'+esc(v.reason)+'</p>'+
+        (v.paperReasons?'<div class="rc-why">'+v.paperReasons.map((reason,j)=>'<div><b>'+(j?'策略':'洞察')+'</b> '+esc(reason)+'</div>').join('')+'</div>':'')+
         (selected&&c.pinned?'<strong>已手动锁定</strong>':btn('chooseColors',selected?'自动使用中 · 锁定此方案':'使用此方案',false,v.id))+'</article>';
     }).join('');
     const custom=active?'<details class="rc-custom"><summary>微调当前方案</summary><div>'+
       [...active.colors,...active.papers].map((v,i)=>'<label>'+['主色','强调色','辅助色','对照色','洞察底色','策略底色'][i]+'<input data-tint="'+i+'" type="color" value="#'+v+'"><code>#'+v+'</code></label>').join('')+
       '</div>'+btn('chooseColors','保存自定义配色',false,'custom')+'</details>':'';
     return '<section class="rc" aria-label="报告配色"><div class="rc-head"><h3>报告配色</h3>'+tag(c.pinned?'手动锁定 · '+active.name:active?'自动 · '+active.name:'自动推荐')+'</div>'+
-      note(state?'正在根据品牌档案和资料推荐配色…':active?'洞察与策略使用同一套主辅色，封面底色各自独立。系统会按背景校正文字对比度。':'自动编制时，模型在业务发现或报告设计阶段结合行业推荐多套配色，默认采用第一套。')+
+      note(state?'正在根据品牌档案和资料推荐配色…':active?'两册底色按品牌和使用场景分别确定，可以同色。系统会校正文字和图形的对比度。':'自动编制时，模型在业务发现或报告设计阶段结合行业推荐多套配色，默认采用第一套。')+
       (task?.state==='failed'?note('上次推荐未完成，原配色不变。'+(task.error||'')):'')+
       (c.stale?note('档案有变化，已保留手动选择。可按新资料重新推荐。'):'')+
       (cards?'<div class="rc-grid">'+cards+'</div>':'')+custom+

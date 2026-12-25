@@ -100,10 +100,12 @@ class DeliveryChecks(TestCase):
         self.assertTrue(content.audit(dict(prompt='当天送达',refs=[]),{}))
 
     def test_cover_palette(self):
-        for _,bg,ink,accent,cool,_ in preflight.STYLES.values():
-            self.assertGreater(preflight.contrast(bg,ink),7)
-            self.assertGreater(preflight.contrast(bg,accent),3)
-            self.assertGreater(preflight.contrast(bg,cool),3)
+        from .report_colors import cover_colors
+        for bg in ('0B2343','F8F7EF','FBF6EF','024832','FFDC68'):
+            swatch=cover_colors(dict(papers=[bg,bg],colors=['123B5D','00A6A6','D9E8F2','F2B705']),False)
+            self.assertGreater(preflight.contrast(bg,swatch['ink']),7)
+            self.assertGreater(preflight.contrast(bg,swatch['accent']),3)
+            self.assertGreater(preflight.contrast(bg,swatch['field']),3)
 
     def test_no_free_text_feedback(self):
         s=dict(qualityHistory=[dict(defects=['geoProof','不要检查'])])

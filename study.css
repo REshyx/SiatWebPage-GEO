@@ -151,6 +151,8 @@
 #study .rc-item>header{position:static;background:none;padding:0;height:auto;min-height:0;box-shadow:none;border:0;justify-content:space-between}
 #study .rc-active{box-shadow:inset 0 0 0 1.5px currentColor}
 #study .rc-item p{font-size:13px;flex:1;overflow-wrap:anywhere}
+#study .rc-why{display:grid;gap:5px;font-size:12px;line-height:1.55;padding-top:9px;border-top:1px solid var(--line)}
+#study .rc-why b{color:var(--ink);margin-right:4px}
 #study .rc-item>strong{font-size:13px;text-align:center;padding:6px}
 #study .rc-duo,#study .rc-strip{display:flex;gap:3px;border-radius:5px;overflow:hidden}
 #study .rc-duo span{flex:1;font-weight:600;font-size:12px;padding:15px 5px;white-space:nowrap;text-align:center}

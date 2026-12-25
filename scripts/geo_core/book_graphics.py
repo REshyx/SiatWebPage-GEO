@@ -43,7 +43,10 @@ def composition(art,plan,business=''):
     loop=bool(re.search('滚筒|洗衣|洗护|洗涤|干洗|纺织|循环设备|旋转|离心|织物|车轮|轮胎',business))
     if source!=loop:projection='flow' if source else 'orbit'
     from .preflight import select_style
-    return select_style(art,projection,plan,source,loop)
+    if art.get('palette') and not art.get('coverColors'):
+        from .report_colors import bind
+        art=bind({},art,plan)
+    return select_style(art,projection)
 
 def scene(s,art,plan):
     qmap={q['id']:q for q in s['manifests'][-1]['rows']}
@@ -108,24 +111,11 @@ def cover(b,d,art):
     models=d['platforms']
     n=len(groups)
     rows=d['first']
-    pc,ac=d['primary'],d['secondary']
     # The design model supplies amplitude and texture functions. Remove the seam in a closed path.
     fn=[marks.expression(art.get(k,v)) for k,v in [('profile','cos(1080*z+90*u)'),('grain','sin(1800*z+30*u)')]]
     orbit=art.get('projection')=='orbit'
-    night=art.get('paper')=='dark' if 'paper' in art else orbit
-    paper=mix(pc,'100F20',.68) if night else mix('FCFAF3' if not orbit else 'FFF9F5',pc,.033)
-    ink='FCF9F0' if night else d['ink']
-    accent=tone(ac,.72,.86) if night else ac
-    cool=tone(pc,.74,.52) if night else pc
-    swatch=art.get('coverColors')
-    if swatch:
-        paper,ink,accent,cool,night=(swatch[k] for k in ('paper','ink','accent','field','dark'))
-    elif art.get('edition')=='nocturne':
-        paper,ink,accent,cool='0B2343','FCFBF6','FFAB54','64D8EC'
-    elif art.get('edition')=='mineral':
-        paper,ink,accent,cool='F8F7EF','103D3E','B55221','1F706E'
-    elif art.get('edition')=='linen':
-        paper,ink,accent,cool='FBF6EF','262938','B34624','236A78'
+    swatch=art['coverColors']
+    paper,ink,accent,cool,night=(swatch[k] for k in ('paper','ink','accent','field','dark'))
     rule=mix(paper,ink,.46)
     b.page('')
     b.rect(0,0,W,H,paper)
@@ -165,12 +155,7 @@ def cover(b,d,art):
                 pts.append((cx+x*radius,cy+y*radius))
                 width=(.40 if night else .49)+(.33 if night else .47)*(.5+.5*cos(tau*5*t+9*u))
                 outer.append((cx+x*(radius+width),cy+y*(radius+width)))
-            color=mix(tone(d['third'],.68,.71),tone(pc,.71,.65),u) if night else mix(tone(art['palette'][0],.38,.42),tone(ac,.38,.5),u)
-            if swatch:
-                color=mix(cool,swatch['aux'],.5+.5*cos(7*u+.42))
-            elif art.get('edition')=='nocturne':
-                color=mix('5AA4FF','59FBFA',.5+.5*cos(7*u+.42))
-                color=mix(color,'C4F5FF',.24*u)
+            color=mix(cool,swatch['aux'],.5+.5*cos(7*u+.42))
             b.polygon(pts+outer[::-1],mix(paper,color,.54+.42*u) if k%18 else mix(paper,ink,.72))
     else:
         # Terrain is a non-quantitative scaffold. Every bar and dot below it has a shared scale.
@@ -193,11 +178,7 @@ def cover(b,d,art):
                     peaks=sum(a*exp(-b*(t-c)**2) for a,b,c in [(93,95,.28),(152,154,.52),(110,160,.67),(57,135,.91)])
                     y=395+130*u-(1-u)**1.7*peaks-25*trace*u**4+v*26+h*13+12*sin(34*t+8*u)+4*sin(103*t+5*u)
                 pts.append((z*W,y))
-            color=mix(cool,ink,.68*u) if plan else mix(tone(art['palette'][2],.48,.35),ink,u)
-            if art.get('edition')=='mineral':
-                color=mix('489C91','073847' if plan else '103C44',u**.8 if plan else u)
-            if night:color=mix('63B7CD','DAF0F4',u)
-            if swatch:color=mix(swatch['aux'],cool,u) if not plan else mix(cool,ink,.68*u)
+            color=mix(swatch['aux'],cool,u) if not plan else mix(cool,ink,.68*u)
             b.polygon(pts+[(x,y+.56+.61*u) for x,y in pts[::-1]],mix(paper,color,.57+.43*u))
     for i,chunk in enumerate(bins):
         a=i*tau/count-tau/4

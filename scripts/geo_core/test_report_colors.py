@@ -56,6 +56,37 @@ class ProjectColors(unittest.TestCase):
         self.assertEqual(rc.proposals(dict(colorways=RAW[:1]*3)),[])
         self.assertFalse(rc.proposals(dict(colorways='oops')))
 
+    def test_named_backgrounds_keep_model_order_and_reasons(self):
+        opts=[]
+        for i,(first,second) in enumerate([('081D29','FEF8DF'),('263344','242323'),('DBEDDF','DBEDDF')]):
+            opts.append(dict(RAW[i],covers=dict(strategy=dict(background=second,why='经营现场'),
+                                              insight=dict(background=first,why='客户体验'))))
+        choices=rc.proposals(dict(colorways=opts))
+        self.assertEqual(len(choices),3)
+        self.assertEqual(choices[0]['paperReasons'],['客户体验','经营现场'])
+        s={}
+        rc.install(s,choices,'model')
+        self.assertEqual(rc.current(s)['papers'],['081D29','FEF8DF'])
+        for row,option in zip(opts,choices):
+            rc.choose(s,dict(choice=option['id']))
+            for book in ('insight','strategy'):
+                plan=book=='strategy'
+                for industry in ('天然水源地','洗护','商业空间'):
+                    bound=rc.bind(s,dict(palette=RAW[0]['colors'],paper='dark' if plan else 'light'),plan)
+                    art=book_graphics.composition(bound,plan,industry)
+                    expected=row['covers'][book]['background']
+                    self.assertEqual(art['coverColors']['paper'],expected)
+                    self.assertEqual(art['coverBackground'],expected)
+
+    def test_legacy_design_has_no_volume_bias(self):
+        for state in [dict(paper='dark'),dict(paper='light'),dict(coverBackground='406896'),{}]:
+            art=dict(state,palette=RAW[1]['colors'])
+            for scene in ('洗护','天然水源地'):
+                insight,strategy=[book_graphics.composition(art,k,scene) for k in (False,True)]
+                self.assertEqual(insight['coverColors'],strategy['coverColors'])
+                self.assertEqual(insight['candidates'],strategy['candidates'])
+                if 'coverBackground' in state:self.assertEqual(strategy['coverColors']['paper'],'406896')
+
     def test_both_volume_backgrounds_survive_style_selection(self):
         s={}
         rc.install(s,rc.proposals(dict(colorways=RAW)),'mock')

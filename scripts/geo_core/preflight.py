@@ -11,36 +11,17 @@ def contrast(a,b):
     x,y=lum(a),lum(b)
     return max(x,y)/min(x,y)
 
-# Editorial reference palettes. The profile functions, question count and marks are project specific.
-STYLES={
-    'nocturne':('dark','0B2343','FCFBF6','FFAB54','64D8EC',['15568C','C05920','197B91','3D5B97']),
-    'mineral':('light','F8F7EF','103D3E','B55221','1F706E',['135758','B55221','35757A','6C8874']),
-    'linen':('light','FBF6EF','262938','B34624','236A78',['176571','A84C28','B34E26','206879'])}
-
 def voted_score(base,critic,position,sibling):
     # House style can break close calls, never compensate a failed readability grade.
     weakest=min(critic[k] for k in ('contrast','clarity','balance','identity'))
     passed=weakest>=7 and critic['mean']>=8
     return 2*critic['mean']+.3*(1-position)+.025*base-.15*int(sibling)-3*int(not passed)-max(0,7-weakest)
 
-def select_style(art,projection,plan,source,loop):
-    if not art.get('palette'):return dict(art,projection=projection,paper=art.get('paper','light'))
-    if art.get('colorway'):
-        # Score compositions only. A proof must not replace the chosen colours.
-        return dict(art,projection=projection,edition='mineral' if projection=='flow' else 'linen',
-                    candidates=dict(mineral=9 if projection=='flow' else 8,linen=9 if projection=='orbit' else 8,nocturne=7))
-    preferred=('nocturne' if plan else 'linen') if loop and not source else 'mineral' if source else ''
-    scores={}
-    for name,(paper,bg,ink,warm,cool,palette) in STYLES.items():
-        diff=sum(abs(x-y) for x,y in zip(bytes.fromhex(warm),bytes.fromhex(cool)))
-        score=min(contrast(bg,ink),12)/4+min(contrast(bg,warm),contrast(bg,cool),5)+min(2,diff/150)
-        score+=int(art.get('paper')==paper)+4*(name==preferred)+int(plan and paper=='dark')
-        score+=int(projection=='flow' and name=='mineral')+int(projection=='orbit' and name!='mineral')
-        scores[name]=round(score,2)
-    name=max(scores,key=scores.get)
-    style=STYLES[name]
-    colors=style[-1] if preferred else art['palette']
-    return dict(art,edition=name,paper=style[0],palette=colors,projection=projection,candidates=scores)
+def select_style(art,projection):
+    # Retain the layout identifiers used by historical ballots. They select geometry only.
+    if not art.get('palette'):return dict(art,projection=projection)
+    return dict(art,projection=projection,edition='mineral' if projection=='flow' else 'linen',
+                candidates=dict(mineral=9 if projection=='flow' else 8,linen=9 if projection=='orbit' else 8,nocturne=7))
 
 def cover_candidates(b,d,art):
     """Draw independent cover proofs with identical observations. Penalize collisions and cropped labels."""
@@ -55,7 +36,7 @@ def cover_candidates(b,d,art):
         else:
             if name!=art['edition'] and not hasattr(b,'proof_capture'):
                 layout='orbit' if layout=='flow' else 'flow'
-            proof=dict(art,projection=layout,paper=art['paper'] if art.get('colorway') else STYLES[name][0],edition=name,palette=art['palette'])
+            proof=dict(art,projection=layout,edition=name)
         gallery=type(b)(b.brand,b.title,b.subtitle,b.date,b.edition,b.series)
         vg.cover(gallery,d,proof)
         ops=gallery.pages[0][1]
