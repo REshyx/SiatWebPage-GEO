@@ -25,6 +25,6 @@
 
 ## 添加专项模块
 
-在 scripts/geo_core/research_tasks.py 中使用 preset 注册既有研究方向的组合，专项页和编制页会展示该组合。需要额外逻辑时使用 register 提供建议参数的函数和构造任务的函数。预演函数不得发起外部请求。任务只能调用已审核的研究操作，沿用各自的证据校验、预算和队列。添加新类型的研究算法还需实现该类型自己的执行、合并和校验逻辑。
+在 scripts/geo_core/research/research_tasks.py 中使用 preset 注册既有研究方向的组合，专项页和编制页会展示该组合。需要额外逻辑时使用 register 提供建议参数的函数和构造任务的函数。预演函数不得发起外部请求。任务只能调用已审核的研究操作，沿用各自的证据校验、预算和队列。添加新类型的研究算法还需实现该类型自己的执行、合并和校验逻辑。
 
-在 scripts 目录运行 python3 -m unittest geo_core.test_delivery geo_core.test_workspace。仓库根目录使用安装了 jsdom 的 Node 环境运行 node --test scripts/test-ui.cjs。
+在 scripts 目录运行 python3 -m unittest geo_core.tests.test_delivery geo_core.tests.test_workspace。仓库根目录使用安装了 jsdom 的 Node 环境运行 node --test scripts/test-ui.cjs。

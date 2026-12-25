@@ -6,6 +6,12 @@
 
 查找图号、简称、模块指代、符号和统计口径，请看 [GEO 指代与术语表](GLOSSARY.md)。
 
+## 开发入口
+
+先看[源码导航](docs/源码导航.md)，从十个分区找到前端、命令、后端、存储和测试。旧路径见[文件迁移表](docs/源码索引.md)，跨模块修改前查[导入关系](docs/模块依赖.md)。[回归与部署说明](docs/工程回归.md)记录了完整测试环境与整理基线。
+
+根目录保留单页入口、app.js、style.css 和图片。分区脚本与样式在 ui/，按 index.html 中的顺序加载。Python 业务包和离线测试分别位于 scripts/geo_core/ 下的业务子目录和 tests/，包内路径由 paths.py 集中定位。
+
 ## GEO 双向驱动图
 
 图号 `GEO-ARCH-01` · [查看或编辑 SVG 原图](docs/GEO-ARCH-01.svg)。文件开头的 `<desc>` 说明各模块及其关系。
@@ -16,7 +22,7 @@
 
 ## 运行前准备
 
-建议使用 Linux 和 Python 3.10。前端是静态 HTML、CSS 和 JavaScript，后端使用 Python 标准库与 SQLite。部分视频功能依赖 FFmpeg。隔离计算功能需要 Bubblewrap，具体系统路径见 `scripts/geo_core/isolation.py`。模型和联网服务需自行配置，可能产生费用。
+建议使用 Linux 和 Python 3.10。前端是静态 HTML、CSS 和 JavaScript，后端使用 Python 标准库与 SQLite。部分视频功能依赖 FFmpeg。隔离计算功能需要 Bubblewrap，具体系统路径见 `scripts/geo_core/research/isolation.py`。模型和联网服务需自行配置，可能产生费用。
 
 在仓库根目录执行以下命令，准备 Markdown 渲染依赖和本地配置。前端测试使用 Node.js 22 或更高版本。
 
@@ -59,13 +65,14 @@ PY
 )
 ```
 
-将根目录的 HTML、CSS、JS、SVG、PNG 和 `vendor/marked.min.js` 部署到 HTTPS 站点的 `/geo/`。将 `/geo/api/` 反向代理到后端根路径，保留请求头并关闭流式响应缓冲。仅发布前端静态文件，避免暴露服务代码、隐藏文件、日志和数据库。页面使用安全 Cookie，打开 HTTPS 站点后以 `admin` 登录。
+将根目录的 HTML、CSS、JS、SVG、PNG、整个 `ui/` 目录和 `vendor/marked.min.js` 部署到 HTTPS 站点的 `/geo/`。将 `/geo/api/` 反向代理到后端根路径，保留请求头并关闭流式响应缓冲。仅发布前端静态文件，避免暴露服务代码、隐藏文件、日志和数据库。页面使用安全 Cookie，打开 HTTPS 站点后以 `admin` 登录。
 
 ## 回归测试
 
 在单独的开发环境运行测试，使用空白配置和临时数据目录。
 
 ```bash
+python3 scripts/source_map.py
 python3 scripts/geo-api.py --self-test
 (cd scripts && python3 -m unittest discover -s geo_core -t .)
 node --test scripts/test-ui.cjs

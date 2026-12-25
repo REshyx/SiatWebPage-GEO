@@ -1,23 +1,31 @@
 """Project-local stages with a transactional queue. Single server process, durable workers."""
 import contextlib
-import sys
-from . import research_flow as rf, vl_search as vl, monitor, brand_research as br, demand, recall, competition, source_study
-from . import rolling, director, cover, graphics, depth, standard, feature, mission, content, research5, suite, sampling
 import json
 import os
-from pathlib import Path
 import re
 import sqlite3
+import sys
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from urllib.parse import quote
-from . import study as f, specialist as lab, edition as ed, methods
-from .study import dump,digest,checked,now
-from .planning import plan_batches
-from . import delivery, research_tasks
-from . import project_store as ps
-from . import simulation, question_skill as qs, blackboard as board, strategy_press as press
+
+from . import monitor, project_store as ps, study as f
+from .capture import rolling, sampling, standard
+from .capture.planning import plan_batches
+from .design import cover, graphics
+from .evidence import vl_search as vl
+from .questions import question_skill as qs, simulation
+from .reports import delivery, depth, edition as ed, feature, strategy_press as press
+from .research import (
+    blackboard as board, brand_research as br, competition, demand, methods,
+    recall, research_flow as rf, research_notes, research_tasks, source_study,
+    specialist as lab,
+)
+from .studio import content
+from .study import checked, digest, dump, now
+from .workbench import director, mission, suite
 
 G=None
 workers=ThreadPoolExecutor(max_workers=4,thread_name_prefix='study')
@@ -350,7 +358,7 @@ def change(c,p,s,b):
     if a=='standardRepeat':
         return authorize(s,b,standard.repeat_jobs(sys.modules[__name__],s))
     if a=='record5':
-        return research5.record(s,b,G.media_load(p))
+        return research_notes.record(s,b,G.media_load(p))
     if a.startswith('method'):
         return methods.change(sys.modules[__name__],c,s,b)
     if a=='edReflow':
@@ -412,13 +420,13 @@ def change(c,p,s,b):
         checked(not b.get('externalCheck'),'首期报告不自动外查')
         checked(s['answers'] and os.getenv('GEO_V3_REPORT','on')=='on','还没有研究证据或报告未开放')
         if b.get('reuse'):
-            from . import publication
+            from .reports import publication
             last=next((j for j in reversed(s['cells']) if j['kind']=='report' and j['state']=='done'),None)
             checked(last and last.get('inputHash')==digest(s['answers']),'没有匹配当前证据的研判')
             raw=json.loads(c.execute('SELECT detail FROM attempts WHERE id=? AND project_id=?',(last['attempt'],s['id'])).fetchone()[0])['raw']
             return publish(c,s,publication.compose(s,None,json.loads(raw[raw.index('{'):raw.rindex('}')+1])))
         if b.get('offline'):
-            from . import publication
+            from .reports import publication
             return publish(c,s,publication.compose(s,None))
         checked(s['mode']=='live','历史回放只提供离线报告')
         return authorize(s,b,[make('report',model=s.get('writer'),inputHash=digest(s['answers']))])
@@ -873,7 +881,7 @@ def execute(s,j,log):
     if k in lab.TYPES:
         return lab.execute(G,s,j,log)
     if k=='recommendColors':
-        from . import report_colors
+        from .design import report_colors
         return report_colors.recommend(G,s,j,log)
     if k=='discover':
         return f.discover(G,s,log)
@@ -898,7 +906,7 @@ def execute(s,j,log):
     if k=='review':
         return f.review(G,s,j['ids'],log)
     if k=='report':
-        from . import publication
+        from .reports import publication
         return publication.compose(s,(G,log))
     raise ValueError('未知任务')
 
@@ -951,10 +959,10 @@ def merge(c,s,j,r):
         if kind=='qReview':
             simulation.reconcile(s)
     elif kind=='recommendColors':
-        from . import report_colors
+        from .design import report_colors
         report_colors.install(s,r,j['model'],True)
     elif kind=='discover':
-        from . import report_colors
+        from .design import report_colors
         options=r.pop('colorOptions',[])
         report_colors.install(s,options,G.DEFAULT_PLATFORMS[0])
         s.update(r)
@@ -1091,7 +1099,7 @@ def view(p,sid,after=0,selection=None):
         ed.extras(s)
         lab.view(s)
         fingerprint=digest(s['answers'])
-        from .publication import codes
+        from .reports.publication import codes
         for k,code in codes(s).items():
             s['answers'][k]['code']=code
         s['callLimit']=int(os.getenv('GEO_V3_STAGE_CALLS','240'))
@@ -1099,7 +1107,7 @@ def view(p,sid,after=0,selection=None):
             report['stale']=any(x['id']==report['id'] for x in s['affected']) if six() else report['hash']!=fingerprint
         for r in s['signals']:
             r.pop('raw',None)
-        research5.present(s)
+        research_notes.present(s)
         suite.present(s)
         for r in s['answers'].values():
             r['refN']=len(r.pop('refs'))
@@ -1134,7 +1142,7 @@ def chat(p,stage_id='',question='',selection=''):
             s=get(c,stage_id,marker(p)) if stage_id else json.loads(row[0])
             if not stage_id and s.get('fromDemand'):
                 s=get(c,s['fromDemand']['stage'],marker(p))
-        from .publication import facts
+        from .reports.publication import facts
         stats,ev=facts(s)
         special=None
         if s.get('labs'):
@@ -1145,7 +1153,7 @@ def chat(p,stage_id='',question='',selection=''):
                         matches=summary['matches'],reports=len(latest['reports']))
         reports=[dict(type=ed.MODES[e['spec']['mode']],focus=e['spec']['focus'],version=e['number'],frozen=bool(e['report']),
                       chapters=[r['title'] for r in e['chapters']],changed=ed.changed(s,e)) for e in s.get('editions',[])[-3:]]
-        return dump(dict(scope={k:s.get(k) for k in ('region','store','counter','aliases','matter','taskName')},workspaceNotes=research5.context(s),research=rf.iq.current(s),background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,project=s['id'],counts=s.get('counts',[])[-3:],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
+        return dump(dict(scope={k:s.get(k) for k in ('region','store','counter','aliases','matter','taskName')},workspaceNotes=research_notes.context(s),research=rf.iq.current(s),background=methods.record_read(c,s,question),deliveries=reports,groups=stats,evidence=ev,special=special,project=s['id'],counts=s.get('counts',[])[-3:],taskId=s.get('taskId'),status=s['status'],brand=s['brand'],goal=s['goal'],
             mission=mission.states(s) if s.get('mission') else None,brief=s['brief'],questions=len(s['raw']),pool=len(s['pool']),answers=len(s['answers']),
             gaps=s['gaps'],reports=len(s['reports'])))
 
@@ -1185,7 +1193,7 @@ def http(h,parts,qs,body=None):
                 if not (op=='research-desk' and 'answer' in qs):
                     ps.scope.focus(s)
             if six() and op=='project-find':
-                from .outputs import project_find
+                from .reports.outputs import project_find
                 return h._json(200,dict(ok=True,items=project_find(sys.modules[__name__],c,p,s,qs.get('q',[''])[0])))
             if op=='blackboard':
                 return h._json(200,dict(ok=True,board=board.view(s,qs.get('module',['blackboard'])[0],
@@ -1202,7 +1210,7 @@ def http(h,parts,qs,body=None):
                 return h._json(200,dict(ok=True,desk=demand.view(sys.modules[__name__],c,s,qs.get('version',[''])[0])))
             if op=='research-desk':
                 if 'answer' in qs:
-                    from .publication import codes
+                    from .reports.publication import codes
                     aid=next((k for k,v in codes(s).items() if v==qs['answer'][0]),None)
                     if not aid:
                         raise FileNotFoundError
@@ -1245,7 +1253,7 @@ def http(h,parts,qs,body=None):
                     h.end_headers()
                     return h.wfile.write(data)
             if op=='evidence-query' and len(parts)==4:
-                from .evidence_store import Store
+                from .evidence.evidence_store import Store
                 spec=qs.get('spec',['{}'])[0]
                 checked(len(spec)<=5000,'查询参数过长')
                 if qs.get('compare')==['project']:

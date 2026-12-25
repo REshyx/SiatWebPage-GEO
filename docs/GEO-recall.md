@@ -14,4 +14,4 @@
 
 ## 维护
 
-工作区 recall 接口按版本读取。recallStudy、recallRevise、recallResume 复用委托版本检查、请求预算与事务队列。完整判读保留在委托内，工作区只加载引用菜单。新诊断题的 sourceKey 记录召回版本与分组。验证题命中已知原题时标记为复采，并记录原题编号。运行 python3 -m unittest geo_core.test_recall 可在 scripts 目录离线回归。
+工作区 recall 接口按版本读取。recallStudy、recallRevise、recallResume 复用委托版本检查、请求预算与事务队列。完整判读保留在委托内，工作区只加载引用菜单。新诊断题的 sourceKey 记录召回版本与分组。验证题命中已知原题时标记为复采，并记录原题编号。运行 python3 -m unittest geo_core.tests.test_recall 可在 scripts 目录离线回归。

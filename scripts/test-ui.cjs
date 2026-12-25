@@ -4,9 +4,39 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {JSDOM} = require('jsdom');
-const read = name => readFileSync(name,'utf8');
+const paths = new Map(Array.from(readFileSync('index.html','utf8').matchAll(/src="(ui\/[^"?]+\.js)\?/g),
+  ([,file])=>[file.split('/').at(-1),file]));
+const read = name => readFileSync(paths.get(name) || name,'utf8');
 const flush = () => new Promise(setImmediate);
 const noop = () => {};
+
+test('The deployed script order starts the login screen without a session', async t=>{
+  const {window:w}=new JSDOM(read('index.html'), {
+    url:'https://example.test/geo/',runScripts:'outside-only',pretendToBeVisual:true
+  });
+  t.after(()=>w.close());
+  const requests=[];
+  w.HTMLElement.prototype.scrollIntoView=noop;
+  Object.assign(w,{structuredClone,TextDecoder,matchMedia:()=>({matches:false,addEventListener:noop}),
+    fetch:async url=>{
+      requests.push(url);
+      return {ok:true,json:async()=>({ok:true,user:null})};
+    }});
+  for(const el of w.document.scripts){
+    const file=el.getAttribute('src').split('?')[0];
+    if(file==='vendor/marked.min.js'){
+      const path=process.env.MARKED_JS||file;
+      if(require('node:fs').existsSync(path))w.eval(read(path));
+    }else w.eval(read(file));
+  }
+  await flush();
+  assert.equal(w.document.querySelector('#login-form').hidden,false);
+  assert.equal(w.document.querySelector('#login-form [role=alert]').textContent,'');
+  assert.equal(requests.length,1);
+  assert.match(requests[0],/\/auth\/me$/);
+  assert.ok(w.Study && w.Geo5 && w.Handbook?.length);
+});
+
 function page(t){
   const {window:w} = new JSDOM(read('index.html'), {
     url:'https://example.test/geo/#/P2',runScripts:'outside-only',pretendToBeVisual:true
@@ -279,7 +309,7 @@ test('V5 keeps mobile sessions visible when More closes asynchronously',async t=
     this.open=false;
     setImmediate(()=>this.dispatchEvent(new w.Event('close')));
   };
-  w.eval(read('v5.js'));
+  w.eval(read('navigation.js'));
   w.Geo5.init({});
   assert.equal(d.querySelectorAll('#quick-nav button').length,6);
   d.querySelector('#quick-nav [data-go5="more"]').click();
@@ -297,7 +327,7 @@ test('V5 keeps mobile sessions visible when More closes asynchronously',async t=
 test('V5 excludes pending judgments and repeats from first-answer rates',t=>{
   const w=page(t);
   w.HTMLElement.prototype.scrollIntoView=noop;
-  w.eval(read('v5.js'));
+  w.eval(read('navigation.js'));
   w.Geo5.init({tasks:{},status:{}});
   const base={kind:'collect',model:'m',label:'提及',reviewed:true};
   const s={id:'s',goal:'<unsafe>',models:['m'],answers:{a:base,b:{...base,label:'未提及'},c:{...base,kind:'repeat'},d:{...base,reviewed:false}}};
@@ -415,12 +445,15 @@ test('Standard study previews the question mix and sends an explicit bounded gra
   await click('standardLaunch');
   assert.equal(sent[1].confirmed,true);
   assert.equal(sent[1].manifest,'M');
-  assert.equal(sent[1].calls,150+2+Math.ceil(144/stage.inquiry.batch));
+  // 120 first answers, 24 repeats, 2 joint research calls, 4 editorial calls per volume.
+  // The fixture has no vision, iteration or retrieval budget. See director.BASE_CALLS.
+  const observations=120+24;
+  assert.equal(sent[1].calls,observations+2+2*4+Math.ceil(observations/stage.inquiry.batch));
 });
 
 test('Recent tasks open the page responsible for the task',t=>{
   const w=page(t);
-  w.eval(read('v5.js'));
+  w.eval(read('navigation.js'));
   for(const [kind,page] of Object.entries({collect:'sample',review:'answer',generate:'pool',
     pressPlan:'editions',pressPrint:'editions',geoWrite:'editions',stdQuestions:'standard',edWrite:'editions',boardRead:'blackboard',
     competePage:'roles',sourceRead:'evidence',demandMap:'behavior',snapshotRead:'monitor',other:'log'})){

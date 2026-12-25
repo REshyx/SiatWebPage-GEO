@@ -4,7 +4,8 @@ import re
 import time
 import zlib
 from collections import Counter, defaultdict
-from . import study, publication
+from . import study
+from .reports import publication
 from .study import checked, digest, dump, now
 
 VERSION='snapshot-v1'
@@ -43,8 +44,9 @@ def frame(s):
     journal=s.get('journal',[])
     ledger=s.get('ledger',[])
     pages={x['url']:x for x in ledger if x['op']=='page' and x.get('url') and x.get('excerpt')}
-    from . import book_graphics,source_audit6
-    verified=source_audit6.current(s)['rows'] if s.get('v6') and s.get('fieldChecks') else []
+    from .design import book_graphics
+    from .evidence import source_audit
+    verified=source_audit.current(s)['rows'] if s.get('v6') and s.get('fieldChecks') else []
     for v in verified:
         pages.setdefault(v['url'],dict(excerpt=v['quote'],at=v.get('at','')))
     facts={x['name']:x['text'][:300] for x in journal if x['kind']=='fact'}
@@ -98,7 +100,7 @@ def frame(s):
     feedback={k:[{f:x[f] for f in fields if f in x} for x in records if (x.get('op') or x.get('kind'))==k] for k,fields in
               [('site',('date','source','url','visits','bots','leads')),('metric',('date','publication','views','clicks','leads')),
                ('bank',('source','date','cluster','count')),('signal',('qid','source','priority')),('publish',('date','url','work'))]}
-    from . import positions
+    from .capture import positions
     obs=[x for x in positions.jobs(s) if x['kind'] in ('collect','repeat')]
     if s.get('v6'):
         feedback['verification']=dict(Counter(x['level'] for x in verified))

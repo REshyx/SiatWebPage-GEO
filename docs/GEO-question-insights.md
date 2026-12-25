@@ -21,4 +21,4 @@
 
 工作区命令 demandStudy、demandRevise、demandRefresh、demandLog、demandBind、demandHandoff 共用版本检查与幂等键。完整洞察由项目工作区的 demand 接口按需读取。诊断移交与父委托链接在一个事务写入，执行仍走既有 start 授权。
 
-在 scripts 目录执行 python3 -m unittest geo_core.test_demand 可做离线回归。
+在 scripts 目录执行 python3 -m unittest geo_core.tests.test_demand 可做离线回归。

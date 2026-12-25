@@ -1,1 +1,1 @@
-"""Pure V3 contracts. Importing this package never starts a service."""
+"""GEO 业务模块。导入包不会启动服务。"""

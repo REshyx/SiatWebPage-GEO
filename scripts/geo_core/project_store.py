@@ -6,7 +6,10 @@ import sqlite3
 import time
 import uuid
 from copy import deepcopy
-from . import evidence_scope as scope, outputs, planner, positions, collection
+from .evidence import evidence_scope as scope
+from .reports import outputs
+from .workbench import planner
+from .capture import positions, collection
 from .study import checked, digest, dump, now, named, plan_hash
 
 SCHEMA = """
@@ -259,7 +262,8 @@ def start(w,s,b):
 def command(w,c,p,s,b):
     a=b['action']
     if a in ('deliveryReflow','deliveryRedesign'):
-        from . import research_flow, report_pipeline as pipe
+        from .research import research_flow
+        from .reports import report_pipeline as pipe
         key=b.get('id')
         source=s.get('outputRefs',{}).get(key,{})
         redesign=a=='deliveryRedesign'
@@ -325,13 +329,13 @@ def command(w,c,p,s,b):
         checked(b.get('style') in ('whitepaper','brand'),'未知报告样式')
         s['reportStyle']=b['style']
     elif a=='chooseColors':
-        from . import report_colors
+        from .design import report_colors
         report_colors.choose(s,b)
     elif a=='recommendColors':
         checked(b.get('calls')==1 and s['mode']=='live','请确认一次模型推荐')
         w.authorize(s,b,[w.make('recommendColors')])
     elif a=='profile':
-        from . import report_colors
+        from .design import report_colors
         def context():
             return [s.get(k) or '' for k in ('brand','products','brief','matter','goal','region','store','sourceHash')]
         before=context()
@@ -398,7 +402,7 @@ def capture(c,s,b,begin):
 
 
 def cover_model(g,s):
-    from . import report_pipeline as pipe
+    from .reports import report_pipeline as pipe
     opts=pipe.options(g,s)
     if s.get('mode')!='live' or not opts['vision']:return ''
     return opts['creative'] or (s.get('delivery') or {}).get('writer') or s['models'][0]

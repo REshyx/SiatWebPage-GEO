@@ -1,6 +1,7 @@
 """Local deployment settings shared by the server and the operator CLI."""
 import os
 from pathlib import Path
+from .paths import SCRIPTS
 
 
 def load_dotenv(path: Path) -> None:
@@ -26,7 +27,7 @@ def load_dotenv(path: Path) -> None:
 
 
 def load_settings():
-    default_file = Path(__file__).resolve().parents[1] / ".env"
+    default_file = SCRIPTS / ".env"
     load_dotenv(Path(os.environ.get("GEO_ENV_FILE") or default_file))
 
 
