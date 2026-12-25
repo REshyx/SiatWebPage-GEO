@@ -1,0 +1,352 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1120" height="946" viewBox="0 0 1120 946" role="img"
+     aria-labelledby="geo-heading geo-detail" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
+  <title id="geo-heading">GEO 统一 Agent 架构图（GEO-ARCH-04）｜人机协作设计草案</title>
+  <desc id="geo-detail">
+    GEO 统一 Agent 架构设计草案，综合 GEO-ARCH-01 的扁平化研究、GEO-ARCH-02 的交付分工和 GEO-ARCH-03 的提问与采集。展示拟议的协作方式，部分交互尚未上线。
+    蓝色实线表示委托、参数提交和任务执行，橙色虚线表示结果、草稿和待决问题返回。用户可从 AI 工作台一句话委托，也可直接进入业务面板操作。两个入口用同一决定编号展示和处理同一项待办。
+    运行时把进度、证据、候选值、可编辑字段与预览交给界面。用户返回决定编号、基准版本、修改值和适用范围。服务器核对权限、版本与预算，拒绝过期或重复执行，从检查点恢复相关任务。
+    人类在环有三种典型情况。出题范围有歧义，先由用户修改客群与排除项，三家再按同一简述独立出题。配色可默认采用或手动锁定到某一册，只换颜色可由程序重排。超预算补采须明确授权，未答复不执行。只暂停依赖该决定的任务，其他工作可继续。用户可主动接管，紧急来电提醒需要事先开启，提醒本身不构成授权。
+    Agent Team 按依赖委派和汇合任务。技术上可并行的工作各用独立上下文。提问与采集、GEO 研究、内容生产、交付中心是可组合的业务分工。任务板管理负责人、状态和依赖。研究黑板共享结论、反例、请求及版本。事实数据库保留资料原件、原问、检索词、原答和引用。成果按范围引用具体版本，单项刷新后只提示受影响的下游，不自动重跑。
+    底部以交付中心的设计 Agent 为例，展开角色、模型、提示词、技能、函数工具、上下文、记忆和评测。模型给出图层与参数，程序校验并渲染，设计回看校样并迭代，审核独立评图。同一角色可分步执行，等待人工决定不需要增加一个角色。
+  </desc>
+  <defs>
+    <style>
+      text { fill:#142e49; font-size:16px }
+      .title { font-size:30px; font-weight:700; letter-spacing:.3px }
+      .id { fill:#536d85; font:600 15px 'Consolas',monospace; letter-spacing:1px }
+      .label { font-weight:700; font-size:21px }
+      .small { font-size:15px; fill:#445f78 }
+      .note { fill:#445f78 }
+      .bold { font-weight:700; font-size:18px }
+      .blue { fill:#125d9f }
+      .warm { fill:#a14611 }
+      .center { text-anchor:middle }
+      .card { fill:white; stroke:#bdcfdf; stroke-width:1.4 }
+      .glyph { fill:none; stroke:#24649f; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+      .art { fill:white; stroke:#627a92; stroke-width:1.3; stroke-linejoin:round; stroke-linecap:round }
+      .line, .back { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:2.2 }
+      .line { stroke:#2079bf }
+      .back { stroke:#d56a21; stroke-dasharray:6 6 }
+      .port { fill:white; stroke:#d56a21; stroke-width:2 }
+      .pane { fill:#f0f7ff; stroke:#83b7e4; stroke-width:1.5 }
+      .rail { fill:#fff6ed; stroke:#f3c59f }
+      .light { fill:#f1f8ff }
+      .white { fill:white }
+      .rule { fill:none; stroke:#c3dbf1 }
+      .section { font-size:23px; font-weight:700; fill:#125d9f }
+      .ice { fill:#cde5fa }
+      .hair { fill:none; stroke:#aec7de; stroke-width:1.4 }
+      .orange-icon { fill:white; stroke:#ad531b; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+      .end { text-anchor:end }
+    </style>
+    <marker id="geo-tip" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 11 6 1 11Z" fill="#2079bf"/>
+    </marker>
+    <marker id="geo-back" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 11 6 1 11Z" fill="#d56a21"/>
+    </marker>
+    <g id="geo-query">
+      <path d="M13 13H38V32H33V38L25 32H13Z" fill="#daedff"/>
+      <path d="M2 3H28V23H14L7 29V23H2Z" fill="#ffffff"/>
+      <path d="M11 10C11 5 20 5 19 11Q19 13 15 14V15M15 18V18.4M24 27H32"/>
+    </g>
+    <g id="geo-user">
+      <circle cx="14" cy="13" r="6" fill="#daedff"/>
+      <path d="M3 34V31Q3 23 14 23T25 31V34Z" fill="#ffffff"/>
+      <path d="M24 5H38V17H31L26 21V17H24Z" fill="#daedff"/>
+      <path d="M28 10H34M28 13H31"/>
+    </g>
+    <g id="geo-radar">
+      <circle cx="20" cy="20" r="17" fill="#ffffff"/>
+      <circle cx="20" cy="20" r="10" stroke="#b6dbff"/>
+      <path d="M20 20V3A17 17 0 0 1 35 12Z" fill="#daedff"/>
+      <circle cx="20" cy="20" r="2" fill="#2a6eae"/>
+      <circle cx="12" cy="25" r="2.4" fill="#339cff"/>
+      <circle cx="27" cy="12" r="2.4" fill="#f3883b" stroke="#94582f"/>
+    </g>
+    <g id="geo-verify">
+      <path d="M5 4H24L31 11V36H5Z" fill="#ffffff"/>
+      <path d="M24 4V11H31M11 13H18M11 19H22M11 25H15"/>
+      <circle cx="28" cy="27" r="10" fill="#daedff"/>
+      <path d="M23 27L27 31L33 23"/>
+    </g>
+    <g id="geo-media" class="art">
+      <g transform="matrix(.96 .23 -.47 .68 39 2)">
+        <path d="M0 85H72V0L75 3V89H3Z" fill="#efefef"/>
+        <path d="M0 0H72V85H0Z"/>
+        <path d="M8 12H43" stroke="#2a6eae" stroke-width="3"/>
+        <path d="M8 21H63M8 28H52M8 71H40M8 77H31" stroke="#cacbcb"/>
+        <path d="M8 35H63V64H8Z" fill="#f1f8ff" stroke="#b6dbff"/>
+        <circle cx="21" cy="43" r="4" fill="#f3883b" stroke="none"/>
+        <path d="M8 64 28 48 38 53 48 42 63 54V64Z" fill="#b6dbff" stroke="#2a6eae"/>
+      </g>
+      <g transform="matrix(1 .22 0 1 52 32)">
+        <path d="M0 0 4 -3H57L54 0V39H0Z" fill="#efefef"/>
+        <rect width="55" height="39" rx="3" fill="#daedff" stroke="#2a6eae"/>
+        <path d="M22 10 36 19 22 28Z" fill="#2a6eae" stroke="none"/>
+        <path d="M5 34H49" stroke="#b6dbff"/>
+        <path d="M5 34H23" stroke="#2a6eae" stroke-width="1.8"/>
+      </g>
+    </g>
+    <g id="geo-book" class="art">
+      <g transform="matrix(.96 .23 -.45 .68 37 4)">
+        <path d="M0 0H76L82 8V97H6L0 89Z" fill="#daedff"/>
+        <path d="M0 0H76L80 5V94H4L0 89Z" fill="#ffffff"/>
+        <path d="M0 0H76V89H0Z" fill="#f1f8ff"/>
+        <path d="M0 0H8V89H0Z" fill="#b6dbff" stroke="#2a6eae"/>
+        <path d="M18 17H62M18 24H44" stroke="#2a6eae" stroke-width="2.5"/>
+        <path d="M18 35H63M18 41H55M18 47H60" stroke="#cacbcb"/>
+        <path d="M18 76V65H24V76ZM29 76V60H35V76ZM40 76V54H46V76Z" stroke="none" fill="#339cff"/>
+      </g>
+      <circle cx="87" cy="61" r="15" stroke="#2a6eae" fill="#daedff"/>
+      <path d="M80 61 85 66 95 55" fill="none" stroke="#2a6eae" stroke-width="2.3"/>
+    </g>
+    <g id="geo-data" class="art" stroke="#2a6eae">
+      <g stroke="#2a6eae">
+        <path d="M4 13V49A32 10 0 0 0 68 49V13Z" fill="#daedff"/>
+        <path d="M4 25V37A32 10 0 0 0 68 37V25A32 10 0 0 1 4 25Z" fill="#f1f8ff"/>
+        <ellipse cx="36" cy="13" rx="32" ry="10" fill="#ffffff"/>
+        <ellipse cx="36" cy="13" rx="22" ry="5.7" fill="#daedff" stroke="none"/>
+        <path d="M12 25 17 27M12 37 17 39M12 49 17 51" stroke-width="2.2"/>
+      </g>
+    </g>
+    <g id="geo-panels">
+      <rect x="2" y="4" width="36" height="32" rx="3" fill="#fff"/>
+      <path d="M2 12h36M12 12v24M6 8h1m4 0h1m4 0h1"/>
+      <rect x="17" y="17" width="16" height="6" rx="1" fill="#b6dbff"/>
+      <path d="M17 27h16M17 31h10"/>
+    </g>
+    <g id="geo-runtime" fill="#daedff" stroke="#daedff" stroke-width="2.2" stroke-linejoin="round">
+      <path d="M24 14v9M7 31v-8h34v8M24 23v8" fill="none"/>
+      <rect x="14" y="2" width="20" height="12" rx="3" fill="#fff"/>
+      <rect x="1" y="31" width="12" height="11" rx="2"/>
+      <rect x="18" y="31" width="12" height="11" rx="2" fill="#8dcbff"/>
+      <rect x="35" y="31" width="12" height="11" rx="2"/>
+    </g>
+    <g id="geo-board">
+      <rect x="3" y="5" width="34" height="25" rx="3" fill="#fff"/>
+      <path d="M20 30v6M13 36h14M8 11h9v7H8Z" fill="#daedff"/>
+      <path d="M22 11h9M22 16h6M8 24h16"/>
+    </g>
+    <g id="geo-chip">
+      <path d="M12 3v6m8-6v6m8-6v6M12 31v6m8-6v6m8-6v6M3 12h6m-6 8h6m-6 8h6M31 12h6m-6 8h6m-6 8h6"/>
+      <rect x="8" y="8" width="24" height="24" rx="4" fill="#daedff"/>
+      <rect x="14" y="14" width="12" height="12" rx="2" fill="#fff"/>
+    </g>
+    <g id="geo-prompt">
+      <path d="M3 5h34v25H17l-9 6v-6H3Z" fill="#fff"/>
+      <path d="m9 12 6 5-6 5m11 0h10" stroke-width="2.3"/>
+    </g>
+    <g id="geo-skill">
+      <path d="M20 10Q13 5 3 6v25q10-1 17 4 7-5 17-4V6Q27 5 20 10Z" fill="#fff"/>
+      <path d="M20 10v25M8 13l7 1.5M8 18l7 1.5M8 23l7 1.5"/>
+      <path d="M26 8V4l7-1v16l-3.5-3-3.5 4Z" fill="#b6dbff"/>
+    </g>
+    <g id="geo-fn">
+      <rect x="2" y="5" width="36" height="30" rx="4" fill="#fff"/>
+      <path d="m12 14-6 6 6 6m16-12 6 6-6 6M23 11l-6 18" stroke-width="2.1"/>
+    </g>
+    <g id="geo-stack">
+      <path d="m2 27 18 10 18-10-18-10Z" fill="#b6dbff"/>
+      <path d="m2 20 18 10 18-10-18-10Z" fill="#daedff"/>
+      <path d="m2 13 18 10 18-10L20 3Z" fill="#fff"/>
+    </g>
+    <g id="geo-memory">
+      <path d="M5 15a16 16 0 1 1 .5 12M4 7v10h10"/>
+      <path d="M21 11v10l7 4" stroke-width="2.2"/>
+      <circle cx="21" cy="21" r="2" fill="#b6dbff"/>
+    </g>
+    <g id="geo-approval">
+      <path d="M16 2q5 5 13 6v8q0 10-13 17Q3 26 3 16V8q8-1 13-6Z"/>
+      <path d="m9 17 5 5 9-10" fill="none" stroke-width="2.2"/>
+    </g>
+  </defs>
+  <rect width="1120" height="946" fill="#fff"/>
+  <g id="header">
+    <text x="40" y="50" class="title">GEO 统一 Agent 架构</text>
+    <rect x="372" y="25" width="98" height="32" rx="8" fill="#e8f3ff"/>
+    <text x="421" y="47" class="center blue" font-weight="700">设计草案</text>
+    <path class="line" d="M562 43h35" marker-end="url(#geo-tip)"/>
+    <text x="609" y="49" class="blue">提交与执行</text>
+    <path class="back" d="M732 43h35" marker-end="url(#geo-back)"/>
+    <text x="779" y="49" class="warm">反馈与请求</text>
+    <text x="1080" y="48" class="id end">V6.0  /  GEO-ARCH-04</text>
+    <path d="M40 70H1080" stroke="#d6e1eb"/>
+  </g>
+  <!-- 现有两个入口操作同一任务，同一决定只能生效一次。 -->
+  <g id="existing-ui">
+    <rect x="40" y="92" width="728" height="92" rx="14" class="card"/>
+    <use xlink:href="#geo-query" class="glyph" transform="translate(63 115) scale(1.15)"/>
+    <text x="126" y="130" class="label">AI 工作台</text>
+    <text x="126" y="158" class="note">一句话委托，集中处理待办</text>
+    <path d="M370 111v54" stroke="#d6e1eb"/>
+    <use xlink:href="#geo-panels" class="glyph" transform="translate(393 115) scale(1.15)"/>
+    <text x="456" y="130" class="label">现有业务面板</text>
+    <text x="456" y="158" class="note">直接调整题单、研究范围和报告配色</text>
+  </g>
+  <g id="ui-parameters">
+    <path class="line" d="M80 184v57" marker-end="url(#geo-tip)"/>
+    <text x="98" y="219" class="blue">目标、修改值、版本号与答复</text>
+    <text x="404" y="220" class="bold center">UI 双向传参</text>
+    <text x="710" y="219" class="warm end">进度、草稿、校样与待确认项</text>
+    <path class="back" d="M728 244v-57" marker-end="url(#geo-back)"/>
+  </g>
+  <g id="runtime">
+    <rect x="40" y="244" width="728" height="100" rx="14" fill="#113c62"/>
+    <use xlink:href="#geo-runtime" transform="translate(62 271) scale(1.04)"/>
+    <text x="131" y="289" class="white label">统一执行与调度</text>
+    <text x="131" y="316" class="ice">Agent Runtime</text>
+    <path d="M316 262v64" stroke="#507a9f"/>
+    <text x="343" y="276" class="white" font-weight="700">任务板</text>
+    <text x="425" y="276" class="light">记录负责人、前置依赖与执行状态</text>
+    <text x="343" y="301" class="white" font-weight="700">执行前</text>
+    <text x="425" y="301" class="light">核对版本、权限和本次预算</text>
+    <text x="343" y="326" class="white" font-weight="700">暂停后</text>
+    <text x="425" y="326" class="light">按待办编号匹配答复，从检查点继续执行</text>
+    <path class="line" d="M80 344v47" marker-end="url(#geo-tip)"/>
+    <text x="98" y="375" class="blue">分派任务，锁定证据范围</text>
+    <text x="710" y="375" class="warm end">提交成果、分歧与补证请求</text>
+    <path class="back" d="M728 394v-47" marker-end="url(#geo-back)"/>
+  </g>
+  <!-- 横向为业务分工。各组独立读证据，不表示先后顺序。 -->
+  <g id="agent-team">
+    <rect x="40" y="394" width="728" height="264" rx="16" class="pane"/>
+    <text x="63" y="429" class="section">Agent Team 协作</text>
+    <text x="745" y="428" class="end blue">各角色独立判断，按需委派、并行取证与交叉复核</text>
+    <path d="M63 444H745M63 571H745" class="rule"/>
+    <g class="center">
+      <g transform="translate(136 0)">
+        <use xlink:href="#geo-query" class="glyph" x="-20" y="454"/>
+        <text y="516" class="bold">提问与采集</text>
+        <text y="539" class="small">三家模型独立出题</text>
+        <text y="560" class="small">按题单跨平台采集</text>
+      </g>
+      <g transform="translate(313 0)">
+        <use xlink:href="#geo-radar" class="glyph" x="-20" y="454"/>
+        <text y="516" class="bold">GEO 研究</text>
+        <text y="539" class="small">召回、竞争、信源等</text>
+        <text y="560" class="small">各方向可单独刷新</text>
+      </g>
+      <g transform="translate(490 0)">
+        <use xlink:href="#geo-media" transform="translate(-28 451) scale(.48)"/>
+        <text y="516" class="bold">内容生产</text>
+        <text y="539" class="small">图文与视频创作</text>
+        <text y="560" class="small">发布前核对事实</text>
+      </g>
+      <g transform="translate(667 0)">
+        <use xlink:href="#geo-book" transform="translate(-24 452) scale(.46)"/>
+        <text y="516" class="bold">交付中心</text>
+        <text y="539" class="small">总编、内容、设计、审核</text>
+        <text y="560" class="small">程序绘图和排版</text>
+      </g>
+    </g>
+    <use xlink:href="#geo-board" class="glyph" transform="translate(61 578) scale(.76)"/>
+    <text x="105" y="600" class="bold blue">共享研究黑板</text>
+    <text x="257" y="599" class="note">发布发现、反例与请求，引用锁定版本，更新时只提示受影响项</text>
+    <use xlink:href="#geo-data" transform="translate(60 614) scale(.44)"/>
+    <text x="105" y="635" class="bold blue">项目事实数据库</text>
+    <text x="257" y="634" class="note">保留资料原件、原问、平台检索词、原答与引用</text>
+  </g>
+  <!-- 反馈通过同一 UI 呈现，人的决定按编号和基准版本返回。 -->
+  <g id="human-in-the-loop">
+    <path class="back" d="M768 119h59" marker-end="url(#geo-back)"/>
+    <path class="line" d="M830 157h-59" marker-end="url(#geo-tip)"/>
+    <text x="799" y="111" class="warm small center">待办</text>
+    <text x="799" y="179" class="blue small center">答复</text>
+    <rect x="830" y="92" width="250" height="566" rx="15" class="rail"/>
+    <use xlink:href="#geo-user" class="orange-icon" transform="translate(858 110) scale(1.05)"/>
+    <text x="912" y="139" class="label warm" style="font-size:24px">人类在环</text>
+    <text x="955" y="171" class="center warm">用户可暂停、修改或接管</text>
+    <path d="M850 190H1060M850 311H1060M850 433H1060M850 555H1060" stroke="#efd1b4"/>
+    <g id="clarify-scope">
+      <path class="orange-icon" d="M851 213h28v18h-13l-8 6v-6h-7Z"/>
+      <path d="M857 220h16m-16 5h9" class="orange-icon"/>
+      <text x="892" y="231" class="bold warm">范围有歧义，先问</text>
+      <text x="851" y="263">出题前确认客群与排除项</text>
+      <text x="851" y="288" class="small warm">三家按修改后的简述出题</text>
+    </g>
+    <g id="choose-palette">
+      <rect x="850" y="334" width="12" height="23" rx="4" fill="#19528f"/>
+      <rect x="861" y="334" width="11" height="23" rx="3" fill="#16827d" stroke="#fff6ed"/>
+      <rect x="871" y="334" width="12" height="23" rx="4" fill="#eb9146" stroke="#fff6ed"/>
+      <text x="892" y="352" class="bold warm">配色可选，先预览</text>
+      <text x="851" y="384">可沿用首选，或只改本册</text>
+      <text x="851" y="409" class="small warm">改色后重排，正文保持不变</text>
+    </g>
+    <g id="authorize">
+      <use xlink:href="#geo-approval" class="orange-icon" transform="translate(850 451) scale(.93)"/>
+      <text x="892" y="474" class="bold warm">超预算，等授权</text>
+      <text x="851" y="506">列明补采题目、平台和次数</text>
+      <text x="851" y="531" class="small warm">未获授权不发起额外采集</text>
+    </g>
+    <g class="center">
+      <text x="955" y="586" class="bold warm">仅暂停相关任务</text>
+      <text x="955" y="611" class="warm">其他任务继续执行</text>
+      <text x="955" y="637" class="small warm">紧急来电提醒需事先开启</text>
+    </g>
+  </g>
+  <!-- 下方是对团队中一个角色的展开，不是新的执行阶段。 -->
+  <g id="agent-detail">
+    <path class="hair" d="M667 658v36"/>
+    <circle cx="667" cy="658" r="3.4" fill="white" stroke="#83b7e4" stroke-width="1.6"/>
+    <rect x="40" y="694" width="1040" height="226" rx="15" class="card"/>
+    <circle cx="667" cy="694" r="3.4" fill="white" stroke="#83b7e4" stroke-width="1.6"/>
+    <text x="64" y="729" class="section">单个 Agent 的定义</text>
+    <text x="307" y="728" class="bold">以交付中心的设计 Agent 为例</text>
+    <text x="1056" y="727" class="note end">用户改完参数，原角色可接着执行</text>
+    <path class="rule" d="M64 743H1056M64 860H1056"/>
+    <g class="center">
+      <g transform="translate(119 0)">
+        <use xlink:href="#geo-user" class="glyph" x="-20" y="754"/>
+        <text class="bold" y="819">角色职责</text>
+        <text class="small" y="843">封面与图表</text>
+      </g>
+      <g transform="translate(245 0)">
+        <use xlink:href="#geo-chip" class="glyph" x="-20" y="754"/>
+        <text class="bold" y="819">模型</text>
+        <text class="small" y="843">DeepSeek Flash</text>
+      </g>
+      <g transform="translate(371 0)">
+        <use xlink:href="#geo-prompt" class="glyph" x="-20" y="754"/>
+        <text class="bold" y="819">提示词</text>
+        <text class="small" y="843">核对业务主体</text>
+      </g>
+      <g transform="translate(497 0)">
+        <use xlink:href="#geo-skill" class="glyph" x="-20" y="754"/>
+        <text class="bold" y="819">技能</text>
+        <text class="small" y="843">配色与构图</text>
+      </g>
+      <g transform="translate(623 0)">
+        <use xlink:href="#geo-fn" class="glyph" x="-20" y="754"/>
+        <text class="bold" y="819">函数工具</text>
+        <text class="small" y="843">绘图与预览</text>
+      </g>
+      <g transform="translate(749 0)">
+        <use xlink:href="#geo-stack" class="glyph" x="-20" y="754"/>
+        <text class="bold" y="819">上下文</text>
+        <text class="small" y="843">简述与证据</text>
+      </g>
+      <g transform="translate(875 0)">
+        <use xlink:href="#geo-memory" class="glyph" x="-20" y="754"/>
+        <text class="bold" y="819">记忆</text>
+        <text class="small" y="843">已确认的偏好</text>
+      </g>
+      <g transform="translate(1001 0)">
+        <use xlink:href="#geo-verify" class="glyph" x="-20" y="754"/>
+        <text class="bold" y="819">评测</text>
+        <text class="small" y="843">行业辨识度</text>
+      </g>
+    </g>
+    <g id="design-example">
+      <text x="64" y="897" class="bold blue">封面设计</text>
+      <text x="189" y="896">设计提交图层与参数</text>
+      <path class="line" d="M363 890h40" marker-end="url(#geo-tip)"/>
+      <text x="421" y="896">程序渲染校样</text>
+      <path class="line" d="M534 890h40" marker-end="url(#geo-tip)"/>
+      <text x="593" y="896">设计回看、改稿与对照</text>
+      <path class="line" d="M787 890h40" marker-end="url(#geo-tip)"/>
+      <text x="845" y="896">审核 Agent 独立评图</text>
+    </g>
+  </g>
+</svg>
