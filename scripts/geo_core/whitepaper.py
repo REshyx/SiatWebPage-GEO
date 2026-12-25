@@ -19,7 +19,9 @@ def prepare(art,d):
     colors=art['palette']
     a,b=(readable(c,WHITE,5) for c in colors[:2])
     d.update(primary=a,secondary=b,ink=INK,muted=TEXT,line=GRID,pale='F6F9FB',whitepaper=True)
-    art.update(edition='distribution',candidates=dict(distribution=10,interval=8,profile=7),
+    from .industry_plate import variants
+    choices=variants(art,d)
+    art.update(edition=next(iter(choices)),candidates=choices,
                paper='light',coverBackground=WHITE,
                coverColors=dict(paper=WHITE,field=a,accent=b,aux=colors[2],ink=INK,dark=False))
 
@@ -66,28 +68,6 @@ def series(d):
     return [(m,[x for x in d['first'] if x['name']==m]) for m in d['platforms']]
 
 
-def insignia(b,art,d):
-    # Small, unfilled axonometric locator. It is neither a surveyed floor plan nor data.
-    meta=art.get('identity') or {}
-    if not meta.get('level'):return
-    a=d['primary']
-    x,y=R-56,91
-    n=min(3,meta['level'])
-    for k in range(n-1,-1,-1):
-        c=a if not k else RULE
-        def p(u,v):return x+u*51-v*46,y+18*u+16*v+17*k
-        for t in (.25,.5,.75):
-            segment(b,*p(t,0),*p(t,1),GRID,.45)
-            segment(b,*p(0,t),*p(1,t),GRID,.45)
-        pts=[p(u,v) for u,v in ((0,0),(1,0),(1,1),(0,1),(0,0))]
-        for s,e in zip(pts,pts[1:]):line(b,s,e,1.05 if not k else .57,c)
-        if k:
-            for pt in pts[1:4]:b.rect(pt[0],pt[1]-17,.5,17,GRID)
-    b.label(x+46,y-12,'%dF'%meta['level'],9.2,a,True,'right')
-    segment(b,x+29,y-6,x+14,y+5,a,.7)
-    b.label(x+2,166,'楼层示意',8.1,TEXT,False,'center')
-
-
 def strip(b,d,y,rows):
     # Aligned small multiples. Beyond one legible mark per group, explicitly bin.
     key,event,unit=metric(d)
@@ -123,7 +103,7 @@ def strip(b,d,y,rows):
         if x-last>=22:
             b.label(x,y+140,'%02d'%(i*step+1),8.3,TEXT,False,'center')
             last=x
-        b.map_links.append(((xx,y,xx+w,y+154),chunk[0][0]['qid']))
+        b.plot_links.append(((xx,y,xx+w,y+154),chunk[0][0]['qid']))
     b.label(L,y+140,'附录题序',8.4,TEXT)
     one='每列一题' if step==1 else '每列最多 %d 题，取均值，任一命中标实心'%step
     b.label(L,y+162,one+'，高度表示'+unit+'。实心表示有'+event+'，空心表示无，缺答留白。',9.1,TEXT)
@@ -165,7 +145,7 @@ def groups_plot(b,d,x,y,w):
         b.label(x+w,h-6,'%d / %d'%(k,n) if n else '—',9.4,INK,True,'right')
 
 
-def distribution(b,d,x,y,w,rows,variant):
+def distribution(b,d,x,y,w,rows):
     values=[sorted(value(t,d['plan']) for t in items) for _,items in rows]
     top=nice(n for vals in values for n in vals)
     x0=x+29
@@ -175,40 +155,25 @@ def distribution(b,d,x,y,w,rows,variant):
         xx=x0+frac*extent
         b.rect(xx,y+4,.55,94,GRID)
         b.label(xx,base+5,'%g'%(frac*top),8.3,TEXT,False,'center')
-    if variant=='distribution':
-        for frac in (0,.5,1):
-            yy=base-94*frac
-            b.label(x0-6,yy-5,'%d%%'%(100*frac),8.1,TEXT,False,'right')
-            b.rect(x0,yy,extent,.52,GRID)
-        for i,vals in enumerate(values):
-            c=pen(d,i)
-            prev=x0
-            yy=base
-            count=0
-            for v,n in sorted(Counter(vals).items()):
-                xx=x0+extent*v/top
-                count+=n
-                hh=base-94*count/len(vals)
-                b.rect(prev,yy-.56,xx-prev+.55,1.12,c)
-                b.rect(xx-.56,hh,1.12,yy-hh+.55,c)
-                prev,yy=xx,hh
-            b.rect(prev,yy-.56,x0+extent-prev,1.12,c)
-            half=vals[math.ceil(len(vals)/2)-1]
-            marker(b,x0+extent*half/top,base-94*sum(v<=half for v in vals)/len(vals),c,2.9,i)
-    else:
-        for i,vals in enumerate(values):
-            cy=y+4+94*(i+.5)/len(values)
-            c=pen(d,i)
-            marker(b,x+12,cy,c,3,i)
-            def at(v):return x0+extent*v/top
-            if variant=='interval':
-                segment(b,at(vals[0]),cy,at(vals[-1]),cy,c,1)
-                for v in (vals[0],vals[-1]):b.rect(at(v)-.4,cy-4,.8,8,c)
-                lo,hi=vals[(len(vals)-1)//4],vals[(len(vals)-1)*3//4]
-                b.rect(at(lo),cy-1.6,at(hi)-at(lo),3.2,c)
-            else:
-                for v in vals:b.rect(at(v),cy-6,.65,12,c)
-            marker(b,at(median(vals)),cy,c,3.4,i)
+    for frac in (0,.5,1):
+        yy=base-94*frac
+        b.label(x0-6,yy-5,'%d%%'%(100*frac),8.1,TEXT,False,'right')
+        b.rect(x0,yy,extent,.52,GRID)
+    for i,vals in enumerate(values):
+        c=pen(d,i)
+        prev=x0
+        yy=base
+        count=0
+        for v,n in sorted(Counter(vals).items()):
+            xx=x0+extent*v/top
+            count+=n
+            hh=base-94*count/len(vals)
+            b.rect(prev,yy-.56,xx-prev+.55,1.12,c)
+            b.rect(xx-.56,hh,1.12,yy-hh+.55,c)
+            prev,yy=xx,hh
+        b.rect(prev,yy-.56,x0+extent-prev,1.12,c)
+        half=vals[math.ceil(len(vals)/2)-1]
+        marker(b,x0+extent*half/top,base-94*sum(v<=half for v in vals)/len(vals),c,2.9,i)
     offset=0
     for i,(name,_) in enumerate(rows):
         marker(b,x+offset+3,base+33,pen(d,i),2.5,i)
@@ -218,57 +183,33 @@ def distribution(b,d,x,y,w,rows,variant):
 
 
 def cover(b,d,art):
-    b.page('')
-    b.map_links=[]
+    from . import industry_plate
+    industry_plate.cover(b,d,art)
+
+
+def detail_page(b,d):
+    b.section_start('逐题数据','引用能否定位到原答' if d['plan'] else '哪些回答写出了品牌全名')
+    b.plot_links=[]
+    b.plot_ops=b.operations
     rows=series(d)
     a=d['primary']
-    meta=art.get('identity') or {}
     _,event,unit=metric(d)
-    variant=art['edition']
-    b.label(L,37,'GEO    /    生成式搜索研究白皮书',10,a,True)
-    b.label(R,37,('策略分册' if d['plan'] else '洞察分册')+'     ·     '+b.date,9.5,TEXT,False,'right')
-    b.rect(L,57,SPAN,.85,INK)
-    title=b.brand+'　'+b.title
-    room=SPAN-(122 if meta.get('level') else 0)
-    fs=26
-    while fs>18 and f.measure(title,fs,True)>room:fs-=.5
-    if f.measure(title,fs,True)>room:
-        b.label(L,71,f.shorten(b.brand,room,12.2,True),12.2,a,True)
-        b.label(L,93,b.title,20,INK,True)
-    else:b.label(L,80,title,fs,INK,True)
-    detail=[meta.get('region') or d.get('region'),('%d 楼'%meta['level']) if meta.get('level') else '',
-            ('约 '+meta['area']+'㎡') if meta.get('area') else '',
-            '桌球棋牌选址' if meta.get('cue') and meta.get('chess') else '商业选址' if meta else '']
-    context='   /   '.join(t for t in detail if t)
-    if context:b.label(L,128,f.shorten(context,room,10.8),10.8,TEXT)
-    b.label(L,152 if context else 138,'%d 道原问     ·     %d 份首答     ·     %d 个平台'%(len(d['groups']),len(d['first']),len(rows)),10.3,a,True)
-    insignia(b,art,d)
-    b.rect(L,190,SPAN,.55,RULE)
-    for i,head in enumerate(f.lines(b.subtitle,SPAN,14.2,True)[:2]):
-        b.label(L,201+20*i,head,14.2,INK,True)
-    guide(b,L,250,SPAN,'a','逐题比较'+('随答域名数与引用定位' if d['plan'] else '回答长度与品牌出现情况'),a)
-    strip(b,d,280,rows)
+    b.para('封面每个节点对应附录中的原问。这里分平台列出首答，便于逐题核对。' if len(d['groups'])<=42 else '封面按附录题序分组。这里列出各平台的组内均值，附录可查每道原问。',11.5,20)
+    y=b.figure('随答域名数与引用定位' if d['plan'] else '回答长度与品牌出现情况',
+               '同一首答内按域名去重，引用定位依据平台接口返回的标记。' if d['plan'] else '按字符统计回答长度，包括标点和空格。仅匹配品牌全名。',202)
+    strip(b,d,y,rows)
     width=226
     right=R-width
-    guide(b,L,503,width,'b','各类首答中有'+event+'的比例',a)
-    name={'profile':'逐条分布','interval':'分位区间','distribution':'累积分布'}[variant]
-    guide(b,right,503,width,'c',unit+'的'+name,a)
-    groups_plot(b,d,L,540,width)
-    distribution(b,d,right,540,width,rows,variant)
-    b.label(L,666,'分子为命中份数，分母为该类首答数。',8.9,TEXT)
-    caption={'distribution':'纵轴为不超过横轴数值的首答占比，标记为达到半数时的最小值。',
-             'interval':'细线表示范围，粗线表示中间一半，标记表示中位数。',
-             'profile':'短线代表各份首答，重合值叠放，标记表示中位数。'}[variant]
-    b.rect(L,702,SPAN,.55,RULE)
-    b.label(L,719,'图 (c)',9.3,a,True)
-    b.label(L,737,'口径',9.3,a,True)
-    b.label(L+40,719,caption,9.3,TEXT)
-    note='同一首答内的域名去重。引用定位取决于接口返回的标记，不能据此判断来源真伪。' if d['plan'] else '按文字匹配品牌全名。名称出现不等于推荐，开放选择仅含未在题面点名的选购类问法。'
-    b.label(L+40,737,note,9.3,TEXT)
-    b.rect(L,778,SPAN,.85,INK)
-    b.label(L,791,'按本次样本统计，未计入复测。',9,TEXT)
-    b.label(R,791,'GEO   /   '+('02' if d['plan'] else '01'),9,a,True,'right')
-    b.page('阅读目录')
+    h=b.y+22
+    guide(b,L,h,width,'a','各类首答中有'+event+'的比例',a)
+    guide(b,right,h,width,'b',unit+'的累积分布',a)
+    groups_plot(b,d,L,h+38,width)
+    distribution(b,d,right,h+38,width,rows)
+    b.label(L,h+166,'分子为命中份数，分母为该类首答数。',8.9,TEXT)
+    b.y=h+208
+    b.note('图 (b) 的纵轴表示不超过横轴数值的首答占比，标记表示占比达到一半时的最小值。')
+    b.note('可定位引用仅说明能在原答中找到引用位置。判断来源的真实性与独立性还需逐条核实。' if d['plan'] else
+           '开放选择只计题面未点名品牌的选购类问法。出现全名只表示提及，是否推荐需结合原答判断。')
 
 
 def paired(d):

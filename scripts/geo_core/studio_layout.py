@@ -39,7 +39,10 @@ class Issue(f.Book):
         self.y+=19
 
     def finish(self):
+        before=len(self.pages)
         super().finish()
+        for box,page in getattr(self,'plot_targets',[]):
+            self.plot_ops.append(('link',*box,page+len(self.pages)-before))
         d=self.d
         # One consistent ink system for the folio, contents and chapter accents.
         colors={f.FOREST:d['primary'],f.CLAY:d['secondary'],f.INK:d['ink'],f.TEXT:'303239',
@@ -635,6 +638,7 @@ def appendix(b,d):
         if rr:b.para(extra,9.5,14,d['muted'],after=0)
         b.y+=11
     b.cover_targets=[(box,positions[k]) for box,k in b.map_links]
+    b.plot_targets=[(box,positions[k]) for box,k in getattr(b,'plot_links',[])]
 
 def render(s,r,book,draft,preview=None):
     text=draft['text']
@@ -660,6 +664,7 @@ def render(s,r,book,draft,preview=None):
     from . import whitepaper
     d=vg.scene(s,art,book=='strategy')
     d['region']=s.get('region','')
+    d['subject']=re.split(r'[。；\n]',s.get('products') or '',maxsplit=1)[0].strip()
     art['reportStyle']=s.get('reportStyle','whitepaper')
     if art['reportStyle']=='whitepaper':whitepaper.prepare(art,d)
     checked(d['first'] and len(d['first'])==r['first'],'首答范围变化，请更新研究')
@@ -686,7 +691,9 @@ def render(s,r,book,draft,preview=None):
         preflight.cover_candidates(b,d,art)
         opening(b,text,r)
         if d['exceptions']:exception_page(b)
-        if d.get('whitepaper') and focus>=12:whitepaper.pair_page(b,d)
+        if d.get('whitepaper'):
+            whitepaper.detail_page(b,d)
+            if focus>=12:whitepaper.pair_page(b,d)
         strategy=d['plan'] and bool(text.get('agenda')) and bool(r.get('workbenchVersion'))
         from . import strategy_pages as sp
         if d['plan']:roadmap(b,text)

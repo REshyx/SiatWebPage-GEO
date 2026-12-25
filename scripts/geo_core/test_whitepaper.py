@@ -23,10 +23,27 @@ class WhitePaper(unittest.TestCase):
         self.assertEqual(len(wp.paired(d)),4)
         self.assertEqual(art['coverBackground'],'FFFFFF')
 
+    def test_observations_use_only_each_questions_actual_answers(self):
+        from . import industry_plate as plate
+        art,d=sample(2,False)
+        d['groups'][0].pop(1)
+        self.assertEqual(plate.observations(d),(1,[('0',1,1),('1',18,0)]))
+        d['plan']=True
+        self.assertEqual(plate.observations(d),(1,[('0',0,1),('1',1,1)]))
+        art['identity']['cue']=True
+        self.assertEqual(next(iter(plate.variants(art,d))),'terrace')
+        d['plan']=False
+        self.assertEqual(next(iter(plate.variants(art,d))),'court')
+
     @unittest.skipUnless(folio.available(),'requires server typography')
     def test_draw_all_proofs_and_links(self):
-        for count,plan in [(1,False),(30,True),(90,False)]:
+        for count,plan in [(1,False),(30,True),(90,False),(42,False)]:
             art,d=sample(count,plan)
+            if count==30:art['identity']['cue']=True
+            if count in (42,90):
+                art.pop('identity')
+                art['projection']='flow' if count==90 else 'orbit'
+            wp.prepare(art,d)
             for choice in art['candidates']:
                 def compose():
                     b=studio_layout.Issue('场馆','样本研究','候选与证据','2026','研究','样本')
@@ -36,6 +53,7 @@ class WhitePaper(unittest.TestCase):
                     self.assertEqual(art['edition'],choice)
                     self.assertFalse(any(x[0]=='box' and x[3]*x[4]>1000 for x in b.pages[0][1]))
                     self.assertEqual(len(b.map_links),count if count<=42 else 30)
+                    wp.detail_page(b,d)
                     wp.pair_page(b,d)
                     studio_layout.appendix(b,d)
                     self.doc=b
@@ -43,6 +61,11 @@ class WhitePaper(unittest.TestCase):
                 html,pdf=folio.publish(compose)
                 self.assertEqual(preflight.audit_pages(self.doc,pdf)['issues'],[])
                 self.assertIn('生成式搜索研究白皮书',html)
+                self.assertNotIn('累积分布',html.split('</svg>')[0])
+                self.assertIn('累积分布',html)
+                cover=self.doc.pages[0][1]
+                self.assertEqual([x[-1] for x in cover if x[0]=='link'],
+                                 [x[-1] for x in self.doc.plot_ops if x[0]=='link' and x[-1]!=2])
 
 
 class Setting(unittest.TestCase):

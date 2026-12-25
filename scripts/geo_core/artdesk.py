@@ -95,8 +95,8 @@ profile 是整体轮廓，grain 是细微变化，线条随深度连续流动，
     if s.get('v6') and s.get('reportStyle','whitepaper')=='whitepaper':
         # Keep the surface protocol for optional reprints, without importing magazine art direction.
         brief.pop('coverBackground',None)
-        skill='''为品牌研究白皮书设计白底科研图。结合行业与选址或购买情境选择高对比、色觉友好的墨色与强调色，用于点、线、坐标和少量注释，避免大片填色和装饰。程序根据原始记录绘制逐题小多图、分组比例和分布图。请为每章从输入词中选出有比较价值的词。不得捏造数据。
-只返回一个 JSON 对象。包含 motif（业务视觉依据）、palette（四个六位 RGB 色值）、chapters（各章编号到词列表）、caption（简述图形表达的业务问题）。为兼容备选品牌版另给 projection（flow 或 orbit）、profile 和 grain（由 z 和 u 在 0 到 1 上与角度制 sin、cos 构成的连续表达式）。'''
+        skill='''为白皮书设计一张白底行业主图，大片留白。找出有行业辨识度的产品结构、工艺或场景，将逐题数据嵌在轮廓上。商业选址按 spatial 的真实楼层与业态画建筑或场馆示意。其他项目按品牌选择轮廓，水系地貌用流线，旋转设备用环线。用 profile 决定整体形态，grain 决定纹理。用高对比、色觉友好的品牌色区分数据点和线，避免大片填色。坐标、多图和分布分析放在内页。请为每章从输入词中选出有比较价值的词。不得捏造数据。
+只返回一个 JSON 对象。包含 motif（业务视觉依据）、palette（四个六位 RGB 色值）、chapters（各章编号到词列表）、caption（简述图形表达的业务问题）。主图必须给出 projection（flow 或 orbit）、profile 和 grain（由 z 和 u 在 0 到 1 上与角度制 sin、cos 构成的连续表达式）。'''
         if active:
             brief['coverBackground']=active['papers'][int(strategy)]
             skill+='沿用 colorway.colors，指定底色仅用于另选的品牌版。'

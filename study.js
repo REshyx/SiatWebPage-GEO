@@ -256,7 +256,7 @@
       [...active.colors,...(white?[]:active.papers)].map((v,i)=>'<label>'+['主色','强调色','辅助色','对照色','洞察底色','策略底色'][i]+'<input data-tint="'+i+'" type="color" value="#'+v+'"><code>#'+v+'</code></label>').join('')+
       '</div>'+btn('chooseColors','保存自定义配色',false,'custom')+'</details>':'';
     return '<section class="rc" aria-label="报告配色"><div class="rc-head"><h3>报告配色</h3>'+tag(c.pinned?'手动锁定 · '+active.name:active?'自动 · '+active.name:'自动推荐')+'</div>'+
-      styles+note(state?'正在根据品牌档案和资料推荐配色…':white?'两册均用白底，品牌色用于图表与重点标记。下方线条仅示意配色。':active?'两册底色按品牌和使用场景分别确定，可以同色。系统会校正文字和图形的对比度。':'自动编制时，模型在业务发现或报告设计阶段结合行业推荐多套配色，默认采用第一套。')+
+      styles+note(state?'正在根据品牌档案和资料推荐配色…':white?'白底封面将行业形态与逐题数据结合，内页展示详细图表。下方线条仅示意配色。':active?'两册底色按品牌和使用场景分别确定，可以同色。系统会校正文字和图形的对比度。':'自动编制时，模型在业务发现或报告设计阶段结合行业推荐多套配色，默认采用第一套。')+
       (task?.state==='failed'?note('上次推荐未完成，原配色不变。'+(task.error||'')):'')+
       (c.stale?note('档案有变化，已保留手动选择。可按新资料重新推荐。'):'')+
       (cards?'<div class="rc-grid">'+cards+'</div>':'')+custom+
