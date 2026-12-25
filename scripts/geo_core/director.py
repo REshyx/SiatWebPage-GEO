@@ -5,7 +5,7 @@ from . import standard as st, question_skill, feature
 
 from . import research_flow as rf
 
-BASE_CALLS=120+24+2+3*len(rf.VOLUMES)
+BASE_CALLS=120+24+2+4*len(rf.VOLUMES)
 CALLS=BASE_CALLS+144//rf.BATCH
 
 
@@ -50,11 +50,12 @@ def launch(w,c,p,s,b):
     focus=b.get('focus','')
     checked(mode in ('analyse','review') and isinstance(focus,str) and len(focus)<=300,'请核对研究设置')
     depth=b.get('depth','joint')
-    retrieval=b.get('retrieval',rf.vl.default(w.G,s))
+    opts=rf.pipe.options(w.G,s)
+    retrieval=b.get('retrieval','off' if opts['creative'] else rf.vl.default(w.G,s))
     checked(retrieval=='off' or rf.vl.default(w.G,s)!='off','百炼不可用')
     extra=len(rf.vl.remaining({},retrieval))*(len(rf.units(keys,depth))+len(rf.VOLUMES))
     reserve=rf.vl.INDEX_RESERVE if extra else 0
-    cap=extra+reserve+(CALLS if mode=='review' and set(keys)&rf.iq.ROLE_MODULES else BASE_CALLS)+2*(len(rf.units(keys,depth))-1)
+    cap=len(rf.VOLUMES)*bool(opts['vision'])+extra+reserve+(CALLS if mode=='review' and set(keys)&rf.iq.ROLE_MODULES else BASE_CALLS)+2*(len(rf.units(keys,depth))-1)
     checked(m.get('standard') and not m.get('started') and b.get('confirmed') is True and
             b.get('calls')==cap and b.get('manifest')==m['id'],'请确认完整标准研究题单和请求总量')
     used=sum(bool(j.get('attempt')) for j in s['cells'])
@@ -82,7 +83,9 @@ def advance(w,s,c=None):
             keys=flow['keys']
             labels=flow['mode']=='review' and set(keys)&rf.iq.ROLE_MODULES
             count=(len(rf.iq.pending(s))+rf.BATCH-1)//rf.BATCH if labels else 0
-            count+=BASE_CALLS-144+2*(len(rf.units(keys,flow.get('depth','joint')))-1)
+            opts=rf.pipe.options(w.G,s)
+            flash=opts['creative']
+            count+=len(rf.VOLUMES)*bool(opts['vision'])+BASE_CALLS-144+2*(len(rf.units(keys,flow.get('depth','joint')))-1)
             retrieval=flow.get('retrieval','off')
             if retrieval!='off':
                 batches=len(rf.vl.index_jobs(w,c,s))
@@ -90,7 +93,8 @@ def advance(w,s,c=None):
                 count+=batches+len(rf.vl.remaining({},retrieval))*(len(rf.units(keys,flow['depth']))+len(rf.VOLUMES))
             checked(count<=flow['cap']-144,'原授权范围不足，请到研究组合重新确认')
             rf.schedule(w,s,dict(action='geoRun',keys=keys,depth=flow.get('depth','joint'),mode=flow['mode'],focus=flow['focus'],
-                               retrieval=retrieval,calls=count),c,volumes=list(rf.VOLUMES))
+                               retrieval=retrieval,calls=count,delivery=dict(kind='volumes',pages=22,level=1,focus=flow['focus'],
+                               writer=flash or s['models'][0],judge=flash or s['models'][1],retrieval=retrieval)),c,volumes=list(rf.VOLUMES))
             flow.update(phase='reports',grant=s['taskId'])
         else:
             flow['phase']='done'

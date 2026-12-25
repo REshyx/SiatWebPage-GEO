@@ -259,38 +259,42 @@ def start(w,s,b):
 def command(w,c,p,s,b):
     a=b['action']
     if a in ('deliveryReflow','deliveryRedesign'):
-        from . import research_flow, research_book
+        from . import research_flow, report_pipeline as pipe
         key=b.get('id')
         source=s.get('outputRefs',{}).get(key,{})
         redesign=a=='deliveryRedesign'
         checked(source.get('scope') and b.get('confirmed') is True and b.get('calls')==(2 if redesign else 0),'请确认按原版依据另存')
         row=checked(c.execute('SELECT snapshot FROM reports WHERE id=? AND project_id=?',(key,s['id'])).fetchone(),'找不到报告')
         snap=json.loads(row[0])
-        checked(snap.get('layout')=='research-v2','仅支持研究分册')
+        draft=pipe.restore(snap)
         checked(source['scope']==s.get('_scope',{}).get('id'),'未找到分册对应的原始范围')
         outputs.valid(s,snap)
         run=research_flow.latest(s,snap['research']['id'])
         checked(run['seal']==snap['research']['seal'],'研究底稿已变化')
-        book=checked(next((k for k,v in research_flow.VOLUMES.items() if v==snap['title'] or (k=='insight' and snap['title']=='用户搜索洞察报告')),None),'未知分册')
-        draft=dict(delivery=snap['delivery'],text=snap['article'],art=snap['artwork'],proof=snap.get('proof',{}))
+        book=snap['pipeline']['book']
+        draft['sourceReport']=key
+        draft['at']=now()
         if redesign:
-            from .visual_review import enabled
-            checked(s.get('mode')=='live' and enabled(w.G),'请启用在线设计和视觉评审')
-            checked(draft.get('proof') and draft['text'].get('synthesis'),'此旧稿缺少正文校验记录，需重新编制')
+            vision=pipe.options(w.G,s)['vision']
+            checked(s.get('mode')=='live' and vision,'请启用在线设计和视觉评审')
             token=w.uid('redesign')
             args=dict(run=run['id'],book=book,coverDraft=token)
             writer=cover_model(w.G,s)
             checked(writer and writer==b.get('model'),'设计模型发生变化，请刷新后重试')
             previous=snap.get('quality',{}).get('aesthetics',{}).get('cover') or {}
             feedback=dict(subject=draft['art'].get('motif'),reading=previous.get('reason','')[:160]) if previous and draft['art'].get('plates') else None
-            jobs=[w.make('geoArt',model=writer,previousDesign=feedback,**args),w.make('geoTaste',model=w.G.VISION_MODEL,**args)]
+            draft['route'].update(design=writer,vision=vision)
+            for field in ('art','visualVerdict'):draft['trace'].pop(field,None)
+            jobs=[w.make('geoArt',role='design',model=writer,previousDesign=feedback,**args),w.make('geoTaste',role='review',model=vision,**args)]
             w.authorize(s,b,jobs)
-            draft.pop('art')
+            draft['fixedCharts']=draft.pop('art')['charts']
             s.setdefault('geoDrafts',{})[token]=dict(draft,sourceReport=key)
             s['cells'].append(w.make('geoPrint',grant=s['taskId'],local=True,model='',**args))
             return True
         draft['reusePlate']=True
-        result=research_book.render(s,run,book,draft)
+        draft['visualVerdict']=dict(state='reflow',scores={})
+        draft['trace'].pop('visualVerdict',None)
+        result=pipe.Engine.render(s,run,book,draft)
         result[0]['reflowOf']=key
         research_flow.merge(w,c,s,dict(kind='geoPrint',run=run['id'],book=book),result)
     elif a=='recheckOutput':
@@ -389,14 +393,10 @@ def capture(c,s,b,begin):
 
 
 def cover_model(g,s):
-    from .visual_review import enabled
-    if s.get('mode')!='live' or not enabled(g):return ''
-    for model in ['qwen/qwen4-max']+s.get('models',[]):
-        try:
-            g.model_route(model)
-            return model
-        except (ValueError,AttributeError):continue
-    return ''
+    from . import report_pipeline as pipe
+    opts=pipe.options(g,s)
+    if s.get('mode')!='live' or not opts['vision']:return ''
+    return opts['creative'] or (s.get('delivery') or {}).get('writer') or s['models'][0]
 
 
 def present(s):

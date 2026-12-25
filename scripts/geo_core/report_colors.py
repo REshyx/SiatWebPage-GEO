@@ -94,6 +94,7 @@ def recommend(g,s,j,log):
     info['material']=(s.get('material') or '')[:4200]
     info['previous']=[v['name'] for v in s.get('reportColors',{}).get('options',[])]
     prompt='为本项目设计两册报告，输出仅含 colorways 的 JSON 对象。有历史方案时探索新方向。'+PROMPT+'\n项目资料\n'+dump(info)
+    log.update(reportMax=True)
     options=proposals(ask(g,j['model'],prompt,2250,.65,log))
     return checked(options,'模型未提供足够可区分的有效配色，请重新推荐或手动选色')
 

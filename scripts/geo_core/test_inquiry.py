@@ -134,10 +134,10 @@ class Research(unittest.TestCase):
         job['state']='done'
         r=s['researchRuns'][0]
         args=dict(action='deliveryBuild',kind='volumes',writer=s['models'][0],judge=s['models'][-1],
-                  pages=20,confirmed=True,books=['strategy'],calls=2,run=r['id'])
+                  pages=20,confirmed=True,books=['strategy'],calls=4,run=r['id'])
         w.change(None,None,s,args)
-        editor,write,render=s['cells'][-3:]
-        with patch.object(study,'ask',return_value=plan('strategy')):
+        editor,write,design,proof,render=s['cells'][-5:]
+        with patch.object(study,'ask',return_value=dict(plan('strategy'),editorial=dict(reader='经营人员',thesis='调查同题差异',visual='选择过程',order=['behavior'],aims={'behavior':'行为差异'}))):
             w.merge(None,s,editor,w.execute(s,editor,{}))
         editor['state']='done'
         self.assertTrue(flow.blocked(s,render))
@@ -146,6 +146,12 @@ class Research(unittest.TestCase):
             synthesis=dict(keys=['behavior'],title='复查',argument='分析'*60,rival='反例'*60,test='复测'*60,refs=['E01','E02']))
         with patch.object(study,'ask',return_value=sample):
             w.merge(None,s,write,w.execute(s,write,{}))
+        self.assertTrue(flow.blocked(s,render))
+        self.assertFalse(flow.blocked(s,design))
+        self.assertTrue(flow.blocked(s,proof))
+        w.merge(None,s,design,dict(motif='示意'))
+        self.assertFalse(flow.blocked(s,proof))
+        w.merge(None,s,proof,dict(text=sample,proof={'after':digest(sample)}))
         self.assertFalse(flow.blocked(s,render))
         s['status']='done'
         write['state']='done'
@@ -155,7 +161,8 @@ class Research(unittest.TestCase):
         self.assertEqual(len(s['grants']),2)
         db=sqlite3.connect(':memory:')
         db.execute('create table reports(id,stage,snapshot,html,pdf)')
-        with patch.object(book.folio,'publish',return_value=('html',b'pdf')):
+        snap=dict(research=r,article=sample,title=flow.VOLUMES['strategy'],at='today',figures=1,pages=8)
+        with patch.object(flow.pipe.Engine,'render',return_value=(snap,'html',b'pdf')):
             w.merge(db,s,render,w.execute(s,render,{}))
         self.assertEqual(json.loads(db.execute('select snapshot from reports').fetchone()[0])['research']['seal'],r['seal'])
         self.assertFalse(s['geoDrafts'])

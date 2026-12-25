@@ -221,6 +221,7 @@ def authorize(s,b,jobs):
             if j.get('retryOf'):
                 original=next(x for x in originals if x['id']==j['retryOf'])
                 j['rootGrant']=original.get('rootGrant',original['grant'])
+        if j['kind']=='recommendColors':j['model']=rf.pipe.preferred(G,s)
         j.update(grant=grant,model=j.get('model') or ('' if j['kind'] in ('signal','labPage') else s['models'][0]))
     s['cells']+=jobs
     s.update(status='queued',taskId=grant)
@@ -719,7 +720,7 @@ def drain(sid):
                         save(c,s,'条件未触发或缺少输入 · '+j['phase'])
                         continue
                 if j['kind'] in rf.JOBS and rf.blocked(s,j):
-                    j.update(state='blocked',error='上游未完成，请回到研究组合继续')
+                    j.update(state='blocked',error='前序任务未完成，请在报告编制中恢复底稿' if j['kind'] in rf.pipe.JOBS else '上游未完成，请回到研究组合继续')
                     save(c,s,j['error'])
                     continue
                 if j['kind'] in ('brandSearch','brandPage'):
@@ -749,6 +750,11 @@ def drain(sid):
                     batch=[x for x in candidates if x['qid'] in ids]
                 if j['kind'] in ('pressRead','pressProof'):
                     batch=[x for x in queue if x['kind']==j['kind'] and x.get('press')==j['press']][:3]
+                # Separate volumes share a grant, never a draft. Design stays serial
+                # so the second cover can avoid its sibling's motifs.
+                if j['kind'] in ('geoEditor','geoWrite','geoProof','geoTaste') and not j.get('planId'):
+                    batch=[x for x in queue if x['kind']==j['kind'] and x['grant']==j['grant']
+                           and not rf.blocked(s,x)][:2]
                 if any(x.get('checkpoint') for x in batch):
                     batch=[j]
                 dispatch(c,s,batch)
@@ -1039,7 +1045,8 @@ def view(p,sid,after=0,selection=None):
             s.pop(field,None)
         s.pop('brandStudies',None)
         s.pop('researchDecisions',None)
-        rf.present(s,index['batches'])
+        s['publicationFlow']=rf.pipe.options(G,s)
+        rf.present(s,index['batches'],bool(s['publicationFlow']['vision']))
         s['inquiry']['references']=references
         s['inquiry']['index']=index
         s['frames']=monitor.history(c,s)

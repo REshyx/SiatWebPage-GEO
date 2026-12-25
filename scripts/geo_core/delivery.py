@@ -12,9 +12,11 @@ def settings(s,b):
     checked(kind in ('strategy','edition','volumes','lab'), '请选择报告类型')
     focus=b.get('focus','')
     checked(isinstance(focus,str) and len(focus)<=500, '研究问题限 500 字')
-    writer,judge=b.get('writer'),b.get('judge')
+    from .report_pipeline import FLASH
+    flash=kind=='volumes' and FLASH in s['models']
+    writer,judge=b.get('writer',FLASH if flash else None),b.get('judge',FLASH if flash else None)
     checked(writer in s['models'] and judge in s['models'] and
-            (writer!=judge or len(s['models'])==1), '请为主笔和复核选择不同模型')
+            (writer!=judge or len(s['models'])==1 or flash and writer==FLASH), '请为主笔和复核选择不同模型')
     method=b.get('retrieval','off')
     checked(method in ('off','rerank','dense','hybrid'), '检索方式无效')
     return dict(kind=kind,pages=pages,level=0 if pages<=10 else 1 if pages<=23 else 2,
@@ -39,7 +41,8 @@ def change(w,c,s,b):
         saved['books']=list(dict.fromkeys(books))
     s['delivery']=cfg
     if s.get('v6') and cfg['kind']=='volumes' and len(saved.get('books',[]))==1:
-        s.setdefault('bookSettings',{})[saved['books'][0]]=dict(cfg,run=saved.get('run',''))
+        from .report_pipeline import VERSION
+        s.setdefault('bookSettings',{})[saved['books'][0]]=dict(cfg,policy=VERSION,run=saved.get('run',''))
     if b['action']=='deliverySave':
         return
     if b['action']=='deliveryResearch':
@@ -47,6 +50,7 @@ def change(w,c,s,b):
     checked(s['mode']=='live' and b.get('confirmed') is True and type(b.get('calls')) is int,
             '请确认本次编制上限')
     kind=cfg['kind']
+    if s.get('v6'):checked(kind in ('volumes','lab'),'请用研究分册编制报告，或归档专项成果')
     args=dict(b,delivery=cfg,focus=cfg['focus'],retrieval=cfg['retrieval'])
     if kind=='strategy':
         checked(cfg['retrieval'] in ('off','rerank'), '总体策略支持本地检索或混合重排')

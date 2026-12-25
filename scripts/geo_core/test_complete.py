@@ -72,20 +72,27 @@ class Complete(TestCase):
 
     def test_detailed_books(self):
         if not folio.available(): self.skipTest('server font')
-        from . import research_book as rb
+        from . import research_book as rb,report_pipeline as pipe,vector_plate,study
+        from .test_whitepaper import GenerativePlate
         self.wave()
         s=self.visible()
         for key in ('behavior','roles','special','evidence'):
             row=dict(key=key,name='复核',title='主题',summary='内容',limit='仅供观测',table=[])
             r=dict(id='test',keys=[key],findings=[row],valid=0,first=1,repeat=0,gaps=[],focus='观察',examples={},notes=[])
-            text=dict(title='标题',basis='研究',lead='说明',close='回查',
-                      sections=[dict(key=key,title='正文',body='测试',refs=[],contrast='核对',next='待查')])
+            r.update(hash='hash',seal='seal')
+            text=dict(synthesis=dict(title='判断',argument='观察',rival='反例',test='核对',refs=[]),evidence={},title='标题',basis='研究',lead='说明',close='回查',
+                      sections=[dict(key=key,title='正文',body='测试',refs=[next(iter(publication.codes(s).values()))],contrast='核对',next='待查')])
             for book in ('insight','strategy'):
                 for pages in (6,12):
-                    draft=dict(text=text,art=dict(palette=['392842','413890','908641','509867']),delivery=dict(pages=pages))
+                    brief=dict(thesis='判断',order=[key])
+                    art=vector_plate.validate(GenerativePlate().specs(),dict(chapters={}))
+                    art.update(charts=[key],briefHash=study.digest(brief))
+                    draft=dict(text=text,art=art,version=pipe.VERSION,at='2026-12-25',proof=dict(after=study.digest(text)),
+                        plan=dict(hash='hash',editorial=brief),route=dict(vision=''),trace={},delivery=dict(pages=pages))
                     snap,html,pdf=rb.render(s,r,book,draft)
                     self.assertTrue(pdf.startswith(b'%PDF'))
-                    self.assertIn('原问与平台记录',html)
+                    self.assertEqual(snap['pipeline']['version'],pipe.VERSION)
+                    self.assertIn('附录',html)
                     self.assertIn('阅读目录',html)
                     self.assertGreaterEqual(snap['pages'],6)
 
@@ -189,7 +196,7 @@ class Complete(TestCase):
 
     def test_plan_integrity(self):
         self.wave()
-        p=self.propose(['review','deliveryBuild'])
+        p=self.propose(['review','publishBooks'])
         old=self.view()['plans'][-1]['preview']
         self.wave(['哪家店上门？'])
         self.assertNotEqual(self.view()['plans'][-1]['preview']['hash'],old['hash'])
@@ -203,14 +210,13 @@ class Complete(TestCase):
     def test_extra_actions(self):
         self.models=self.g.DEFAULT_PLATFORMS
         self.wave(['怎么选择洗衣机？','同名靠谱吗？','有线下门店吗？'],use='求推荐')
-        self.propose(['brandStudy','competeStudy','researchTask','strategyRun','special','deliveryBuild'])
+        self.propose(['brandStudy','competeStudy','researchTask','strategyRun','special','publishBooks'])
         for n in range(6):
             self.step(n)
         s=self.read()
         self.assertTrue(s['labs'])
-        self.assertTrue(s['editions'])
         self.assertEqual(s['plans'][-1]['state'],'执行中')
-        self.assertEqual([x['kind'] for x in s['cells'][-2:]],['edWrite','edReview'])
+        self.assertEqual([x['kind'] for x in s['cells'][-5:]],['geoEditor','geoWrite','geoArt','geoProof','geoPrint'])
 
     def test_limit(self):
         with patch.dict('os.environ',{'GEO_V3_STAGE_CALLS':'1'}):
@@ -345,13 +351,14 @@ class Verification(TestCase):
             scope.request(s,original)
             scope.focus(s)
             r=s['researchRuns'][-1]
-            snap=dict(layout='research-v2',title=rf.VOLUMES['strategy'],research=r,article={},delivery={},artwork={},at='today',pages=8,figures=1)
+            snap=dict(layout=rf.pipe.LAYOUT,title=rf.VOLUMES['strategy'],research=r,article={},delivery={},artwork={},proof={},at='today',pages=8,figures=1,
+                      pipeline=dict(version=rf.pipe.VERSION,issued='today',plan={},models={},trace={},book='strategy',state='通过'))
             rf.merge(w,c,s,dict(kind='geoPrint',run=r['id'],book='strategy'),(snap,'TEST',b'OLD'))
             key=s['readings'][0]['id']
             w.save(c,s,'test')
         other=self.wave(['第二批？'])
         self.cmd('selectEvidence',batches={other:'primary'})
-        with patch.object(rb,'render',return_value=(snap,'NEW',b'NEW')) as render:
+        with patch.object(rf.pipe.Engine,'render',return_value=(snap,'NEW',b'NEW')) as render:
             self.cmd('deliveryReflow',id=key,confirmed=True,calls=0)
             self.assertEqual(render.call_args.args[1]['id'],r['id'])
         s=self.read()

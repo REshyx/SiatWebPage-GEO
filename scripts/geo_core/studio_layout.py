@@ -68,16 +68,18 @@ def opening(b,t,r):
         pools['点名询问' if x['named'] else '开放选择' if x['choice'] else '其他未点名'].append(x)
     y=b.figure('同一品牌，在三类提问中如何出现',
         '按题面识别找品牌、找商家等开放选择，排除指定品牌及排除型问题。横向位置表示写出全名的比例。推荐只计角色可判定的首答。',149)
-    for x,label in [(0,'问法'),(113,'写出全名'),(288,'全名 / 首答'),(382,'推荐 / 可判定')]:
-        b.label(L+x,y,label,10,d['muted'],True)
+    for x,label in [(0,'问法'),(113,'全名出现比例'),(288,'全名 / 首答'),(382,'推荐 / 可判定')]:
+        b.label(L+x,y,label,10.6,d['ink'],True)
+    for tick,label in ((0,'0%'),(75.5,'50%'),(151,'100%')):
+        b.label(L+113+tick,y+16,label,9.2,d['muted'],False,'center')
     for i,k in enumerate(['开放选择','点名询问','其他未点名']):
         xs=pools[k]
         ok=[x for x in xs if role(x)!='待核']
-        line=y+30+38*i
+        line=y+36+36*i
         b.label(L,line,k,11,d['ink'],True)
         if xs:
             width=151*sum(x['hit'] for x in xs)/len(xs)
-            color=[d['secondary'],d['primary'],d['third']][i]
+            color=d['primary']
             b.rect(L+113,line+7,151,.7,d['line'])
             for tick in (0,75.5,151):b.rect(L+113+tick,line+4,.5,7,d['line'])
             b.rect(L+113,line+6.6,width,1.3,color)
@@ -219,10 +221,12 @@ def chapter(b,s,row,tag,i,show):
                 b.quote('　　'.join(r['name']+'  '+role(r) for r in group))
             label=lead['code']+'   '+lead['name']+(' 复测' if lead['repeat'] else ' 首答')+'节选　'
             b.para(label+excerpt(s,lead),10.4*z,17.8*z,d['muted'],after=14*z)
-        b.para(row['contrast'],12.6*z,22.4*z,after=15*z)
-        if b.y+56<773:
-            b.rect(L,b.y+1,30,1.7,d['secondary'])
-            b.y+=12
+        def subhead(title):
+            b.label(L,b.y,title,10.6*z,d['primary'],True)
+            b.y+=19*z
+        subhead('对照与限制' if d['plan'] else '不同条件下的回答')
+        b.para(row['contrast'],12.6*z,22.4*z,after=13*z)
+        subhead('行动与验收' if d['plan'] else '如何验证')
         b.para(row['next'],12.6*z,22.4*z,after=15*z)
         if show and i%3==1 and b.y<630:
             sample=next(g for g in d['groups'] if g[0]['qid']==lead['qid']) if any(g[0]['qid']==lead['qid'] for g in d['groups']) else []
@@ -459,6 +463,10 @@ def matching(d):
 def roadmap(b,t):
     d=b.d
     items=t.get('agenda') or ([] if d['plan'] else guides(d,t))
+    if not d['plan'] and items:
+        from . import claim_audit
+        items=[dict(item) for item in items]
+        claim_audit.interviews(items,{g[0]['qid']:dict(intent=g[0].get('topic')) for g in d['groups']},{'brand':b.brand})
     if not d['plan'] and not all(re.search('[？?]',x['action']) for x in items):items=guides(d,t)
     if len(items)<2:return
     qmap={g[0]['qid']:g[0]['q'] for g in d['groups']}
@@ -644,24 +652,17 @@ def render(s,r,book,draft,preview=None):
     text=draft['text']
     from . import report_colors
     art=report_colors.bind(s,draft['art'],book=='strategy')
-    if not art.get('plates'):
-        # Existing reports can still be reprinted without buying a new design.
-        # Keep their saved coordinate system. No product keywords pick a drawing.
-        from .preflight import select_style
-        art=select_style(art,'orbit' if art.get('projection')=='orbit' else 'flow')
     from . import brand_cover,claim_audit
     from copy import deepcopy
     spatial=brand_cover.identity(s)
     cfg=draft.get('delivery') or {}
     proof=draft.get('proof',{})
     if proof:checked(proof['after']==digest(text),'审校后正文发生变化')
-    # Recheck older, already reviewed editions too. The proof of the original
-    # text stays intact, and the additional corrections are recorded separately.
     text=deepcopy(text)
     audit_delta=claim_audit.confirm(text,s,book)
     if audit_delta['corrected']:
         proof=dict(proof,renderAudit=audit_delta,originalAfter=digest(draft['text']),after=digest(text))
-    stamp=now()
+    stamp=draft['at']
     title=research_flow.VOLUMES[book]
     from . import field_layout,source_audit6,business_case as case
     audit=source_audit6.current(s)
@@ -696,7 +697,8 @@ def render(s,r,book,draft,preview=None):
     d['interpretations']=text.get('interpretations',{})
     d['scopeSummary']=proof.get('scopeAudit',{}).get('summary',{})
     rows=text['sections']
-    focus=cfg.get('pages',22)
+    quality_charts=[]
+    focus=cfg['pages']
     def compose():
         preflight.cover_candidates(b,d,art)
         opening(b,text,r)
@@ -704,7 +706,7 @@ def render(s,r,book,draft,preview=None):
         if d.get('whitepaper'):
             whitepaper.detail_page(b,d)
             if focus>=12:whitepaper.pair_page(b,d)
-        strategy=d['plan'] and bool(text.get('agenda')) and bool(r.get('workbenchVersion'))
+        strategy=d['plan'] and bool(text.get('agenda')) and bool(text.get('pilot'))
         from . import strategy_pages as sp
         if d['plan']:roadmap(b,text)
         if strategy:
@@ -718,19 +720,19 @@ def render(s,r,book,draft,preview=None):
             field_layout.pair_page(b,s)
             case.evidence_page(b,s,audit)
             field_layout.checks(b,audit)
-        order=['strategy','evidence','recall','special','behavior','roles'] if d['plan'] else ['behavior','recall','roles','special','evidence','strategy']
-        allowed=[k for k in order if k in r['keys'] and (k!='special' or d['pairs'])]
-        count=min(len(allowed),max(1,focus-6-len(rows)))
-        picks=[x for x in allowed if x in ('recall','roles','special')] if strategy else allowed[:count]
-        schedule=defaultdict(list)
-        for i,k in enumerate(picks):
-            schedule[round(i*len(rows)/len(picks))].append(k)
+        # Place a chart next to its argument, never substitute another research axis.
+        picks=[k for k in art['charts'] if k in r['keys'] and (k!='special' or d['pairs'])]
+        picks=picks[:max(1,focus-6-len(rows))]
+        quality_charts[:]=picks
         tags={item['key']:item['name'] for item in r['findings']}
+        shown=set()
         for i,row in enumerate(rows):
-            for k in schedule[i]:chart_page(b,r,k)
+            k=row['key']
+            if k in picks and k not in shown:
+                chart_page(b,r,k)
+                shown.add(k)
             size=sum(len(row[k]) for k in ('body','contrast','next'))
             chapter(b,local,row,tags[row['key']],i,size<710)
-        for k in schedule[len(rows)]:chart_page(b,r,k)
         if not d['plan']:roadmap(b,text)
         field_layout.pilot(b,text)
         if strategy:sp.acceptance(b,s,text)
@@ -747,8 +749,8 @@ def render(s,r,book,draft,preview=None):
     issues=assurance.evaluate(s,r,text,book) if r.get('workbenchVersion') else []
     checked(not issues,'成品核对未通过，'+ '、'.join(issues))
     from .visual_review import page_checks
-    quality=dict(aesthetics=page_checks(b,visual,b.critic,art.get('edition')),editorial=case.VERSION,industry=case.sectors(s),choice=draft.get('plan',{}).get('choice',{}),sourceDepth=case.evidence_summary(audit),coverTitle=b.subtitle,coverProofs=art.get('proofs',[]),regression=issues,pilot=text.get('pilot'),version=assurance.REV,visual=visual,evidence=evidence,checksHash=digest(audit['rows']),
+    quality=dict(charts=quality_charts,aesthetics=page_checks(b,visual,b.critic,art.get('edition')),editorial=case.VERSION,industry=case.sectors(s),choice=draft.get('plan',{}).get('choice',{}),sourceDepth=case.evidence_summary(audit),coverTitle=b.subtitle,coverProofs=art.get('proofs',[]),regression=issues,pilot=text.get('pilot'),version=assurance.REV,visual=visual,evidence=evidence,checksHash=digest(audit['rows']),
                  chosen=art.get('edition',''),candidates=art.get('candidates',{}),checks=len(audit['rows']))
-    return dict(quality=quality,pinned=pins,layout='research-v2',composition='feature-4',sourceAudit=audit,fieldDesign=s['manifests'][-1].get('fieldDesign'),delivery=cfg,title=title,at=stamp,research=r,article=text,
+    return dict(quality=quality,pinned=pins,composition='report-4a',sourceAudit=audit,fieldDesign=s['manifests'][-1].get('fieldDesign'),delivery=cfg,title=title,at=stamp,research=r,article=text,
                 artwork=art,proof=proof,stats=dict(first=r['first'],valid=r['valid'],repeat=r['repeat']),
                 evidence=dict(r['examples'],**text['evidence']),pages=len(b.pages),figures=b.fig),html,pdf

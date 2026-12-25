@@ -3,7 +3,8 @@ import os,re
 from . import vl_search as vl, inquiry as iq, research_agents as agents, study, standard, folio
 from .study import checked,digest,dump,now
 
-JOBS=vl.JOBS+('geoPlan','geoEditor','geoJudge','geoAnalyse','geoWrite','geoProof','geoArt','geoTaste','geoPrint','geoProbe')
+from . import report_pipeline as pipe
+JOBS=vl.JOBS+('geoPlan','geoJudge','geoAnalyse','geoProbe')+pipe.JOBS
 VOLUMES={'insight':'提问洞察报告','strategy':'GEO 总体策略报告'}
 BATCH=6
 
@@ -99,41 +100,20 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
         if s.get('v6') and b.get('workbenchStudy') and b.get('delivery') and not ref and not snapshot:
             from . import assurance
             p['adopted']=assurance.prior(s)
+        if volumes:p['reportModel']=pipe.preferred(w.G,s)
         jobs.extend(research_jobs(w,run,p))
         books=volumes or []
+    if action in ('geoResume','geoRun') and p.get('reportModel'):
+        for job in jobs:
+            if job['kind'] in ('geoPlan','geoAnalyse'):
+                job.update(model=p['reportModel'],reportMax=True)
     checked(live and isinstance(books,list) and all(isinstance(k,str) and k in VOLUMES for k in books)
             and len(books)==len(set(books)) and (books or jobs),'请选择要生成的报告')
     if books:
         checked(os.getenv('GEO_V3_REPORT','on')=='on' and folio.available(),'报告组件未就绪')
-        if full(s) and not s.get('v6'):
-            standard.records(s)
+        checked(any(a['kind']=='collect' for a in s['answers'].values()) and b.get('delivery'),'请从交付中心按当前研究范围编制')
         for book in books:
-            d=s.get('geoDrafts',{}).get(run+book,{})
-            if b.get('delivery'):
-                checked(not d.get('delivery') or d['delivery']==b['delivery'],
-                        '该分册已有未完成底稿，请沿用原参数续做或选择另一版研究')
-                if not d or d.get('delivery'):
-                    s.setdefault('geoDrafts',{}).setdefault(run+book,{})['delivery']=b['delivery']
-            if not d.get('text'):
-                if not d.get('plan'):
-                    jobs.append(w.make('geoEditor',run=run,book=book))
-                plan=d.get('plan',{})
-                if plan.get('retrieval',{}).get('method')!=retrieval:
-                    plan.pop('retrieval',None)
-                jobs.extend(vl.jobs(w,plan,retrieval,run=run,book=book))
-                jobs.append(w.make('geoWrite',run=run,book=book,retrieval=retrieval))
-            if s.get('v6') and not d.get('proof'):
-                jobs.append(w.make('geoProof',run=run,book=book))
-            if full(s) and not d.get('art'):
-                jobs.append(w.make('geoArt',run=run,book=book))
-            if b.get('workbenchStudy') and b.get('visualReview') and not d.get('visualVerdict'):
-                from .visual_review import enabled
-                checked(enabled(w.G),'视觉模型配置变化，请重新核对')
-                jobs.append(w.make('geoTaste',run=run,book=book,model=w.G.VISION_MODEL))
-    if books and b.get('delivery'):
-        for job in jobs:
-            if job['kind'] in ('geoEditor','geoWrite','geoProof','geoArt'):
-                job['model']=b['delivery']['judge' if job['kind'] in ('geoEditor','geoProof') else 'writer']
+            jobs.extend(pipe.enqueue(w,s,run,book,b['delivery']))
     if any(j['kind'] in ('geoVector','geoRerank') for j in jobs):
         checked(vl.default(w.G,s)!='off','百炼不可用，请检查配置或选择本地检索')
         if any(j['kind']=='geoVector' for j in jobs):
@@ -149,11 +129,12 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
         grant=w.uid('layout')
         s.update(status='queued',taskId=grant)
     for book in books:
-        s['cells'].append(w.make('geoPrint',run=run,book=book,grant=grant,local=True,model=''))
-
-
-def draft_key(j):
-    return j.get('coverDraft') or j['run']+j['book']
+        s['cells'].append(w.make('geoPrint',run=run,book=book,grant=grant,role='engine',local=True,model=''))
+        new={j['kind']:j['id'] for j in s['cells'] if j.get('grant')==grant and j.get('book')==book}
+        for old in s['cells']:
+            if (old.get('run')==run and old.get('book')==book and old['kind'] in new
+                    and not old.get('coverDraft') and not old.get('replaced') and old['state'] in ('blocked','failed')):
+                old['replaced']=new[old['kind']]
 
 
 def blocked(s,j):
@@ -170,20 +151,7 @@ def blocked(s,j):
         p=s.get('geoPending',{}).get(j['run'])
         return (not p or any(x['kind']=='geoJudge' and x['run']==j['run'] and x['state']!='done' for x in s['cells'])
                 or k=='geoAnalyse' and j['slot'] not in p['plans'])
-    if k in ('geoEditor','geoWrite','geoProof','geoArt','geoTaste','geoPrint'):
-        if not any(x['id']==j['run'] for x in s.get('researchRuns',[])):
-            return True
-        d=s.get('geoDrafts',{}).get(draft_key(j),{})
-        if k=='geoEditor':
-            return False
-        if k=='geoWrite':
-            return not d.get('plan')
-        if k=='geoTaste':return not d.get('art') or not d.get('proof')
-        if k=='geoPrint' and not d.get('visualVerdict') and any(x['kind']=='geoTaste' and x.get('grant')==j.get('grant') and x.get('book')==j.get('book') and x['state']!='done' for x in s.get('cells',[])):return True
-        if s.get('v6') and k in ('geoArt','geoPrint') and not d.get('proof'):
-            return True
-        return (not d.get('text') or k=='geoPrint' and full(s) and not d.get('art'))
-    return False
+    return pipe.blocked(s,j) if k in pipe.JOBS else False
 
 
 def units(keys,depth):
@@ -208,9 +176,8 @@ def research_jobs(w,run,p):
     return jobs
 
 
-def book_cost(s,run,book):
-    d=s.get('geoDrafts',{}).get(run+book,{})
-    return (0 if d.get('text') else 1+int(not d.get('plan')))+int(full(s) and not d.get('art'))+int(bool(s.get('v6')) and not d.get('proof'))
+def book_cost(s,run,book,visual=False):
+    return len(pipe.remaining(s.get('geoDrafts',{}).get(run+book,{}),visual))
 
 
 def safe(text,n=450):
@@ -246,13 +213,13 @@ def finish(s,j,p):
 
 
 def execute(g,s,j,log):
-    from . import research_book as rb
     k=j['kind']
-    if k in ('geoEditor','geoWrite','geoProof','geoArt','geoTaste','geoPrint'):
+    if k in pipe.JOBS:
         checked(os.getenv('GEO_V3_REPORT','on')=='on','报告已暂停')
     if k=='geoJudge':
         return iq.judge(g,s,j,log)
     if k in ('geoPlan','geoAnalyse'):
+        if j.get('reportMax'):log.update(reportMax=True)
         p=s['geoPending'][j['run']]
         r=iq.build(s,j['keys'],j['run'],p['focus'])
         r['snapshot']=p.get('snapshot')
@@ -267,26 +234,7 @@ def execute(g,s,j,log):
         a=study.answer(g,s,dict(j,kind='probe',qid=j['id']),log)
         a.update(source=r['id'],origin=j['origin'],gap=r['gaps'][j['gap']]['text'] if j['gap']>=0 else j['text'])
         return a
-    key=draft_key(j)
-    cfg=s.get('geoDrafts',{}).get(key,{}).get('delivery')
-    if cfg:
-        j=dict(j,delivery=cfg)
-    if k=='geoEditor':
-        return agents.make_plan(g,s,r,j,log,j['book'])
-    draft=s.get('geoDrafts',{}).get(key,{})
-    if k=='geoWrite':
-        return rb.write(g,s,r,j,log,draft['plan'])
-    if k=='geoProof':
-        from . import book_review
-        return book_review.review(g,s,r,j,draft['text'],log)
-    if k=='geoArt':
-        return rb.design(g,s,r,j,draft['text'],log)
-    if k=='geoTaste':
-        from . import visual_review
-        return visual_review.inspect(g,s,r,j,draft,log)
-    result=rb.render(s,r,j['book'],draft)
-    if j.get('coverDraft'):result[0]['reflowOf']=draft['sourceReport']
-    return result
+    return pipe.execute(g,s,r,j,log)
 
 
 def merge(w,c,s,j,result):
@@ -303,15 +251,8 @@ def merge(w,c,s,j,result):
         p['plans' if k=='geoPlan' else 'finished'][j['slot']]=result
         if len(p['finished'])==len(units(p['keys'],p['depth'])):
             finish(s,j,p)
-    elif k in ('geoEditor','geoWrite','geoProof','geoArt','geoTaste'):
-        d=s.setdefault('geoDrafts',{}).setdefault(draft_key(j),{})
-        if k=='geoProof':
-            d.update(text=result['text'],proof=result['proof'])
-            return
-        if k=='geoArt' and s.get('v6'):
-            from . import report_colors
-            report_colors.install(s,result.pop('colorOptions',[]),j.get('model'))
-        d[{'geoWrite':'text','geoArt':'art','geoEditor':'plan','geoTaste':'visualVerdict'}[k]]=result
+    elif k!='geoPrint':
+        pipe.accept(s,j,result)
     else:
         snap,html,pdf=result
         if snap.get('quality'):
@@ -326,14 +267,18 @@ def merge(w,c,s,j,result):
         s.setdefault('readings',[]).insert(0,dict(id=rid,name=s['brand']+' · '+snap['title'],standard=snap['title'],
             research=j['run'],coverEdition=snap.get('quality',{}).get('chosen'),coverage=snap['article'].get('coverage'),pdf=True,at=snap['at'],note='GEO 研究 · %d 个方向 · %d 页 · %d 幅正文图'%(
             len(snap['research']['keys']),snap['pages'],snap['figures'])))
+        if snap.get('pipeline'):
+            s['readings'][0]['note']+=' · 四角色 · '+snap['pipeline']['state']
         colorway=(snap.get('artwork') or {}).get('colorway')
         if (snap.get('artwork') or {}).get('reportStyle')=='whitepaper':
             s['readings'][0]['note']+=' · 白底研究版 · 行业封面'
         artwork=snap.get('artwork') or {}
         if artwork.get('plates'):
             winner=artwork['plates'][artwork['edition']]
+            s['readings'][0].update(book=j['book'],artSubjects=[winner['subject']])
             s['readings'][0]['note']+=' · AI 构图 · '+winner['name']
             rating=snap.get('quality',{}).get('aesthetics',{}).get('cover')
+            s['readings'][0]['industryMatch']=bool(rating and rating.get('matchedCues'))
             if not rating:
                 s['readings'][0]['note']+=' · 未经视觉评分'
             elif rating.get('matchedCues')==[]:
@@ -342,7 +287,7 @@ def merge(w,c,s,j,result):
         if snap.get('reflowOf'):
             s['readings'][0]['name']+=' · 排版修订'
         if j.get('coverDraft') or not snap.get('reflowOf'):
-            s.get('geoDrafts',{}).pop(draft_key(j),None)
+            s.get('geoDrafts',{}).pop(pipe.key(j),None)
 
 
 class _Preview:
@@ -351,7 +296,7 @@ class _Preview:
         return dict(kind=kind,**kw)
 
 
-def present(s,batches=0):
+def present(s,batches=0,visual=False):
     runs=s.pop('researchRuns',[])
     pending=s.pop('geoPending',{})
     matches=iq.matcher(s) if runs or pending else None
@@ -368,7 +313,7 @@ def present(s,batches=0):
                            len(vl.remaining(s.get('geoDrafts',{}).get(r['id']+v,{}).get('plan',{}),m))
                            for m in ('dense','hybrid','rerank')} for v in VOLUMES},
                    briefs={v:s.get('geoDrafts',{}).get(r['id']+v,{}).get('delivery') for v in VOLUMES},
-                   costs={v:book_cost(s,r['id'],v) for v in VOLUMES},coverage=r.get('coverage',[]),depth=r.get('depth'),
+                   costs={v:book_cost(s,r['id'],v,visual) for v in VOLUMES},coverage=r.get('coverage',[]),depth=r.get('depth'),
                    **{k:r[k] for k in ('focus','findings','gaps','notes','valid','first','repeat')}) for r in reversed(runs)])
     s.pop('geoDrafts',None)
     s['geoExtras']=[{k:x[k] for k in ('id','source','question','model','gap','at','origin')} for x in s.get('geoExtras',[])]

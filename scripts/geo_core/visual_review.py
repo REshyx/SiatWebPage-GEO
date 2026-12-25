@@ -90,16 +90,19 @@ def apply_adjustments(verdict,keys,content):
 
 
 def inspect(g,s,r,j,draft,log):
-    from . import studio_layout
+    from .report_pipeline import Engine
     snapshots={}
     try:
-        proof,_,pdf=studio_layout.render(s,r,j['book'],draft,preview=snapshots)
+        proof,_,pdf=Engine.render(s,r,j['book'],draft,preview=snapshots)
         pages=proof['pages']
         dense=max(range(3,pages-1),key=lambda i:proof['quality']['aesthetics']['pages'][i]['characters'] if '附录' not in proof['quality']['aesthetics']['pages'][i]['section'] else -1)
         indices=list(dict.fromkeys([2,dense,max(3,pages-5),max(3,pages//2)]))[:3]
         return compare(g,j,draft,log,snapshots,pdf,indices)
     except Exception as exc:
         # A degraded audit remains visible and cannot earn a pass.
+        log['visualError']=type(exc).__name__
+        if isinstance(exc,ValueError) or str(exc).startswith('HTTP '):
+            log['visualError']+=' '+str(exc).split(':')[0][:90]
         return dict(state='unavailable',model=j.get('model'),error=type(exc).__name__,scores={})
 
 def recognition(art,verdict):
@@ -134,7 +137,11 @@ def compare(g,j,draft,log,snapshots,pdf,indices):
     payload=dict(model=j['model'],messages=[dict(role='user',content=[dict(type='text',text=text),
          dict(type='image_url',image_url={'url':'data:image/jpeg;base64,'+base64.b64encode(stream).decode()})])],temperature=.1,max_tokens=1400)
     log.update(phase='visualReview',proofHash=hashlib.sha256(stream).hexdigest())
-    result=g.provider_post(g.LLM_BASE+'/chat/completions',g.LLM_KEY,payload,timeout=110)
+    from . import report_pipeline as pipe
+    if j['model']==pipe.FLASH:
+        result=pipe.request(g,payload,log)
+    else:
+        result=g.provider_post(g.LLM_BASE+'/chat/completions',g.LLM_KEY,payload,timeout=110)
     content=result['choices'][0]['message']['content']
     log.update(usage=result.get('usage'),raw=content)
     verdict=apply_adjustments(ballots(content,keys),keys,content)

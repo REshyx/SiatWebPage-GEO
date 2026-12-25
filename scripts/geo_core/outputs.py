@@ -11,7 +11,8 @@ def catalog(c,s):
           "SELECT id,json_extract(snapshot,'$.title'),json_extract(snapshot,'$.layout'),"
           "json_extract(snapshot,'$.edition'),json_type(snapshot,'$.products'),json_extract(snapshot,'$.reflowOf') "
           "FROM reports WHERE project_id=? ORDER BY rowid DESC",(s['id'],)):
-        volume=layout=='research-v2'
+        from .report_pipeline import LAYOUT
+        volume=layout==LAYOUT
         label=title or ('专项诊断' if lab else '综合报告' if edition else '提问洞察')
         if volume:label+=' · 研究分册'
         if parent:label+=' · 排版修订'

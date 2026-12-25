@@ -47,12 +47,14 @@ def dossier(b,s,t,audit):
     codes={r['code'] for r in d['first'] if any(x['question']==r['qid']for x in t.get('agenda',[]))}
     rows=[x for x in audit['rows'] if x['level']!='无关']
     rows.sort(key=lambda x:(x['code'] not in codes,not x.get('located'),x['level']=='待核'))
+    if not rows:
+        b.need(104)
+        b.sub('对外表述的证据边界')
+        b.para('本轮没有可用来逐句核对上述说法的原网页记录。回答附带的链接只作查找线索。请按表中顺序向负责人索取原件，确认主体、日期和适用范围后再对外使用。',11.4,18.4)
+        return
     p=case.evidence_summary(audit)
     b.section_start('对外表述','哪些依据能用于当前决策')
     b.lead('本轮有 %d 组可逐句比对，其中 %d 组在回答里标出了引用位置。进一步要求两侧写出品牌全名且支持该句后，剩余 %d 组。'%(len(audit['rows']),p['direct'],p['supported']))
-    if not rows:
-        b.sub('尚无可采用的双边原句')
-        b.para('先按投入次序表索取原件，逐条登记主体、对象、有效期与适用范围。原件未齐时只保留核实问题。')
     for x in rows[:3]:
         y=b.y
         ok=x.get('located') and x.get('scopeCheck')=='双边提到本品牌' and x['level']=='支持'

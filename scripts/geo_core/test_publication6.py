@@ -45,18 +45,20 @@ class Publishing(TestCase):
         self.step(0)
         s=self.read()
         jobs=[j for j in s['cells'] if j.get('grant')==s['taskId']]
-        self.assertEqual([j['kind'] for j in jobs],['geoPlan','geoAnalyse','geoEditor','geoWrite','geoProof','geoArt','geoPrint'])
+        self.assertEqual([j['kind'] for j in jobs],['geoPlan','geoAnalyse','geoEditor','geoWrite','geoArt','geoProof','geoPrint'])
         self.assertEqual({j['book'] for j in jobs if 'book' in j},{'insight'})
         self.assertEqual(s['grants'][-1]['cap'],6)
         self.assertTrue(s['grants'][-1]['selection'])
 
-    def test_separate_steps(self):
+    def test_one_plan_for_two_volumes(self):
         self.wave()
         briefing.direct(w,self.p,'生成一份提问洞察报告和一份总体策略报告','chat','mock','')
         plan=self.view()['plans'][-1]
-        self.assertEqual([x['book'] for x in plan['steps']],['insight','strategy'])
+        self.assertEqual(len(plan['steps']),1)
+        self.assertEqual(plan['steps'][0]['books'],['insight','strategy'])
         self.assertEqual(plan['chain'],[])
-        self.assertEqual(plan['preview']['publication']['books'],['insight'])
+        self.assertEqual(plan['preview']['publication']['books'],['insight','strategy'])
+        self.assertEqual(plan['preview']['calls'],10)
 
     def test_choice(self):
         self.assertFalse(book_graphics.choice(dict(text='哪家比较好',named=True)))
@@ -67,7 +69,7 @@ class Publishing(TestCase):
 
     def test_no_publish_before_review(self):
         s=dict(v6=True,answers={'A':dict(kind='collect')},researchRuns=[dict(id='test')],
-               geoDrafts={'teststrategy':dict(text={'ready':True},art={'ready':True})})
+               geoDrafts={'teststrategy':dict(plan={'ready':True},text={'ready':True},art={'ready':True})})
         self.assertTrue(research_flow.blocked(s,dict(kind='geoPrint',book='strategy',run='test')))
         self.assertEqual(research_flow.book_cost(s,'test','strategy'),1)
         s['geoDrafts']['teststrategy']['proof']={'after':'hash'}

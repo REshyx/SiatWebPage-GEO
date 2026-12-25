@@ -50,7 +50,8 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
   function retrievalMenu(id){
     const v=stage().inquiry.index;
     if(!v?.enabled||v.warning)return note(v?.warning||'百炼不可用，当前仅使用本地检索。');
-    return menu(id,'语义增强（每份取证计划）',opt('rerank','混合召回 + Rerank · 加 2 次',true)+opt('dense','向量召回 · 加 1 次')+opt('hybrid','混合召回 · 加 1 次')+opt('off','只用本地检索'));
+    const local=id==='iqStdRetrieval'&&!!stage().publicationFlow?.creative;
+    return menu(id,'语义增强（每份取证计划）',opt('rerank','混合召回 + Rerank · 加 2 次',!local)+opt('dense','向量召回 · 加 1 次')+opt('hybrid','混合召回 · 加 1 次')+opt('off','只用本地检索',local));
   }
   function receipt(x){
     if(!x?.final)return '';
@@ -170,7 +171,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     return '<details id="iq-preset"><summary>调整研究方向和标注方式</summary>'+
       items.map(([k,[title]])=>tick('iqStd'+k,title)).join('')+
       menu('iqStdMode','角色标注',opt('review','按所选方向补标')+opt('analyse','只用已有标注，未标注时不判断推荐率'))+
-      depthMenu('iqStdDepth')+retrievalMenu('iqStdRetrieval')+field('iqStdFocus','研究问题（选填）')+note('采集、复测共 144 次，联合研判 2 次或分方向各 2 次，双册取证、写作与视觉设计共 6 次。补标最多 24 次。')+'</details>';
+      depthMenu('iqStdDepth')+retrievalMenu('iqStdRetrieval')+field('iqStdFocus','研究问题（选填）')+note('采集、复测共 144 次，联合研判 2 次或分方向各 2 次，双册编制共 '+(stage().publicationFlow?.vision?10:8)+' 次。补标最多 24 次。')+'</details>';
   }
   function launch(){
     const info=stage().inquiry,keys=pick(info.modules,'iqStd'),mode=val('iqStdMode');
@@ -178,7 +179,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     const depth=val('iqStdDepth')||'joint';
     const retrieval=retrievalChoice('iqStdRetrieval'),units=depth==='deep'?keys.length:1;
     const reserve=retrieval==='off'?0:info.index.reserve;
-    return {keys,mode,depth,retrieval,focus:val('iqStdFocus'),calls:150+2*units+(needs?Math.ceil(144/info.batch):0)+reserve+extra(retrieval)*(units+2)};
+    return {keys,mode,depth,retrieval,focus:val('iqStdFocus'),calls:144+(stage().publicationFlow?.vision?10:8)+2*units+(needs?Math.ceil(144/info.batch):0)+reserve+extra(retrieval)*(units+2)};
   }
   function update(){
     const settings=document.getElementById('iq-preset');

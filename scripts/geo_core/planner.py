@@ -12,10 +12,10 @@ STEPS={
     'sourceStudy':('信源研究','evidence'), 'snapshotCreate':('冻结监测快照','monitor'),
     'publishBooks':('编制研究分册','editions'), 'report':('生成本地数据报告','editions'), 'brandStudy':('品牌研究','brand'),
     'competeStudy':('竞争研究','roles'), 'strategyRun':('优化策略','strategy'),
-    'researchTask':('组合研究','inquiry'), 'deliveryBuild':('首报写作与独立审读','editions'),
+    'researchTask':('组合研究','inquiry'),
     'content':('保存待核图文草稿','library'),'special':('生成专项实验方案','special')}
 INSTRUCTION="""
-委托生成正式提问洞察、搜索洞察、GEO 总体策略报告或双册时，计划最后一步只用 publishBooks，books 指定 insight 或 strategy 或两者。已有完整采集直接使用这一项。无首答则先计划仿真、保存题单与单独确认采集。deliveryBuild 仅供明确要求的简短首报，report 仅供本地计数。
+委托生成正式提问洞察、搜索洞察、GEO 总体策略报告或双册时，计划最后一步只用 publishBooks，books 指定 insight 或 strategy 或两者。已有完整采集直接使用这一项。无首答则先计划仿真、保存题单与单独确认采集。简短首报也用 publishBooks，report 仅供本地计数。
 你可以读取已有证据、解释计数差异、提出可逐步确认的项目计划。明确要求做研究、出题、采集或报告时调用 plan_project。
 复用已有材料与原答，围绕本次目标选择必要步骤。用户明确只读时不要提出写入，不访问外部网站，不执行任何操作。
 指定问题按原文登记 manual。仿真使用 questions、simSave。只要看题时到题单即止。要采集才列 start。
@@ -66,9 +66,8 @@ def propose(w,p,args,chat,model,message,selection=''):
                   texts=texts,use=args.get('use','指定'),count=count,index=0,state='待确认',history=[],profile=s['profileRev'])
         if 'publishBooks' in actions:
             steps=[r for r in plan['steps'] if r['action']!='publishBooks']
-            for book in books:
-                steps.append(dict(action='publishBooks',book=book,page='editions',state='待确认',
-                                  title='生成'+briefing.flow.VOLUMES[book]))
+            steps.append(dict(action='publishBooks',book=books[0],books=books,page='editions',state='待确认',
+                              title='生成'+'和'.join(briefing.flow.VOLUMES[b] for b in books)))
             plan['steps']=steps
         if 'start' in actions and not set(actions[:actions.index('start')])&{'manual','simSave'}:
             if s['manifests'] and not s['manifests'][-1].get('started'):
@@ -103,22 +102,19 @@ def payload(w,s,plan):
         e=w.ps.collection_preview(s,collection.plan(s,plan['manifest']))
         args.update(manifest=e['manifest'],calls=e['calls'],seal=e['seal'],confirmed=True)
     elif a in ('demandStudy','recallStudy','sourceStudy','review','snapshotCreate','report','countEvidence',
-              'brandStudy','competeStudy','researchTask','strategyRun','deliveryBuild','publishBooks','special','content'):
+              'brandStudy','competeStudy','researchTask','strategyRun','publishBooks','special','content'):
         selected=scope.define(s,dict(batches={plan['wave']:'primary'},originalProfile=True)) if plan.get('wave') else scope.current(s)
         ids=selected['groups']['primary'] if selected else []
         if not ids and a not in ('content','brandStudy'):
             return None
         args['evidenceSeal']=(selected or {}).get('id','')
         if a=='publishBooks':
-            books=plan.get('commission',{}).get('books') or [step['book']]
+            books=plan.get('commission',{}).get('books') or step['books']
             return briefing.brief(w,s,dict(plan,books=books),selected)
         if a=='researchTask':
             args.update(module='roles+evidence',mode='local',confirmed=True,focus=plan['goal'][:300])
         elif a=='strategyRun':
             args.update(module='strategy',refs={},goal=plan['goal'])
-        elif a=='deliveryBuild':
-            args.update(kind='edition',mode='first',topics=['query','find','identity'],calls=2,confirmed=True,
-                        pages=9,writer=s['models'][0],judge=s['models'][1],retrieval='off',focus=plan['goal'][:240])
         elif a=='content':
             args.update(action='planCopy',title=plan['goal'][:75])
         elif a=='special':
@@ -147,7 +143,7 @@ def products(s):
     return dict(manual=[m['id'] for m in s['manifests'] if not m.get('started')],
         simSave=[m['id'] for m in s['manifests'] if m.get('simulation') and not m.get('started')],
         start=[m['id'] for m in s['manifests'] if w_complete(s,m)],report=take('reports'),
-        publishBooks=take('readings'),deliveryBuild=[x['id'] for x in s.get('editions',[]) if x.get('review')]+take('reports'),
+        publishBooks=take('readings'),
         countEvidence=take('counts'),brandStudy=take('brandStudies'),competeStudy=take('competitions'),
         recallStudy=take('recallStudies'),demandStudy=take('demandRuns'),sourceStudy=take('sourceStudies'),
         strategyRun=[k for k,v in s.get('blackboard',{}).get('versions',{}).items() if v['module']=='strategy' and v['state']=='已完成'],
@@ -185,8 +181,6 @@ def sync(s):
                     step['state']=plan['state']='需处理'
                     plan.pop('approval',None)
                     continue
-            if step['action']=='deliveryBuild':
-                step['outputs']=list(dict.fromkeys(x['edition'] for x in jobs))
             finish(plan,step)
 
 
@@ -212,7 +206,7 @@ def preview(w,s,plan):
 
 
 AUTO={'review','countEvidence','brandStudy','demandStudy','recallStudy','competeStudy','sourceStudy',
-      'researchTask','strategyRun','snapshotCreate','report','deliveryBuild'}
+      'researchTask','strategyRun','snapshotCreate','report'}
 
 
 def series(w,s,plan):
@@ -223,12 +217,13 @@ def series(w,s,plan):
         data=preview(w,s,dict(plan,index=i))
         if not data:break
         rows.append(dict(position=i,title=row['title'],**data))
-        if row['action'] in ('review','deliveryBuild'):break
+        if row['action']=='review':break
     return rows
 
 
 def choices(s,step):
     if step['action']=='publishBooks':
+        if len(step.get('books',[]))!=1:return []
         title=briefing.flow.VOLUMES[step['book']].replace(' ','')
         return [x['id'] for x in s.get('readings',[]) if x.get('standard','').replace(' ','')==title]
     return products(s).get(step['action'],[])

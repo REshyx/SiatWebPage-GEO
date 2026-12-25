@@ -76,9 +76,9 @@ class Unified(TestCase):
         self.cmd('deliveryResearch',module='combine')
         r=deepcopy(s['researchRuns'][0])
         with patch.object(folio,'available',return_value=True):
-            self.cmd(kind='volumes',books=['strategy'],run=r['id'],calls=2)
+            self.cmd(kind='volumes',books=['strategy'],run=r['id'],calls=4)
         self.assertEqual(s['researchRuns'][0],r)
-        self.assertEqual([j['model'] for j in s['cells'][-3:-1]],s['models'][:2][::-1])
+        self.assertEqual([j['model'] for j in s['cells'][-5:-1]],[s['models'][0]]*3+[s['models'][1]])
         self.assertEqual(s['cells'][-1]['kind'],'geoPrint')
 
     def strategy(self,pages):

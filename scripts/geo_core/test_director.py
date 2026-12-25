@@ -43,7 +43,7 @@ class StandardCommission(unittest.TestCase):
         self.finish()
         self.finish()
         s=self.s
-        self.assertEqual([r['reserved'] for r in s['grants']],[120,24,32])
+        self.assertEqual([r['reserved'] for r in s['grants']],[120,24,34])
         self.assertEqual(s['cells'][-1]['kind'],'geoPrint')
         self.assertTrue(d.rf.blocked(s,s['cells'][-1]))
         for book in ('insight','strategy'):
@@ -58,10 +58,24 @@ class StandardCommission(unittest.TestCase):
         self.launch(keys=['behavior','evidence'],cap=d.BASE_CALLS)
         self.finish()
         self.finish()
-        self.assertEqual([r['reserved'] for r in self.s['grants']],[120,24,8])
+        self.assertEqual([r['reserved'] for r in self.s['grants']],[120,24,10])
         job=next(j for j in self.s['cells'] if j['kind']=='geoAnalyse')
         self.assertEqual(job['keys'],['behavior','evidence'])
         self.assertFalse(any(j['kind']=='geoJudge' for j in self.s['cells']))
+
+    def test_flash_max_standard_pair(self):
+        self.s['models'][0]=d.rf.pipe.FLASH
+        self.g.model_route=lambda m: {}
+        self.g.DASHSCOPE_KEY='stub'
+        with patch.object(w,'G',self.g):
+            self.launch(cap=d.CALLS+2)
+            self.finish()
+            self.finish()
+        self.assertEqual(self.s['standardFlow']['retrieval'],'off')
+        jobs=[j for j in self.s['cells'] if j['kind'] in d.rf.pipe.JOBS and not j.get('local')]
+        self.assertEqual(len(jobs),10)
+        self.assertTrue(all(j['model']==d.rf.pipe.FLASH for j in jobs))
+        self.assertTrue(all(j['reportMax'] for j in self.s['cells'] if j['kind'] in ('geoPlan','geoAnalyse')))
 
     def test_default_rerank(self):
         self.g.DASHSCOPE_KEY='stub'
@@ -72,7 +86,7 @@ class StandardCommission(unittest.TestCase):
             self.finish()
             self.finish()
         self.assertEqual(self.s['standardFlow']['retrieval'],'rerank')
-        self.assertEqual([r['reserved'] for r in self.s['grants']],[120,24,39])
+        self.assertEqual([r['reserved'] for r in self.s['grants']],[120,24,41])
         for kind,n in [('geoIndex',1),('geoVector',3),('geoRerank',3)]:
             self.assertEqual(sum(j['kind']==kind for j in self.s['cells']),n)
         first=next(j for j in self.s['cells'] if j['kind']=='geoJudge')
@@ -84,7 +98,7 @@ class StandardCommission(unittest.TestCase):
         self.finish()
         self.finish()
         self.assertEqual(self.s['standardFlow']['retrieval'],'off')
-        self.assertEqual(self.s['grants'][-1]['reserved'],32)
+        self.assertEqual(self.s['grants'][-1]['reserved'],34)
 
     def test_stop(self):
         self.launch()

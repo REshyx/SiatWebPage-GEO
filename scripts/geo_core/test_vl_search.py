@@ -103,10 +103,10 @@ class Search(unittest.TestCase):
         run=s['researchRuns'][0]['id']
         with patch.object(flow.folio,'available',return_value=True):
             w.change(self.c,None,s,dict(action='deliveryBuild',kind='volumes',writer=s['models'][0],judge=s['models'][-1],
-                                        pages=20,confirmed=True,retrieval='rerank',run=run,books=['insight'],calls=4))
-        a,v,r,end=s['cells'][-5:-1]
+                                        pages=20,confirmed=True,retrieval='rerank',run=run,books=['insight'],calls=6))
+        a,v,r,end=s['cells'][-7:-3]
         self.assertEqual(end['kind'],'geoWrite')
-        with patch.object(study,'ask',return_value=dict(plans=[dict(key='insight',hypothesis='核对需求',semanticQuery='取衣',queries=[dict(op='read',code='E01')])])):
+        with patch.object(study,'ask',return_value=dict(editorial=dict(reader='读者',thesis='调查需求',visual='取衣过程',order=['behavior'],aims={'behavior':'如何决策'}),plans=[dict(key='insight',hypothesis='核对需求',semanticQuery='取衣',queries=[dict(op='read',code='E01')])])):
             self.complete(a)
         self.complete(v)
         self.assertTrue(flow.blocked(s,end))

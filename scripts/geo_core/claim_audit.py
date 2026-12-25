@@ -154,7 +154,13 @@ def interviews(items,qmap,s):
                 ('请回忆上次涉及“%s”的选择。从开始询问到定下来，中间发生了什么？哪一步影响最大？','若实际决定早于资料查询，就要核实当时是否已有固定选择。'),
                 ('上次遇到“%s”这类需求时，您最后是怎么决定的？有没有当时看过的说明或记录？','若实际记录和回忆不同，先按时间顺序核对哪些信息在决定之前就能看到。')]
             a,d=questions[i%3]
-            x.update(action=a%topic.replace(s['brand'],'这项服务'),decision=d)
+            question=a%topic.replace(s['brand'],'这项服务')
+            if topic in ('指定问题','指定','求推荐','其他','购买','比较','核实'):
+                question=[
+                    '回想上次寻找类似选项，您从哪里开始找？当时先看了哪些条件，最后留下了哪些备选？',
+                    '您当时是怎么确认对方说的就是您要找的对象的？有没有需要再核对的地方？',
+                    '您最后拿哪些选项做了比较？哪些符合当时的用途，哪些没有进入下一轮？'][i%3]
+            x.update(action=question,decision=d)
         actions.add(x['action']);decisions.add(x['decision'])
 
 def prompt(book):
