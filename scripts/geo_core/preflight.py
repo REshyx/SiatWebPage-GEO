@@ -64,7 +64,15 @@ def cover_candidates(b,d,art):
             score=voted_score(score,critic,position,name==getattr(b,'otherEdition',None))
         elif name==getattr(b,'otherEdition',None):penalty+=.15
         proofs.append((score-penalty,proof,gallery))
-    _,win,gallery=max(proofs,key=lambda v:v[0])
+    # Among intact proofs, prefer a legible portrayal of the actual offering.
+    scores=getattr(b,'critic',{}).get('scores',{})
+    def priority(entry):
+        score,candidate,_=entry
+        grade=scores.get(candidate['edition'],{})
+        fit=grade.get('subjectFit')
+        ready=fit=='core' and min(grade.get(k,0) for k in ('identity','clarity','contrast','balance'))>=7 and score>0
+        return (ready,fit!='incidental' and score>0,score)
+    _,win,gallery=max(proofs,key=priority)
     art.update(edition=win['edition'],projection=win['projection'],paper=win['paper'],
                proofs=[dict(style=a['edition'],projection=a['projection'],score=round(n,2)) for n,a,g in proofs])
     if art.get('plates'):

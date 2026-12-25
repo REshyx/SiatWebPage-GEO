@@ -278,7 +278,7 @@ def merge(w,c,s,j,result):
             s['readings'][0].update(book=j['book'],artSubjects=[winner['subject']])
             s['readings'][0]['note']+=' · AI 构图 · '+winner['name']
             rating=snap.get('quality',{}).get('aesthetics',{}).get('cover')
-            s['readings'][0]['industryMatch']=bool(rating and rating.get('identity',0)>=7)
+            s['readings'][0]['industryMatch']=bool(rating and rating.get('identity',0)>=7 and rating.get('subjectFit','core')=='core')
             if not rating:
                 s['readings'][0]['note']+=' · 未经视觉评分'
             elif not s['readings'][0]['industryMatch']:

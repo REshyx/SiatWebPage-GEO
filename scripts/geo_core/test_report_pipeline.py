@@ -91,10 +91,13 @@ class Contract(unittest.TestCase):
 
     def test_design_falls_back_to_editor_order_without_an_extra_call(self):
         from . import vector_plate as vp
-        from .test_whitepaper import GenerativePlate
+        from .test_cover_field import specimen
+        from .test_design_subject import definition
+        response=dict(commission=definition(),palette=['224433','985223','436678','179976'],
+                      plates=[specimen(x='%d*t'%n) for n in (160,180,200)])
         j=dict(editorial=sample(),book='insight',model=rp.FLASH)
         s=dict(answers={},brand='新品牌',brief='纸张制备')
-        with patch.object(study,'ask',return_value=GenerativePlate().specs()) as ask:
+        with patch.object(study,'ask',return_value=response) as ask:
             a=vp.design(None,s,j,{k:[v,[]] for k,v in sample()['aims'].items()},{})
         self.assertEqual(a['charts'],sample()['order'])
         self.assertEqual(a['chartSource'],'editor')
