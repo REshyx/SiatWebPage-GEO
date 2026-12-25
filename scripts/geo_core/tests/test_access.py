@@ -237,6 +237,16 @@ class AccountTest(unittest.TestCase):
             self.assertEqual(tuple(c.execute('SELECT * FROM users').fetchone()),
                              ('old',1,b'salt',b'verifier',0,0))
 
+    def test_read_only_agent_directory(self):
+        self.call('agents', status=401)
+        cookie = self.login('owner')
+        data, _ = self.call('agents', cookie)
+        by_id = {row['id']: row for row in data['agents']}
+        self.assertIn('geoArt', by_id['reports.design']['jobs'])
+        for row in by_id.values():
+            self.assertEqual(set(row), {'id', 'name', 'version', 'revision', 'output', 'evaluation', 'jobs'})
+        self.call('agents', cookie, body={}, status=404)
+
     def test_session(self):
         self.call('projects', status=401)
         self.call('projects', body=dict(name='no'), status=401)

@@ -1,10 +1,12 @@
 """One conversation owner per turn. Independent, bounded, read-only model reviews."""
 import json
 from time import monotonic
+from ..agents import routes
 
 DEFAULT='deepseek/deepseek-flash'
 LIMIT=2
-ROLES=('证据复核','反例检查','需求分析','独立研判')
+CONSULTANTS = {s.name: s.id for s in routes.AGENTS.values() if s.id.startswith('consult.')}
+ROLES = tuple(CONSULTANTS)
 
 def catalog(rows):
     return [dict(id=r['id'],label=r['label'],tier=r['tier'],provider=r['provider']) for r in rows]
@@ -97,7 +99,9 @@ class Desk:
             self.g.log.warning('consultation failed %s %s',target,type(exc).__name__)
         item['ms']=round((monotonic()-start)*1000)
         self.emit('consult',dict(model=self.primary,item=dict(item)))
-        return json.dumps(item,ensure_ascii=False)
+        result = json.dumps(item,ensure_ascii=False)
+        item['agent'] = routes.identity(CONSULTANTS[role])
+        return result
 
 
 class Handbook:

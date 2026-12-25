@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import monitor, project_store as ps, study as f
+from .agents import routes
 from .capture import rolling, sampling, standard
 from .capture.planning import plan_batches
 from .design import cover, graphics
@@ -631,6 +632,8 @@ def next_queue(s):
 
 def dispatch(c,s,batch):
     for cell in batch:
+        # An attempt has its own definition snapshot. A retry may run a newer revision.
+        cell.pop('agent', None)
         cell.update(state='running',at=now(),attempt=uid('try'))
     s['status']='running'
     save(c,s,'派发 · '+batch[0]['kind']+' · '+str(len(batch))+' 个请求')
@@ -820,6 +823,8 @@ def settle(sid,s,j):
             job['ms']=log.get('ms',0)
         if j['kind'] in vl.JOBS:
             job.update(ms=log.get('ms'),yuan=log.get('yuan'))
+        if 'agent' in log:
+            job['agent'] = log['agent']
         c.execute('INSERT INTO attempts VALUES(?,?,?)',(j['attempt'],sid,dump(log)))
         if error:
             job.update(state='failed',error=error)
@@ -839,61 +844,46 @@ def settle(sid,s,j):
         save(c,live,('失败 · '+error if error else '完成')+' · '+job['kind']+' '+f.short(job['model']))
 
 
+# Adapters keep the existing provider and workspace signatures. Attribute lookup
+# stays late so that tests, retries and optional dependencies use the live module.
+_MODEL_HANDLERS = {
+    'commission': ps.planner.commission, 'board': board, 'source': source_study,
+    'competition': competition, 'recall': recall, 'demand': demand, 'brand': br,
+    'methods': methods, 'flow': rf, 'standard': standard, 'feature': feature,
+    'edition': ed, 'lab': lab,
+}
+_WORKSPACE_HANDLERS = {
+    'press': press, 'monitor': monitor, 'retrieval': vl, 'graphics': graphics, 'cover': cover,
+}
+
+
 def execute(s,j,log):
-    k=j['kind']
-    if k in ps.planner.commission.JOBS:return ps.planner.commission.execute(G,s,j,log)
-    if k in press.JOBS:
-        return press.execute(sys.modules[__name__],s,j,log)
-    if k in board.JOBS:
-        return board.execute(G,s,j,log)
-    if k in source_study.JOBS:
-        return source_study.execute(G,s,j,log)
-    if k in competition.JOBS:
-        return competition.execute(G,s,j,log)
-    if k in recall.JOBS:
-        return recall.execute(G,s,j,log)
-    if k in demand.JOBS:
-        return demand.execute(G,s,j,log)
-    if k in br.JOBS:
-        return br.execute(G,s,j,log)
-    if k==monitor.JOB:
-        return monitor.execute(sys.modules[__name__],s,j,log)
-    if k=='pageCheck':
+    k = j['kind']
+    handler = routes.begin(j, log)
+    if handler in _MODEL_HANDLERS:
+        return _MODEL_HANDLERS[handler].execute(G,s,j,log)
+    if handler in _WORKSPACE_HANDLERS:
+        return _WORKSPACE_HANDLERS[handler].execute(sys.modules[__name__],s,j,log)
+    if handler == 'check':
         page=lab.read_page(G,j)
         body=page.pop('text','')
         i=body.find(j['needle'])
         return dict(op='page',id=j['id'],target=j['target'],needle=j['needle'],match=i>=0 if body else None,
                     excerpt=body[max(0,i-80):i+160] if i>=0 else '',**page)
-    if k in methods.JOBS:
-        return methods.execute(G,s,j,log)
-    if k in rf.JOBS:
-        return vl.execute(sys.modules[__name__],s,j,log) if k in vl.JOBS else rf.execute(G,s,j,log)
-    if k in standard.JOBS:
-        return standard.execute(G,s,j,log)
-    if k==graphics.JOB:
-        return graphics.execute(sys.modules[__name__],s,j,log)
-    if k==cover.JOB:
-        return cover.execute(sys.modules[__name__],s,j,log)
-    if k in feature.STEPS:
-        return feature.execute(G,s,j,log)
-    if k in ed.JOBS:
-        return ed.execute(G,s,j,log)
-    if k in lab.TYPES:
-        return lab.execute(G,s,j,log)
-    if k=='recommendColors':
+    if handler == 'colors':
         from .design import report_colors
         return report_colors.recommend(G,s,j,log)
-    if k=='discover':
+    if handler == 'discover':
         return f.discover(G,s,log)
-    if k=='signal':
+    if handler == 'signal':
         return f.signal(j['channel'],s['brand'])
-    if s.get('questionSkill') and k in ('qScope','generate','classify','qAudit','qReview'):
+    if handler == 'questions' and s.get('questionSkill'):
         return qs.run(G,s,j,log)
     if k=='generate':
         return f.generate(G,s,j['model'],log)
     if k=='classify':
         return f.classify(G,s,log)
-    if k in OBS:
+    if handler == 'answer':
         if s.get('v6'):
             mid=j.get('manifest') or s['answers'][j['parent']]['batchId']
             s=dict(s,manifests=[next(m for m in s['manifests'] if m['id']==mid)])
@@ -903,9 +893,9 @@ def execute(s,j,log):
             r['alternate']=j['alternate']
             return r
         return f.answer(G,s,j,log)
-    if k=='review':
+    if handler == 'review':
         return f.review(G,s,j['ids'],log)
-    if k=='report':
+    if handler == 'summary':
         from .reports import publication
         return publication.compose(s,(G,log))
     raise ValueError('未知任务')

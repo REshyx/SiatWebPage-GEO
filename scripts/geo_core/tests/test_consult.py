@@ -106,4 +106,6 @@ class Conversation(TestCase):
             self.assertEqual(rows[1]['model'],owner)
             self.assertEqual(rows[1]['chapters'],[4])
             self.assertEqual(rows[1]['consultations'][0]['model'],other)
+            self.assertEqual(rows[1]['agentRef']['id'], 'desk.primary')
+            self.assertEqual(rows[1]['consultations'][0]['agent']['id'], 'consult.counter')
             self.assertEqual(g.prior_messages(rows)[1],dict(role='assistant',content='只算提及。'))

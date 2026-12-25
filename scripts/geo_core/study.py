@@ -86,6 +86,8 @@ def ask(g, model, prompt, limit, temperature, log):
         dict(role='user', content=prompt)], temperature=temperature, max_tokens=limit, stream=False)
     from .reports import report_pipeline as pipe
     log['prompt']=prompt
+    if 'agent' in log:
+        log.update(agentModel=model, agentPromptHash=digest(payload['messages']))
     if model==pipe.FLASH and (log.get('pipeline')==pipe.VERSION or log.get('reportMax')):
         data=pipe.request(g,payload,log)
     else:

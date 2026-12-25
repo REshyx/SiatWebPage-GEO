@@ -6,16 +6,10 @@ from ..capture import standard
 from ..study import checked,digest,dump,short
 from ..evidence.evidence_store import Store, FIELDS, FLAGS
 
-ROLES={
- 'behavior':'结合业务范围与项目材料，说明哪类服务对象在什么场景遇到什么决策问题。按题号对照用户记录、任务、业务优先级和模拟覆盖。人群推断须标为假设。没有可比来源与样本分母时，将常见程度列为未知，不得用题单频次或模型重复作答代替用户需求。',
- 'recall':'分开未点名选购、点名核实，检查同题跨模型差异。区分全名、提及、候选、明确推荐和不可判定。',
- 'roles':'识别与品牌同题出现的替代对象、被比较的维度、事实误差和身份混淆。核对其他主体是否真的被建议。',
- 'evidence':'追溯引用位置、来源集中与独立性，检查陈述和登记事实的关系。链接、原页可读和支持主张分开。',
- 'special':'逐对检查首答和复测的条件、角色与来源，联系已有实验，区分问法效应和自然变化。条件不一致只能描述。',
- 'strategy':'把已观察的障碍和可能原因分开，找可反驳假设，设计可落地的内容试点、业务验收与停止条件。'
-}
-EDITORS={'insight':'解释跨平台和跨情境的用户选择差异，提出最有解释力的假设并主动寻找推翻它的证据。',
-         'strategy':'检验不同研究方向的矛盾，按证据强弱安排优先级和可逆试验。说明为何先做、如何验收、何时放弃。'}
+from ..agents import catalog, routes
+
+ROLES = {key: routes.AGENTS['direction.' + key].responsibility for key in catalog.DIRECTIONS}
+EDITORS = catalog.EDITORS
 MAX_CHARS={'plan':30000,'research':30000,'editor':61000}
 MAX_OUTPUT={'plan':2300,'research':5400,'editor':14800}
 PROTOCOL="""根据全量索引自主调用只读工具。输出 JSON，唯一顶层键 plans，每个职责恰好一个计划。在首项计划内加入 semanticQuery 字段，写一个能直接检索原答的具体中文问题，覆盖本轮关键假设，不超过八十字。

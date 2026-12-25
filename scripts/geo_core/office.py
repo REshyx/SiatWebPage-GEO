@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from http.cookies import SimpleCookie
 from . import workspace as w
+from .agents import routes
 from .study import ask, checked, digest, dump, now, signal
 
 SCHEMA="""
@@ -195,6 +196,7 @@ def execute(t,j,log):
         return r
     checked(bound() and j['cap']==bound(),'费用条件变化')
     if t['kind']=='suggest':
+        log['agent'] = routes.identity('team.suggest')
         prompt='提出一个能通过同题三模型比较的具体消费者问题。返回 {"question":"一句自然原问","why":"为什么值得核验、什么结果会改变判断及停止条件"}。不虚构需求。行业背景：'+dump([t['area'],t['industry'],t['seed'],t['question']])
         x=ask(w.G,j['name'],prompt,550,0.3,log)
         return dict(question=text(x['question'],240),why=text(x['why'],320))
@@ -269,6 +271,8 @@ def dispatch():
         unit=get(t['jobs'],j['id'])
         if unit['state']=='running':
             unit.update(**patch,ended=now(),usage=log.get('usage'))
+            if 'agent' in log:
+                unit['agent'] = log['agent']
             complete(t)
             if t['state']=='done' and s['budget'].get('auto') and scope(t,s['budget']):
                 next_study(s,t)

@@ -8,6 +8,9 @@
 
 ## 开发入口
 
+[Agent 定义与运行记录](docs/Agent定义.md)收录了工作台、仿真、判读、研究和报告等业务的角色入口。可在 scripts 目录执行 `python3 -m geo_core.agents` 导出当前定义与队列绑定，不读取项目或部署配置。
+
+
 先看[源码导航](docs/源码导航.md)，从十个分区找到前端、命令、后端、存储和测试。旧路径见[文件迁移表](docs/源码索引.md)，跨模块修改前查[导入关系](docs/模块依赖.md)。[回归与部署说明](docs/工程回归.md)记录了完整测试环境与整理基线。
 
 根目录保留单页入口、app.js、style.css 和图片。分区脚本与样式在 ui/，按 index.html 中的顺序加载。Python 业务包和离线测试分别位于 scripts/geo_core/ 下的业务子目录和 tests/，包内路径由 paths.py 集中定位。

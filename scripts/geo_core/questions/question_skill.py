@@ -1,13 +1,14 @@
 """Opt-in pre-collection question research. No answer, search or report calls."""
 from ..paths import SKILLS
+from ..agents import catalog
 import re
 from .. import study as f
 
 MODE = 'research-v1'
 OLD = 'natural-v1'
 EXTRA = 3
-STEPS = ('scope','generate','classify','audit','review')
-SOURCE = SKILLS / 'question-research/SKILL.md'
+STEPS = tuple(row[0] for row in catalog.QUESTION_STEPS.values())
+SOURCE = SKILLS / catalog.QUESTION_SKILL / 'SKILL.md'
 
 
 def mode(b):

@@ -1,23 +1,15 @@
 """Publication contract. Research supplies a sealed run, never a report draft.
 One editorial plan feeds two independent agents. The reviewer owns both passes.
 """
+from ..agents import catalog, routes
 from ..study import checked, digest, now
 
 VERSION='report-4a-v1'
 LAYOUT='report-4a'
 FLASH='deepseek/deepseek-flash'
-ROLES={'editor':'总编','content':'内容','design':'设计','review':'审核'}
-# Execution records are tasks, not agents. Design and review have distinct passes.
-STEPS={
-    'geoEditor':('editor','plan',()),
-    'geoWrite':('content','text',('plan',)),
-    'geoArt':('design','art',('plan',)),
-    'geoProof':('review','proof',('text','art')),
-    'geoRevise':('design','revision',('art','text','proof')),
-    'geoCompare':('design','selection',('art','text','proof','revision')),
-    'geoTaste':('review','visualVerdict',('proof','art','text')),
-    'geoPrint':('engine','output',('plan','proof','art','text')),
-}
+STEPS = catalog.REPORT_STEPS
+ROLES = {role: routes.AGENTS['reports.' + role].name
+         for role, _, _ in STEPS.values() if role != 'engine'}
 JOBS=tuple(STEPS)
 ITERATION=('geoRevise','geoCompare')
 
@@ -222,6 +214,7 @@ def execute(g,s,r,j,log):
     if role=='engine':
         return Engine.render(s,r,j['book'],d)
     checked(j['model']==d['route']['vision' if k=='geoTaste' else role],'调用模型与编制方案不符')
+    log['agent'] = routes.identity(routes.JOBS[k].role)
     return AGENTS[role].run(g,s,r,dict(j,delivery=d['delivery']),d,log)
 
 

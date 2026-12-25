@@ -17,6 +17,7 @@ import socket
 import sqlite3
 import sys
 import uuid
+from geo_core.agents import routes as agent_routes
 from geo_core.capture import native_sources as ns
 from geo_core import config, access
 from geo_core.evidence import observations as obs
@@ -699,7 +700,7 @@ def _source_caption_worker(project: Path, name: str) -> None:
     if not caption:
         source_index_set(project, name, status="empty", note="没识别出文字，可以补一句说明")
         return
-    source_index_set(project, name, caption=caption, status="ok", note="已自动识别图片内容")
+    source_index_set(project, name, caption=caption, agent=agent_routes.identity('sources.caption'), status="ok", note="已自动识别图片内容")
 
 
 def read_agent(project: Path) -> str:
@@ -2586,6 +2587,7 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, effort: str
             return dict(model=model,ok=True,rounds=0,reply=content,shown=content)
     meta = read_meta(project)
     tools = ProjectTools(snap, meta, session.bank if session else None, project, model)
+    desk.agent = agent_routes.identity('desk.primary')
     manual=desk.manual
     msgs: list[dict] = [{"role": "system", "content": system_prompt(model)+"\n"+desk.instruction()+
         "顾问询问工作台操作、控件或本系统概念时，请用 read_manual 核对最新操作。回答说清入口、操作与下一步，手册示例不能当作当前项目数据。"}]
@@ -2610,7 +2612,9 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, effort: str
             emit("status", {"model": model, "text": f"第 {rounds} 轮"})
             reads = [t for t in READ_TOOLS if session.creative.get('web') is not False
                      or t['function']['name'] not in ('web_search','fetch_url')]
-            offered = reads + desk.tools() + manual.tools() + workspace_api.ps.planner.tools() + (studio.tools() if assignment and len(session.creations)<4 else [])
+            offered = agent_routes.chat_tools(
+                reads, desk.tools(), manual.tools(), workspace_api.ps.planner.tools(),
+                studio.tools() if assignment and len(session.creations)<4 else [])
             payload = {
                 "model": model,
                 "temperature": 0.3,
@@ -2656,7 +2660,9 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, effort: str
                 name = tc.get("name") or ""
                 args = parse_args(tc.get("arguments") or "")
                 emit("tool", {"model": model, "name": name, "path": args.get("path") or args.get("url") or args.get("query") or ""})
-                if name in ('plan_project','research_status'):
+                if name not in {t['function']['name'] for t in offered}:
+                    result = '本轮未开放该工具，请使用当前授权范围内的工具。'
+                elif name in ('plan_project','research_status'):
                     try:
                         if name=='plan_project':
                             if not hasattr(session,'proposal'):
@@ -2675,6 +2681,7 @@ def run_model(model: str, project: Path, snap: dict, user_text: str, effort: str
                 elif name == 'content_draft' and assignment:
                     try:
                         result = studio.propose(sys.modules[__name__],project,assignment,session,args,model)
+                        desk.agent['creative'] = agent_routes.identity('studio.draft')
                         emit('creation',dict(model=model,item=session.creations[-1]))
                     except (ValueError,TypeError,KeyError,FileNotFoundError) as exc:
                         result = workspace_api.dump(dict(error=str(exc)[:150] if isinstance(exc,ValueError) else '请核对草稿字段'))
@@ -2757,6 +2764,8 @@ def normalize_messages(raw) -> list[dict]:
             think = str(item.get("think") or "")[:8000]
             if think:
                 row["think"] = think
+            if isinstance(item.get("agentRef"), dict):
+                row["agentRef"] = item["agentRef"]
             if isinstance(item.get("consultations"),list):
                 row["consultations"]=item["consultations"][:consult.LIMIT]
             if isinstance(item.get("creations"),list):
@@ -3073,6 +3082,8 @@ def append_chat(project: Path, cid: str, message: str, results: list[dict], turn
             row["turnId"] = turn_id
         if item.get("ok") is False:
             row["failed"] = True
+        if item.get("agentRef"):
+            row["agentRef"] = item["agentRef"]
         if item.get("creations"):
             row["creations"]=item["creations"]
         if item.get("chapters"):
@@ -5016,6 +5027,8 @@ def run_round(project: Path, message: str, primary: str, effort: str, history: l
         })
         desk = consult.Desk(sys.modules[__name__],primary,mode,emit)
         response = run_model(primary,project,snap,message,effort,history,emit,session,desk)
+        if getattr(desk, 'agent', None):
+            response['agentRef'] = desk.agent
         if session.creations:
             response['creations']=session.creations
         if desk.log:
@@ -5583,6 +5596,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, dict(ok=True, user=self.server.access.identity(access.cookie(self.headers))))
         if parts != ["health"] and not self._authorize(parts):
             return
+        if parts == ["agents"]:
+            return self._json(200, dict(ok=True, agents=agent_routes.directory()))
         if parts == ["accounts"]:
             try:
                 return self._json(200, dict(ok=True, accounts=self.server.access.accounts(self.session)))

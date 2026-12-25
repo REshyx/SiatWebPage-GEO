@@ -48,11 +48,23 @@ class QuestionStudy(TestCase):
         self.assertFalse(self.load()['cells'])
         self.cmd('questions',questionMode=qs.MODE,count=5,calls=7)
         s=self.work(bad=True)
+        failed = s['cells'][-1]['attempt']
+        self.assertEqual(s['cells'][-1]['agent']['id'], 'questions.review')
         self.assertEqual([j['state'] for j in s['cells']],['done']*6+['failed'])
         with self.assertRaises(ValueError):
             self.cmd('preview',base=6,diagnostic=1)
         self.cmd('retry',ids=[s['cells'][-1]['id']],calls=1)
         s=self.work()
+        import json
+        with w.db() as c:
+            attempts = {key: json.loads(value) for key,value in c.execute(
+                'SELECT id, detail FROM attempts WHERE project_id=?', (self.sid,))}
+        last = s['cells'][-1]['attempt']
+        self.assertNotEqual(failed, last)
+        self.assertEqual(len(attempts), 8)
+        for attempt in (failed, last):
+            self.assertEqual(attempts[attempt]['agent']['id'], 'questions.review')
+            self.assertEqual(attempts[attempt]['skillHash'], s['questionSkill']['hash'])
         self.assertEqual(len(s['raw']),15)
         self.assertEqual(len(s['pool']),16)
         self.assertEqual(qs.excluded(s),{'D01','B01'})

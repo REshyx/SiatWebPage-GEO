@@ -592,7 +592,7 @@
   function log(){
     const used=s.cells.filter(x=>x.attempt&&!x.local);
     return card('授权与用量',esc('阶段限额 '+(s.callLimit||240)+' 次　已发 '+used.length+' 次　待发 '+s.cells.filter(x=>x.state==='queued'&&!x.local).length+' 次　已返回用量 '+used.reduce((sum,x)=>sum+(x.usage?.total_tokens||0),0)+' tokens')+note('按外部请求次数授权，包含公开联想和失败尝试。供应商未返回的用量及费用待账单核对。')+
-      used.slice().reverse().map(x=>'<div class="st-line">'+esc([tasks[x.kind],x.qid,short(x.model)||x.channel,status[x.state],x.usage?.tool_usage_details?.doubao_app?.ai_search?'助手联网 '+x.usage.tool_usage_details.doubao_app.ai_search+' 次':'',x.usage?.total_tokens?x.usage.total_tokens+' tokens':'',x.error].filter(Boolean).join(' · '))+note(x.at+'　'+x.attempt)+'</div>').join(''))+
+      used.slice().reverse().map(x=>'<div class="st-line">'+esc([tasks[x.kind],x.agent?.name&&('Agent · '+x.agent.name+' v'+x.agent.version),x.qid,short(x.model)||x.channel,status[x.state],x.usage?.tool_usage_details?.doubao_app?.ai_search?'助手联网 '+x.usage.tool_usage_details.doubao_app.ai_search+' 次':'',x.usage?.total_tokens?x.usage.total_tokens+' tokens':'',x.error].filter(Boolean).join(' · '))+note(x.at+'　'+x.attempt)+'</div>').join(''))+
       card('操作记录',s.events.slice().reverse().map(x=>'<p>'+esc(x.at.slice(11,19)+' UTC　'+x.text)+'</p>').join(''));
   }
   function pageFailures(){

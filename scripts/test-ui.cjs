@@ -637,3 +637,38 @@ test('V6 report desk gives each title its own brief, price and history',async t=
   assert.equal(sent.at(-1).b.autoResearch,true);
   assert.equal(sent.at(-1).b.calls,6);
 });
+
+
+test('Research log keeps old records and renders the role saved on the attempt',async t=>{
+  const w=page(t), sent=[];
+  w.HTMLElement.prototype.scrollIntoView=noop;
+  w.HTMLDialogElement.prototype.show=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  const stage={id:'S',brand:'甲',rev:1,goal:'测试',cells:[],events:[],answers:{},canStandard:true,raw:[],
+    editions:[],attachments:[],pool:[],manifests:[],signals:[],proposedQuestions:[{topic:'设备',intent:'求推荐',text:'家用设备有哪些选择？',repeat:true}]};
+  w.GeoAccess={request:async (url,init)=>{
+    if(init.body)sent.push(JSON.parse(init.body));
+    return {ok:true,json:async()=>({ok:true,stage:init.body?'S':stage})};
+  }};
+  w.GeoOverview={filterAnswers:noop,offline:noop};
+  w.GeoHome={draw:noop,active:noop};
+  w.Guide={title:()=>''};
+  w.SpecialStudy=w.EditionStudy=w.MethodStudy=w.ContentStudio=()=>({reset:noop,canLeave:()=>true});
+  for(const file of ['research-ui','monitor','brand-study','demand','recall','competition','source-study','blackboard','mission'])w.eval(read(file+'.js'));
+  w.eval(read('suite.js'));
+  w.eval(read('delivery.js'));
+  w.eval(read('study.js'));
+  await w.Study.openProject('P');
+  w.Suite.draw(stage,'P');
+  stage.inquiry={modules:{behavior:['提问洞察']},judgeKeys:['behavior'],batch:6,index:{enabled:false},runs:[]};
+  const doc=w.document;
+  stage.cells.push({kind:'collect',attempt:'history',at:'before',model:'qwen/q',state:'done'},
+    {kind:'geoArt',attempt:'current',at:'after',model:'deepseek/d',state:'done',
+     agent:{name:'设计<样张>',version:3}});
+  await w.Study.open('log');
+  const log=doc.querySelector('#st-scroll');
+  assert.match(log.textContent,/history/);
+  assert.match(log.textContent,/Agent · 设计<样张> v3/);
+  assert.doesNotMatch(log.textContent,/undefined/);
+  assert.equal(sent.length,0);
+});
