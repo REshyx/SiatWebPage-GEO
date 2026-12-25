@@ -25,6 +25,10 @@ def voted_score(base,critic,position,sibling):
 
 def select_style(art,projection,plan,source,loop):
     if not art.get('palette'):return dict(art,projection=projection,paper=art.get('paper','light'))
+    if art.get('colorway'):
+        # Score compositions only. A proof must not replace the chosen colours.
+        return dict(art,projection=projection,edition='mineral' if projection=='flow' else 'linen',
+                    candidates=dict(mineral=9 if projection=='flow' else 8,linen=9 if projection=='orbit' else 8,nocturne=7))
     preferred=('nocturne' if plan else 'linen') if loop and not source else 'mineral' if source else ''
     scores={}
     for name,(paper,bg,ink,warm,cool,palette) in STYLES.items():
@@ -51,7 +55,7 @@ def cover_candidates(b,d,art):
         else:
             if name!=art['edition'] and not hasattr(b,'proof_capture'):
                 layout='orbit' if layout=='flow' else 'flow'
-            proof=dict(art,projection=layout,paper=STYLES[name][0],edition=name,palette=art['palette'])
+            proof=dict(art,projection=layout,paper=art['paper'] if art.get('colorway') else STYLES[name][0],edition=name,palette=art['palette'])
         gallery=type(b)(b.brand,b.title,b.subtitle,b.date,b.edition,b.series)
         vg.cover(gallery,d,proof)
         ops=gallery.pages[0][1]

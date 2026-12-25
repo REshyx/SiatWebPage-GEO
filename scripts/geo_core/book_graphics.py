@@ -86,9 +86,10 @@ def scene(s,art,plan):
     if art['projection']=='orbit' and not plan:second=tone(colors[2],.36,.47)
     if sum(abs(a-b) for a,b in zip(bytes.fromhex(primary),bytes.fromhex(second)))<115:
         second='97462D' if int(primary[0:2],16)<100 else '236861'
+    if art.get('colorway'):primary,second=colors[:2]
     ink=mix(primary,'16161F',.68)
     return dict(first=allrows,records=records,groups=groups,platforms=platforms,primary=primary,secondary=second,
-                third=tone(colors[2],.38,.38),fourth=tone(colors[3],.42,.46),ink=ink,muted=mix(primary,'66646B',.78),
+                third=colors[2] if art.get('colorway') else tone(colors[2],.38,.38),fourth=colors[3] if art.get('colorway') else tone(colors[3],.42,.46),ink=ink,muted=mix(primary,'66646B',.78),
                 line=mix(primary,'FFFFFF',.8),pale=mix(primary,'FFFFFF',.94),plan=plan,pairs=pairs,literalPairs=literalPairs)
 
 def wave(art,z,u):
@@ -116,7 +117,10 @@ def cover(b,d,art):
     ink='FCF9F0' if night else d['ink']
     accent=tone(ac,.72,.86) if night else ac
     cool=tone(pc,.74,.52) if night else pc
-    if art.get('edition')=='nocturne':
+    swatch=art.get('coverColors')
+    if swatch:
+        paper,ink,accent,cool,night=(swatch[k] for k in ('paper','ink','accent','field','dark'))
+    elif art.get('edition')=='nocturne':
         paper,ink,accent,cool='0B2343','FCFBF6','FFAB54','64D8EC'
     elif art.get('edition')=='mineral':
         paper,ink,accent,cool='F8F7EF','103D3E','B55221','1F706E'
@@ -162,7 +166,9 @@ def cover(b,d,art):
                 width=(.40 if night else .49)+(.33 if night else .47)*(.5+.5*cos(tau*5*t+9*u))
                 outer.append((cx+x*(radius+width),cy+y*(radius+width)))
             color=mix(tone(d['third'],.68,.71),tone(pc,.71,.65),u) if night else mix(tone(art['palette'][0],.38,.42),tone(ac,.38,.5),u)
-            if art.get('edition')=='nocturne':
+            if swatch:
+                color=mix(cool,swatch['aux'],.5+.5*cos(7*u+.42))
+            elif art.get('edition')=='nocturne':
                 color=mix('5AA4FF','59FBFA',.5+.5*cos(7*u+.42))
                 color=mix(color,'C4F5FF',.24*u)
             b.polygon(pts+outer[::-1],mix(paper,color,.54+.42*u) if k%18 else mix(paper,ink,.72))
@@ -191,6 +197,7 @@ def cover(b,d,art):
             if art.get('edition')=='mineral':
                 color=mix('489C91','073847' if plan else '103C44',u**.8 if plan else u)
             if night:color=mix('63B7CD','DAF0F4',u)
+            if swatch:color=mix(swatch['aux'],cool,u) if not plan else mix(cool,ink,.68*u)
             b.polygon(pts+[(x,y+.56+.61*u) for x,y in pts[::-1]],mix(paper,color,.57+.43*u))
     for i,chunk in enumerate(bins):
         a=i*tau/count-tau/4

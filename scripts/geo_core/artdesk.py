@@ -73,9 +73,15 @@ def design(g,s,j,data,log):
         skill+="""
 请独立创作两册各自的视觉语言。结合产品形态、工艺和数据形状决定轮廓。用 projection 选择环状坐标 orbit 或连续地形 flow，按企业选择，不因实体有圆形部件就固定选择环形。
 profile 是整体轮廓，grain 是细微变化，线条随深度连续流动，正余弦角度按度。选择有意图的四色关系，第一色是主墨色，第二色与之冷暖对照，第三、四色用于连续变化。避免高饱和亮蓝与统一默认方案。
-决定投影时首先判断业务最具辨识度的形态。产品源头的地貌、水体、地层及路径适合横向延展，用 flow。设备的旋转动作、织物循环与回流适合 orbit。不要让外包装形状支配设计。让主色和对比色有清楚的色相距离。优先让复杂旋转曲面用深底，地形曲面用浅底。
+决定投影时首先判断业务最具辨识度的形态。产品源头的地貌、水体、地层及路径适合横向延展，用 flow。设备的旋转动作、织物循环与回流适合 orbit。不要让外包装形状支配设计。让主色和对比色有清楚的色相距离。用品牌与场景决定底色，不按图形或分册预设明暗。
 另外输出 paper 为 light 或 dark，caption 为二十字内视觉所表达的业务问题。每题的数据将由程序从每份首答重新计算。"""
-        skill+=('本次是分析决策的策略专刊，建议深色纸面配明亮的冷暖层次。' if strategy else '本次是提问洞察，建议温暖浅色纸面与清晰深墨。')
+        from . import report_colors
+        active=report_colors.current(s)
+        if active:
+            brief['colorway']=active
+            skill+='优先遵循项目选定的 colorway，palette 按 colors 原顺序输出，封面底色按本册对应的 papers 决定。'
+        else:
+            skill+=report_colors.PROMPT.replace('与 brief 等字段并列的','与 palette 并列的')+'令 palette 与首套 colors 一致。'
         brief.update(topics=list(dict.fromkeys(x['topic'] for x in data.values()))[:20],
                      questions=len(set(x['qid'] for x in data.values())),first=len(data),
                      named=sum(x['named'] for x in data.values()),mentions=sum(x['hit'] for x in data.values()))
@@ -86,9 +92,10 @@ profile 是整体轮廓，grain 是细微变化，线条随深度连续流动，
             brief['spatial']=spatial
             skill+='本项目以商业空间为视觉主体。绘制楼层与动线示意，按项目确定配色。不要把资料中的商圈名写成项目名，示意图不得作为实测平面图。'
     log.update(skill='report-graphics',skillHash=digest(skill),coverSkillHash=digest(direction))
-    obj=ask(g,j['model'],skill+'\n本次数据\n'+dump(brief)+'\n信息密度要高。每一处视觉强调都应有对应的证据。',2400,.58,log)
+    obj=ask(g,j['model'],skill+'\n本次数据\n'+dump(brief)+'\n信息密度要高。每一处视觉强调都应有对应的证据。',3250 if s.get('v6') and not active else 2400,.58,log)
     art=surface.validate(obj,brief)
     if s.get('v6'):
+        if not active:art['colorOptions']=report_colors.proposals(obj)
         art.update(paper='dark' if obj.get('paper')=='dark' else 'light',caption=str(obj.get('caption') or '')[:28])
     art.update(skill=log['skill'],skillHash=log['skillHash'],coverSkillHash=log['coverSkillHash'],
                model=j['model'],used=['cover','topics'],protocol='surface-v1')

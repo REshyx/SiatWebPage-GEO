@@ -73,7 +73,7 @@ def decode_response(text,discovery=False):
         tail=body[pos:].strip()
         if tail.startswith(','):tail='{'+tail[1:]
         second=json.loads(tail)
-        if not isinstance(second,dict) or set(second)!={'industry'} or not isinstance(second['industry'],list):raise
+        if not isinstance(second,dict) or set(second)-{'industry','colorways'} or not isinstance(second.get('industry'),list):raise
         return dict(first,**second)
 
 
@@ -109,9 +109,16 @@ def discover(g,s,log):
 只输出一个完整的 JSON 对象，四个键必须并列，不要分段。形状如下
 {"brief":"面向生成模型的简述，约二百字","lines":[{"name":"业务","basis":"资料依据或待核","uncertain":"需核查"}],"gaps":["研究空白"],"industry":[{"buyer":"","occasion":"","unit":"","criterion":"","record":"","alternative":"","falsifier":"","basis":""}]}。
 输入\n'''
-    obj = ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump(info),3100,.2,log)
+    suggest=s.get('v6') and not s.get('reportColors',{}).get('options')
+    if suggest:
+        from . import report_colors
+        prompt=prompt.replace('四个键必须并列','五个键必须并列').removesuffix('输入\n')+report_colors.PROMPT+'\n输入\n'
+    obj = ask(g,g.DEFAULT_PLATFORMS[0],prompt+dump(info),3950 if suggest else 3100,.2,log)
     checked(isinstance(obj.get('brief'),str) and obj['brief'].strip(),'简述缺失')
     fields={}
+    if suggest:
+        options=report_colors.proposals(obj)
+        if options:fields['colorOptions']=options
     if s.get('v6'):
         fields.update(decisionContexts=case.sector(obj,info),contextProfile=digest([s.get(k) for k in ('brand','products','sourceHash','region')]+[obj['brief'][:800]]))
     return dict(**fields,brief=obj['brief'][:800], lines=[{k:str(r.get(k,''))[:180] for k in ('name','basis','uncertain')}

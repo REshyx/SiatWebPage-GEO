@@ -302,6 +302,9 @@ def merge(w,c,s,j,result):
         if k=='geoProof':
             d.update(text=result['text'],proof=result['proof'])
             return
+        if k=='geoArt' and s.get('v6'):
+            from . import report_colors
+            report_colors.install(s,result.pop('colorOptions',[]),j.get('model'))
         d[{'geoWrite':'text','geoArt':'art','geoEditor':'plan','geoTaste':'visualVerdict'}[k]]=result
     else:
         snap,html,pdf=result
@@ -317,6 +320,8 @@ def merge(w,c,s,j,result):
         s.setdefault('readings',[]).insert(0,dict(id=rid,name=s['brand']+' · '+snap['title'],standard=snap['title'],
             research=j['run'],coverEdition=snap.get('quality',{}).get('chosen'),coverage=snap['article'].get('coverage'),pdf=True,at=snap['at'],note='GEO 研究 · %d 个方向 · %d 页 · %d 幅正文图'%(
             len(snap['research']['keys']),snap['pages'],snap['figures'])))
+        colorway=(snap.get('artwork') or {}).get('colorway')
+        if colorway:s['readings'][0]['note']+=' · '+colorway['name']
         if snap.get('reflowOf'):
             s['readings'][0]['name']+=' · 排版修订'
         else:

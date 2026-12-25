@@ -630,7 +630,9 @@ def appendix(b,d):
 
 def render(s,r,book,draft,preview=None):
     text=draft['text']
-    art=vg.composition(draft['art'],book=='strategy',(s.get('products') or '')+' '+(s.get('brief') or ''))
+    from . import report_colors
+    art=report_colors.bind(s,draft['art'],book=='strategy')
+    art=vg.composition(art,book=='strategy',(s.get('products') or '')+' '+(s.get('brief') or ''))
     from . import brand_cover,claim_audit
     from copy import deepcopy
     art=brand_cover.prepare(art,brand_cover.identity(s),book=='strategy')

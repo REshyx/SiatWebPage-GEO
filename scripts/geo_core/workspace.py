@@ -866,6 +866,9 @@ def execute(s,j,log):
         return ed.execute(G,s,j,log)
     if k in lab.TYPES:
         return lab.execute(G,s,j,log)
+    if k=='recommendColors':
+        from . import report_colors
+        return report_colors.recommend(G,s,j,log)
     if k=='discover':
         return f.discover(G,s,log)
     if k=='signal':
@@ -941,7 +944,13 @@ def merge(c,s,j,r):
         qs.merge(s,kind,r)
         if kind=='qReview':
             simulation.reconcile(s)
+    elif kind=='recommendColors':
+        from . import report_colors
+        report_colors.install(s,r,j['model'],True)
     elif kind=='discover':
+        from . import report_colors
+        options=r.pop('colorOptions',[])
+        report_colors.install(s,options,G.DEFAULT_PLATFORMS[0])
         s.update(r)
     elif kind=='signal':
         s['signals'].append(r)

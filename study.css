@@ -141,3 +141,22 @@
 :is(#iq-panel,#iq-explorer) th{background:#32837411}
 :is(#iq-panel,#iq-explorer) .iq-raw{white-space:pre-wrap;font:inherit;overflow-wrap:anywhere}
 :is(#iq-panel,#iq-explorer) select{max-width:100%}
+/* Project colour settings */
+#study .rc{margin:14px 0;padding:18px;border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:12px;line-height:1.55}
+#study .rc-head,#study .rc-item>header,#study .rc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#study .rc h3,#study .rc p{margin:0}
+#study .rc>p{margin:6px 0 10px}
+#study .rc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px;margin:14px 0}
+#study .rc-item{display:flex;flex-direction:column;padding:13px;gap:10px;min-width:0;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:9px}
+#study .rc-item>header{position:static;background:none;padding:0;height:auto;min-height:0;box-shadow:none;border:0;justify-content:space-between}
+#study .rc-active{box-shadow:inset 0 0 0 1.5px currentColor}
+#study .rc-item p{font-size:13px;flex:1;overflow-wrap:anywhere}
+#study .rc-item>strong{font-size:13px;text-align:center;padding:6px}
+#study .rc-duo,#study .rc-strip{display:flex;gap:3px;border-radius:5px;overflow:hidden}
+#study .rc-duo span{flex:1;font-weight:600;font-size:12px;padding:15px 5px;white-space:nowrap;text-align:center}
+#study .rc-strip span{flex:1;height:15px}
+#study .rc-custom{margin:12px 0}
+#study .rc-custom>div{display:flex;flex-wrap:wrap;gap:14px;margin:10px 0}
+#study .rc-custom label{display:grid;gap:4px;margin:0;font-size:12px}
+#study .rc-custom input[type=color]{width:86px;height:35px;cursor:pointer;padding:1px}
+#study .rc-custom code{font-size:12px}

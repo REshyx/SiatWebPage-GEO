@@ -294,7 +294,17 @@ def command(w,c,p,s,b):
                          note='选题草稿，发布前核验企业事实与适用范围。'))
     elif a=='selectEvidence':
         scope.select(c,s,b)
+    elif a=='chooseColors':
+        from . import report_colors
+        report_colors.choose(s,b)
+    elif a=='recommendColors':
+        checked(b.get('calls')==1 and s['mode']=='live','请确认一次模型推荐')
+        w.authorize(s,b,[w.make('recommendColors')])
     elif a=='profile':
+        from . import report_colors
+        def context():
+            return [s.get(k) or '' for k in ('brand','products','brief','matter','goal','region','store','sourceHash')]
+        before=context()
         checked(b.get('profileRev')==s['profileRev'],'品牌资料已更新')
         s.update(w.documents(p,b))
         for k in ('brand','goal','region','exclude','brief','store','matter','counter','products','competitors'):
@@ -302,6 +312,10 @@ def command(w,c,p,s,b):
         s['brief']=s['brief'] or s['brand']
         s['aliases']=list(dict.fromkeys(x.strip() for x in re.split('[、，,]',w.suite.line(b,'aliases',300)) if x.strip()))
         s['profileRev']+=1
+        if before!=context():report_colors.changed(s)
+        if b.get('recommendColors') is True:
+            checked(b.get('calls')==1 and s['mode']=='live','请确认一次模型推荐')
+            w.authorize(s,b,[w.make('recommendColors')])
     elif a=='manual':
         m=manual(w,s,b)
         s['manifests'].append(m)

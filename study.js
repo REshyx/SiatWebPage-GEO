@@ -27,7 +27,7 @@
   const search=v=>({ai_search:'豆包助手 · 有检索轨迹',ai_search_unconfirmed:'豆包助手 · 未确认检索',native:'有检索轨迹',unconfirmed:'未确认检索',none:'未检索',tools:'工具检索'})[v]||v;
   const channel=a=>a.provider==='doubao_app.ai_search'?'豆包助手联网':a.provider==='ark_web_search_options'?'豆包原搜索':short(a.model);
   const names={create:'项目',scope:'业务发现',pool:'提问',sample:'选题与采集',answer:'回答分析',report:'首报',special:'专项研究',editions:'报告与交付',methods:'方法与工具',log:'记录'};
-  const tasks={pressPlan:'总编取证',pressRead:'分章研读',pressProof:'逐章编校',pressPolish:'交付终校',pressEdit:'跨章核查',pressPrint:'总策略排版',boardRead:'研究 · 交叉研判',strategyDesign:'优化 · 实验设计',sourceRead:'信源 · 读取原页',sourceJudge:'信源 · 逐句核验',competeRead:'竞争 · 原答判读',competePage:'竞争 · 核对原页',recallRead:'召回 · 原答判读',recallExplain:'召回 · 情境对照',demandMap:'提问 · 需求归组',demandAudit:'提问 · 补题复核',brandSearch:'品牌公开检索',brandPage:'品牌原页核对',brandRead:'品牌诊断',snapshotRead:'快照判读',geoIndex:'回答向量化',geoVector:'语义检索',geoRerank:'候选重排',geoPlan:'研究取证计划',geoEditor:'总编复查计划',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoProof:'逐章核对原答与修订',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
+  const tasks={recommendColors:'报告配色推荐',pressPlan:'总编取证',pressRead:'分章研读',pressProof:'逐章编校',pressPolish:'交付终校',pressEdit:'跨章核查',pressPrint:'总策略排版',boardRead:'研究 · 交叉研判',strategyDesign:'优化 · 实验设计',sourceRead:'信源 · 读取原页',sourceJudge:'信源 · 逐句核验',competeRead:'竞争 · 原答判读',competePage:'竞争 · 核对原页',recallRead:'召回 · 原答判读',recallExplain:'召回 · 情境对照',demandMap:'提问 · 需求归组',demandAudit:'提问 · 补题复核',brandSearch:'品牌公开检索',brandPage:'品牌原页核对',brandRead:'品牌诊断',snapshotRead:'快照判读',geoIndex:'回答向量化',geoVector:'语义检索',geoRerank:'候选重排',geoPlan:'研究取证计划',geoEditor:'总编复查计划',geoJudge:'角色与同类主体标注',geoAnalyse:'GEO 研究',geoWrite:'报告写作',geoProof:'逐章核对原答与修订',geoArt:'数据视觉设计',geoPrint:'报告排版',geoProbe:'定向补问',stdQuestions:'标准研究拟题',stdChapter:'分章写作',stdAudit:'独立审读',stdSynthesis:'综合判断',stdDesign:'图表设计',stdPublish:'双册排版',discover:'业务发现',signal:'公开联想',qScope:'需求推演',qAudit:'查漏与补题',qReview:'选题复核',generate:'模拟',classify:'归纳',collect:'采集',review:'评审',follow:'追问',repeat:'复测',report:'首报'};
   const failText=x=>x==='TimeoutError'?'接口超时，已发费用待核':x;
   const status={ready:'待规划',queued:'排队中',running:'执行中',paused:'已暂停',cancelled:'已取消',done:'本轮结束',failed:'失败',unknown:'待对账',blocked:'待补齐'};
   let project='',stage='',data={},s=null,tab='',timer=0,sequence=0,pending=false,current='',detail=null,draft={},lastError='';
@@ -229,14 +229,49 @@
     return business(card('新建研究项目',field('brand','研究对象',s?.brand||(project.startsWith('测试-')?'':project))+
       area('goal','希望了解什么（可选）')+field('exclude','排除范围（可选）')+field('region','适用地域')+field('taskName','项目名称（选填）')+attachments()+btn('create','完善品牌档案',true)+note('完善品牌档案不会调用模型。')));
   }
+  function reportColors(){
+    const c=s.reportColors||{}, options=c.options||[], active=c.pinned||options[0];
+    const task=s.cells.filter(j=>j.kind==='recommendColors').at(-1);
+    const state=['running','queued'].includes(task?.state);
+    const swatch=(color,i)=>'<span style="background:#'+color+'" title="'+['主色','强调色','辅助色','对照色'][i]+' #'+color+'"></span>';
+    const sample=(bg,i,v)=>'<span style="background:#'+bg+';color:#'+ink(bg)+';border-left:5px solid #'+v.colors[i]+'">'+(i?'02　策略':'01　洞察')+'</span>';
+    function ink(hex){
+      const rgb=hex.match(/../g).map(h=>parseInt(h,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+      return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>.179?'111111':'FFFFFF';
+    }
+    const list=options.slice();
+    if(c.pinned&&!options.some(x=>x.id===c.pinned.id))list.push(c.pinned);
+    const cards=list.map((v,i)=>{
+      const selected=active.id===v.id;
+      return '<article class="rc-item'+(selected?' rc-active':'')+'"><header><strong>'+esc(v.name)+'</strong>'+(i===0&&options.length?tag('首选'):'')+'</header>'+
+        '<div class="rc-duo">'+v.papers.map((bg,i)=>sample(bg,i,v)).join('')+'</div>'+
+        '<div class="rc-strip">'+v.colors.map(swatch).join('')+'</div><p>'+esc(v.reason)+'</p>'+
+        (selected&&c.pinned?'<strong>已手动锁定</strong>':btn('chooseColors',selected?'自动使用中 · 锁定此方案':'使用此方案',false,v.id))+'</article>';
+    }).join('');
+    const custom=active?'<details class="rc-custom"><summary>微调当前方案</summary><div>'+
+      [...active.colors,...active.papers].map((v,i)=>'<label>'+['主色','强调色','辅助色','对照色','洞察底色','策略底色'][i]+'<input data-tint="'+i+'" type="color" value="#'+v+'"><code>#'+v+'</code></label>').join('')+
+      '</div>'+btn('chooseColors','保存自定义配色',false,'custom')+'</details>':'';
+    return '<section class="rc" aria-label="报告配色"><div class="rc-head"><h3>报告配色</h3>'+tag(c.pinned?'手动锁定 · '+active.name:active?'自动 · '+active.name:'自动推荐')+'</div>'+
+      note(state?'正在根据品牌档案和资料推荐配色…':active?'洞察与策略使用同一套主辅色，封面底色各自独立。系统会按背景校正文字对比度。':'自动编制时，模型在业务发现或报告设计阶段结合行业推荐多套配色，默认采用第一套。')+
+      (task?.state==='failed'?note('上次推荐未完成，原配色不变。'+(task.error||'')):'')+
+      (c.stale?note('档案有变化，已保留手动选择。可按新资料重新推荐。'):'')+
+      (cards?'<div class="rc-grid">'+cards+'</div>':'')+custom+
+      '<div class="rc-actions">'+(c.pinned?btn('chooseColors',options.length?'恢复自动 · 采用首选':'恢复自动',false,'auto'):'')+
+      btn('recommendColors',options.length?'重新推荐 · 模型 1 次':'根据已存档案推荐 · 模型 1 次')+
+      (tab==='scope'?btn('tab','前往报告库',false,'books'):btn('tab','查看品牌档案',false,'scope'))+'</div>'+
+      note('推荐使用已保存的品牌信息与资料摘要。配色用于新编制的研究双册，在报告库重新排版可另存新版。')+'</section>';
+  }
+  dialog.addEventListener('input',e=>{
+    if(e.target.matches('input[data-tint]'))e.target.nextElementSibling.textContent=e.target.value.toUpperCase();
+  });
   function scope(){
     if(s.v6)return card('品牌资料 · 第 '+s.profileRev+' 版',
       field('brand','品牌或业务对象',s.brand)+field('region','适用地域',s.region)+field('store','门店或渠道',s.store)+field('matter','研究事项',s.matter)+field('products','产品与服务',s.products)+field('competitors','竞品',s.competitors)+field('counter','已知反例',s.counter)+field('aliases','别名，用顿号分开',(s.aliases||[]).join('、'))+
       area('goal','希望解决的问题',s.goal)+field('exclude','排除范围',s.exclude)+area('brief','用于问题仿真的简述',s.brief,4)+
       attachments()+note('勾选后保存本次可供研究读取的资料快照。已执行的题单保留当时的依据。')+
-      btn('profile','保存新版本',true)+btn('tab','管理资料',false,'docs')+btn('tab','前往问题仿真',false,'pool'))+
+      btn('profile','保存新版本',true)+btn('profileColors','保存并推荐配色 · 模型 1 次')+btn('tab','管理资料',false,'docs')+btn('tab','前往问题仿真',false,'pool'))+
       card('业务发现',note(s.lines.map(x=>x.name+' · '+x.basis).join('　')||'可让模型根据资料梳理业务，再编辑简述。')+
-        (s.raw.length?'':'<label><input id="st-web" type="checkbox"> 加入三家公开联想 · 额外 3 次</label>'+btn('discover','梳理业务 · 模型 1 次')));
+        (s.raw.length?'':'<label><input id="st-web" type="checkbox"> 加入三家公开联想 · 额外 3 次</label>'+btn('discover','梳理业务 · 模型 1 次')))+reportColors();
 
     const docs=frozen()?'<h3>已使用的资料快照</h3>'+(s.attachments.map(a=>'<p>'+esc(a.name)+'　'+tag(a.chars+' 字')+'</p>').join('')||note('本次未使用项目资料。'))+
       note('研究已开始，新增资料可用于下一份项目。')+btn('tab','另建研究项目',false,'create'):attachments()+btn('documents','保存资料选择');
@@ -591,6 +626,7 @@
     if(s?.v6&&['books','versions'].includes(tab)&&s.affected?.length)h+=card('依据变化与复核范围',s.affected.map(x=>'<div class="st-line">'+esc(x.kind+' · '+x.title)+' · '+esc((x.reasons||[]).join('、'))+' · '+esc(x.codes.join('、'))+note(x.chapters.length?'受影响章节 · '+x.chapters.join('、'):'建议复核引用这些原答的段落')+btn('tab','回查原答',false,'answer')+field('recheck-'+x.id,'复核说明，保留原文件')+btn('recheckOutput','记录复核',false,x.id)+'</div>').join(''));
     if(s?.rechecks?.length&&tab==='versions')h+=card('已复核的变化',s.rechecks.map(x=>note(x.title+' · '+x.codes.join('、')+' · '+x.reason)).join(''));
     if(s?.v6&&tab==='books'){
+      h+=reportColors();
       const volumes=(s.outputCatalog||[]).filter(x=>x.volume);
       if(volumes.length)h+='<details class="st-card"><summary>研究分册 · 版本和排版</summary>'+volumes.map(x=>'<h4>'+esc(x.title)+' · '+x.id.slice(-5)+'</h4>'+links({id:x.id,pdf:true})+btn('deliveryReflow','复核原答并重新排版',false,x.id)).join('')+'</details>';
     }
@@ -735,7 +771,7 @@
     }
     if(a==='recheckOutput')return send(a,{id:k,seal:s.affected.find(x=>x.id===k).seal,reason:val('recheck-'+k)});
     if(a==='deliveryReflow'){
-      if(confirm('按原研究范围核对正文中的反例和重复句，更新封面与排版，另存修订版？保留原件，不调用外部服务。'))return send(a,{id:k,confirmed:true,calls:0},'books');
+      if(confirm('按原研究范围复核正文，应用当前配色并另存排版修订版？保留原件，不调用外部服务。'))return send(a,{id:k,confirmed:true,calls:0},'books');
       return;
     }
     if(a==='requestGap')return send(a,{source:val('result'),section:val('section'),reason:val('gapReason'),text:val('gapText'),keyword:val('gapKeyword')});
@@ -751,7 +787,13 @@
       const batches=Object.fromEntries([...dialog.querySelectorAll('[data-batch-role]')].filter(x=>x.value).map(x=>[x.dataset.batchRole,x.value]));
       return send(a,{batches,business:val('business'),name:val('rangeName'),since:val('since'),until:val('until'),platforms:[...dialog.querySelectorAll('[data-range-model]:checked')].map(x=>x.dataset.rangeModel)});
     }
-    if(a==='profile')return send(a,{profileRev:s.profileRev,store:val('store'),products:val('products'),competitors:val('competitors'),matter:val('matter'),counter:val('counter'),brand:val('brand'),goal:val('goal'),brief:val('brief'),region:val('region'),exclude:val('exclude'),aliases:val('aliases'),files:[...selected]});
+    if(a==='recommendColors'||a==='chooseColors'){
+      remember();
+      if(a==='recommendColors')return send(a,{calls:1});
+      const values=[...dialog.querySelectorAll('input[data-tint]')].map(el=>el.value);
+      return send(a,k==='custom'?{choice:k,colors:values.slice(0,4),papers:values.slice(4)}:{choice:k});
+    }
+    if(a==='profile'||a==='profileColors')return send('profile',{...(a==='profileColors'?{recommendColors:true,calls:1}:{}),profileRev:s.profileRev,store:val('store'),products:val('products'),competitors:val('competitors'),matter:val('matter'),counter:val('counter'),brand:val('brand'),goal:val('goal'),brief:val('brief'),region:val('region'),exclude:val('exclude'),aliases:val('aliases'),files:[...selected]});
     if(a==='manual')return send(a,{texts:val('texts').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),origin:val('origin'),use:val('use'),purpose:val('purpose'),name:val('batchName'),models:[...dialog.querySelectorAll('[data-v6-model]:checked')].map(x=>x.dataset.v6Model),arkSearch:val('manualA'),qwenSearch:val('manualQ')},'sample');
     if(a==='matrix'){
       const matrix={};

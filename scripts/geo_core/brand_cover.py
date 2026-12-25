@@ -132,12 +132,8 @@ def cover(b,d,art):
     meta=art['identity']
     plan=d['plan']
     variant=art['edition']
-    base=art['palette'][0]
-    dark=plan if variant!='section' else not plan
-    field=tone(base,.34,.48)
-    paper=tone(base,.125,.48) if dark else 'F8F4E9'
-    ink='FAF5E5' if dark else tone(base,.145,.49)
-    accent=tone(art['palette'][1],.69 if dark else .4,.84)
+    swatch=art['coverColors']
+    paper,ink,accent,field=(swatch[k] for k in ('paper','ink','accent','field'))
     b.page('')
     b.rect(0,0,f.W,f.H,paper)
     b.rect(0,0,16,f.H,accent)
