@@ -17,6 +17,48 @@ function page(t){
   return w;
 }
 
+test('Project deletion is admin-only and binds the exact name to one card', async t=>{
+  const w=page(t), d=w.document, calls=[];
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  const listing={projects:['a','b'].map(id=>({id,name:'同名项目',access:{owner:'owner',manage:true,members:[]}})),pending:[]};
+  let admin=false;
+  w.fetch=async (url,options)=>{
+    if(options?.method==='POST'){
+      calls.push([url,JSON.parse(options.body)]);
+      listing.projects.splice(1,1);
+    }
+    return {ok:true,json:async()=>({ok:true,user:{name:'owner',admin},...listing})};
+  };
+  w.eval(read('overview.js'));
+  w.GeoHome=w.GeoOverview;
+  w.eval(read('access.js'));
+  const boot=()=>w.GeoAccess.projects(listing);
+  await w.GeoAccess.start(boot,noop);
+  assert.equal(d.querySelector('.project-more'),null);
+  admin=true;
+  await w.GeoAccess.start(boot,noop);
+  const open=()=>{
+    d.querySelector('[data-delete-project="b"]').click();
+    return d.querySelector('#account-dialog form');
+  };
+  open().querySelector('.close-account').click();
+  assert.equal(calls.length,0);
+  const form=open(), input=form.elements.confirmName, button=form.querySelector('[type=submit]');
+  assert.ok(button.disabled);
+  for(const name of ['同名项目 ','a','同名项目']){
+    input.value=name;
+    input.dispatchEvent(new w.Event('input'));
+    assert.equal(button.disabled,name!=='同名项目');
+  }
+  button.click();
+  button.click();
+  await flush();
+  assert.deepEqual(calls,[['/geo/api/v6/projects/b/delete',{confirmName:'同名项目'}]]);
+  assert.equal(d.querySelectorAll('#proj-list article').length,1);
+  assert.ok(d.querySelector('[data-delete-project="a"]'));
+});
+
 test('Doubao search choice reaches both approval and manual preview',async t=>{
   const w=page(t), sent=[];
   w.HTMLElement.prototype.scrollIntoView=noop;

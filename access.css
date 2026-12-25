@@ -55,6 +55,20 @@
 #proj-list .access-empty {grid-column:1/-1;color:var(--muted)}
 .project-access {border-top:1px solid var(--line);padding:10px 22px;background:var(--paper-2);border-radius:0 0 14px 14px;font-size:13px;min-height:53px;color:var(--muted)}
 .project-access div {overflow-wrap:anywhere}
+.project-access>div {flex:1;min-width:0}
+.project-more {position:relative;flex:none}
+.project-more summary {display:grid;place-items:center;width:34px;height:34px;border-radius:7px;cursor:pointer;font:bold 20px/1 sans-serif;list-style:none}
+.project-more summary::-webkit-details-marker {display:none}
+.project-more[open] summary,.project-more summary:hover {color:var(--ink);background:var(--accent-soft)}
+.project-access .project-more button {position:absolute;right:0;bottom:calc(100% + 4px);z-index:2;padding:10px 18px;white-space:nowrap;background:var(--paper);color:var(--bad);box-shadow:0 3px 16px #152e5326}
+.project-access .project-more button:hover {background:var(--bad-soft);border-color:var(--bad)}
+@media(min-width:961px) {
+  .list-mode .project-access:has(.project-more[open]) [data-manage] {visibility:hidden}
+  .list-mode .project-access .project-more button {right:calc(100% + 6px);bottom:50%;transform:translateY(50%)}
+}
+.delete-target {display:grid;gap:4px;overflow-wrap:anywhere}
+.account-form .delete-confirm.solid {background:var(--bad);border-color:var(--bad);color:white}
+.account-form .delete-confirm.solid:hover:not(:disabled) {filter:brightness(.9)}
 .project-access b {color:var(--ink-2);font-weight:500}
 .project-access button,#join-requests button {flex-shrink:0;font-size:13px;padding:5px 9px;color:var(--accent)}
 #join-requests div {margin-bottom:12px;font-size:14px;overflow-wrap:anywhere}

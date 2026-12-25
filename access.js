@@ -205,10 +205,13 @@
   });
   function footer(p) {
     const a = p.access;
+    const more = user.admin ? '<details class="project-more" name="project-options">'+
+      '<summary aria-label="'+esc(p.name)+'的更多操作" title="更多操作">⋯</summary>'+
+      '<button type="button" data-delete-project="'+esc(p.id)+'">删除项目</button></details>' : '';
     if (a.shared) {
       const owner = a.owner?'负责人 '+a.owner+(a.ownerDisabled?'（已禁用）':''):'未设负责人';
       return '<div class="project-access"><div><b>'+esc(owner)+'</b>'+(a.group?' · '+esc(a.group):'')+'</div>'+
-        (a.manage?'<button type="button" data-manage="'+esc(p.id)+'">'+(user.admin?'项目管理':'设置分组')+'</button>':'')+'</div>';
+        (a.manage?'<button type="button" data-manage="'+esc(p.id)+'">'+(user.admin?'项目管理':'设置分组')+'</button>':'')+more+'</div>';
     }
     const count = a.members.length+(a.owner?1:0);
     const pending = a.pending?.length;
@@ -216,7 +219,42 @@
       '</b>'+(a.group?' · '+esc(a.group):'')+'</div>'+
       (a.manage?'<button type="button" data-manage="'+esc(p.id)+'">'+
         (pending?'待审批 '+pending:a.owner?'成员管理 · '+count:'分配项目')+'</button>':
-        '<small>共 '+count+' 人</small>')+'</div>';
+        '<small>共 '+count+' 人</small>')+more+'</div>';
+  }
+  function confirmDelete(p) {
+    const stamp = p.created?.replace(' ', 'T');
+    const created = stamp && new Date(/(Z|[+-]\d{2}:?\d{2})$/i.test(stamp) ? stamp : stamp+'Z');
+    const details = [p.access.owner && '负责人 '+p.access.owner,
+      created && !isNaN(created) && '创建于 '+created.toLocaleString('zh-CN',{hour12:false})];
+    modal('删除项目',
+      '<div class="delete-target"><strong>'+esc(p.name)+'</strong><small>项目编号 '+esc(p.id)+'</small>'+
+      '<small>'+esc(details.filter(Boolean).join(' · '))+'</small></div>'+
+      '<div>所有成员都将失去访问权限。项目资料、对话、研究记录、报告和媒体将永久删除，无法恢复。</div>'+
+      '<label>输入完整项目名称以确认删除<input name="confirmName" required autocomplete="off" spellcheck="false" autofocus></label>',
+      '永久删除', async data => {
+        const confirmName = data.get('confirmName');
+        if (confirmName !== p.name) throw Error('项目名称不一致');
+        input.readOnly = true;
+        form.querySelectorAll('.close-account').forEach(b => b.disabled = true);
+        dialog.oncancel = e => e.preventDefault();
+        try {
+          await api('v6/projects/'+encodeURIComponent(p.id)+'/delete', {confirmName});
+        } finally {
+          dialog.oncancel = null;
+          input.readOnly = false;
+          form.querySelectorAll('.close-account').forEach(b => b.disabled = false);
+        }
+        dialog.close();
+        projects({...listing, projects:listing.projects.filter(item => item.id !== p.id)});
+        toast('已删除项目「'+p.name+'」');
+        try { projects(await api('projects')); }
+        catch { toast('项目已删除，列表更新失败，请刷新页面', true); }
+      });
+    const form = dialog.firstElementChild, input = form.elements.confirmName;
+    const button = form.querySelector('[type=submit]');
+    button.classList.add('delete-confirm');
+    button.disabled = true;
+    input.oninput = () => { button.disabled = input.value !== p.name; };
   }
   function labels() {
     return [...new Set(listing.projects.map(p => p.access.group).filter(Boolean))].sort();
@@ -329,7 +367,27 @@
     if (b) { tab = b.dataset.tab; draw(); }
   };
   $('project-group').onchange = e => { group = e.target.value; draw(); };
+  document.addEventListener('click', e => {
+    const open = document.querySelector('.project-more[open]');
+    if (open && !open.contains(e.target)) open.open = false;
+  });
+  $('proj-list').addEventListener('keydown', e => {
+    const open = e.target.closest('.project-more[open]');
+    if (open && e.key === 'Escape') {
+      open.open = false;
+      open.querySelector('summary').focus();
+    }
+  });
   $('proj-list').onclick = async e => {
+    const target = e.target.closest('[data-delete-project]');
+    if (target && user.admin) {
+      const menu = target.closest('details');
+      menu.open = false;
+      menu.querySelector('summary').focus();
+      const p = listing.projects.find(item => item.id === target.dataset.deleteProject);
+      if (p && !dialog.open) confirmDelete(p);
+      return;
+    }
     const id = e.target.closest('[data-manage]')?.dataset.manage;
     if (!id) return;
     try {

@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import socket
+import sqlite3
 import sys
 import uuid
 from geo_core import native_sources as ns, config, access, observations as obs, workspace as v3, office, consult, content as studio
@@ -555,6 +556,9 @@ def source_index_write(project: Path, items: dict[str, dict]) -> None:
 
 def source_index_set(project: Path, name: str, **fields) -> dict:
     with SOURCE_INDEX_LOCK:
+        # An asynchronous caption may arrive after the project was removed.
+        if not project.is_dir():
+            return {}
         items = source_index_read(project)
         row = dict(items.get(name) or {})
         row.update({k: v for k, v in fields.items() if v is not None})
@@ -2881,7 +2885,15 @@ def delete_chat(project: Path, cid: str) -> None:
     dest.unlink()
 
 
+def check_project_media(path: Path) -> None:
+    data = media_load(path)
+    if any(x.get('status') in studio.BUSY for x in data['items']+data.get('films',[])):
+        raise ValueError('媒体仍在生成，请稍后操作')
+
+
 def delete_project(pid: str) -> None:
+    if V6:
+        raise ValueError('请通过管理员接口删除项目')
     path = project_dir(pid)
     root = PROJECTS.resolve()
     if path == root or path.parent != root:
@@ -2890,10 +2902,99 @@ def delete_project(pid: str) -> None:
         raise FileNotFoundError("没有这个项目")
     v3.protect(path)
     with MEDIA_LOCK:
-        data = media_load(path)
-        if any(x.get('status') in studio.BUSY for x in data['items']+data.get('films',[])):
-            raise ValueError('媒体仍在生成，请稍后操作')
+        check_project_media(path)
         shutil.rmtree(path)
+
+
+# Requests can write files after authorization (uploads, streaming chats, etc.).
+# Reserve just this project during deletion, without serializing normal requests.
+project_gate = threading.Lock()
+project_requests = {}
+deleting = set()
+
+
+def project_request(method):
+    def dispatch(self):
+        parts, qs = self._parts()
+        route = parts[1:] if parts[:1] == ['v6'] else parts
+        if len(route) < 2 or route[0] != 'projects':
+            return method(self, parts, qs)
+        pid = route[1]
+        with project_gate:
+            blocked = pid in deleting
+            if not blocked:
+                project_requests[pid] = project_requests.get(pid, 0) + 1
+        if blocked:
+            self.close_connection = True
+            return self._json(409, dict(ok=False, error='项目正在删除'))
+        try:
+            return method(self, parts, qs)
+        finally:
+            with project_gate:
+                project_requests[pid] -= 1
+                if not project_requests[pid]:
+                    del project_requests[pid]
+    return dispatch
+
+
+def purge_staged(path):
+    try:
+        shutil.rmtree(path)
+    except OSError:
+        log.exception('项目文件清理失败，将在启动时重试 %s', path.name)
+
+
+def recover_deletions(store):
+    # After interruption SQLite resolves both databases before we inspect the ACL.
+    with store.db() as c:
+        for path in PROJECTS.glob('.deleting-p-*'):
+            pid = path.name.removeprefix('.deleting-')
+            if not re.fullmatch(r'p-[0-9a-f]{32}', pid) or path.is_symlink() or not path.is_dir():
+                continue
+            if c.execute('SELECT 1 FROM projects WHERE name=?', (pid,)).fetchone():
+                if not (PROJECTS / pid).exists():
+                    path.rename(PROJECTS / pid)
+            elif c.execute("SELECT 1 FROM history WHERE project=? AND action='delete'", (pid,)).fetchone():
+                purge_staged(path)
+
+
+def delete_v6_project(store, session, pid, confirmation):
+    if not V6 or not re.fullmatch(r'p-[0-9a-f]{32}', pid):
+        raise ValueError('项目编号无效')
+    path = PROJECTS / pid
+    staged = PROJECTS / ('.deleting-' + pid)
+    moved = False
+    with project_gate:
+        if project_requests.get(pid, 0) > 1 or pid in deleting:
+            raise access.Denied(409, '项目正在使用，请稍后重试')
+        deleting.add(pid)
+    try:
+        with v3.lock, MEDIA_LOCK, SOURCE_INDEX_LOCK, store.db(True) as c:
+            actor = store.admin_session(c, session, '仅管理员可以删除项目')
+            if not c.execute('SELECT 1 FROM projects WHERE name=?', (pid,)).fetchone():
+                raise FileNotFoundError
+            if path.is_symlink() or not path.is_dir() or staged.exists() or staged.is_symlink():
+                raise ValueError('项目目录异常，无法删除')
+            meta = read_meta(path)
+            if meta.get('id') != pid or not meta.get('name') or confirmation != meta['name']:
+                raise access.Denied(400, '请输入完整且一致的项目名称')
+            if pid in v3.running or project_running_tasks(path):
+                raise ValueError('项目任务尚未结束，请稍后重试')
+            check_project_media(path)
+            c.execute('ATTACH DATABASE ? AS research', (str(PROJECTS.parent / 'geo-v6.sqlite3'),))
+            v3.ps.delete_project(c, pid, confirmation, v3.ACTIVE)
+            c.execute('DELETE FROM main.projects WHERE name=?', (pid,))
+            store.audit(c, actor, pid, 'delete', dict(name=confirmation))
+            path.rename(staged)
+            moved = True
+    except Exception:
+        if moved:
+            staged.rename(path)
+        raise
+    finally:
+        with project_gate:
+            deleting.discard(pid)
+    purge_staged(staged)
 
 
 def project_running_tasks(project: Path) -> list[str]:
@@ -5471,8 +5572,8 @@ class Handler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
         return parts, qs
 
-    def do_GET(self):
-        parts, qs = self._parts()
+    @project_request
+    def do_GET(self, parts, qs):
         if parts == ["auth", "me"]:
             return self._json(200, dict(ok=True, user=self.server.access.identity(access.cookie(self.headers))))
         if parts != ["health"] and not self._authorize(parts):
@@ -5684,8 +5785,8 @@ class Handler(BaseHTTPRequestHandler):
             "limits": {"max_bytes": SOURCE_MAX_BYTES, "max_items": SOURCE_MAX_ITEMS},
         })
 
-    def do_POST(self):
-        parts, _qs = self._parts()
+    @project_request
+    def do_POST(self, parts, _qs):
         if not self._authorize(parts):
             return
         if len(parts) == 3 and parts[0] == "projects" and parts[2] == "sources":
@@ -5706,6 +5807,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, dict(ok=False, error="命令格式无效"))
         if parts[:1] == ["auth"] or parts in (["membership"], ["accounts"]):
             return self._account(parts, payload)
+        if len(parts) == 4 and parts[:2] == ['v6', 'projects'] and parts[3] == 'delete':
+            try:
+                if not self.user['admin']:
+                    raise access.Denied(403, '仅管理员可以删除项目')
+                delete_v6_project(self.server.access, self.session, parts[2], payload.get('confirmName'))
+            except access.Denied as err:
+                return self._json(err.status, dict(ok=False, error=str(err)))
+            except FileNotFoundError:
+                return self._json(404, dict(ok=False, error='找不到项目，请刷新列表'))
+            except ValueError as err:
+                return self._json(409, dict(ok=False, error=str(err)))
+            except (OSError, sqlite3.Error):
+                log.exception('项目删除失败 %s', parts[2])
+                return self._json(500, dict(ok=False, error='项目删除失败，请刷新后重试'))
+            return self._json(200, dict(ok=True))
         if parts[:1] == ["office"]:
             context = payload if payload.get("action") == "attach" else payload.get("context")
             if context:
@@ -5823,8 +5939,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._json(404, {"ok": False, "error": "没有这个接口"})
 
-    def do_DELETE(self):
-        parts, _qs = self._parts()
+    @project_request
+    def do_DELETE(self, parts, _qs):
         if not self._authorize(parts):
             return
         if len(parts) == 4 and parts[0] == "projects" and parts[2] == "chats":
@@ -5853,6 +5969,8 @@ def main() -> None:
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     httpd.access = access.Access(PROJECTS.parent / "geo-access.sqlite3",
                                  shared=os.environ.get("GEO_SHARED_PROJECTS", "0") == "1")
+    if V6:
+        recover_deletions(httpd.access)
     httpd.access.register(list_projects())
     v3.recover(sys.modules[__name__])
     v3.suite.start(v3)

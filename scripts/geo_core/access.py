@@ -168,13 +168,13 @@ class Access:
         return token, dict(name=name, admin=bool(row['admin']))
 
     @staticmethod
-    def admin_session(c, key):
+    def admin_session(c, key, message='仅管理员可以管理账号'):
         row = c.execute('SELECT name,admin FROM sessions JOIN users USING(name) '
                         'WHERE token=? AND expires>? AND disabled=0', (key, int(time.time()))).fetchone()
         if not row:
             raise Denied(401, '请重新登录')
         if not row['admin']:
-            raise Denied(403, '仅管理员可以管理账号')
+            raise Denied(403, message)
         return row
 
     def accounts(self, key):

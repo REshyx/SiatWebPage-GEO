@@ -53,6 +53,62 @@ class AccountTest(unittest.TestCase):
         self.call(url+'workspace',self.login('member'),status=403)
         self.assertEqual(self.call(url+'workspace',who)[0]['workspace']['estimate']['calls'],1)
 
+    def test_delete_v6_project(self):
+        self.g.V6 = True
+        workspace.recover(self.g)
+        self.store.shared = True
+        admin, owner = self.login('admin'), self.login('owner')
+        body = dict(name='同名项目')
+        pid, other = [self.call('v6/projects', owner, body)[0]['project']['id'] for _ in range(2)]
+        path = self.g.PROJECTS / pid
+        url = 'v6/projects/' + pid + '/delete'
+        confirm = dict(confirmName=body['name'])
+        self.call(url, '', confirm, status=401)
+        self.call(url, owner, confirm, status=403)
+        self.call(url, self.login('member'), confirm, status=403)
+        self.call(url, admin, confirm, status=403, origin='https://example.org')
+        for name in (None, '', pid, '同名项目 '):
+            self.call(url, admin, dict(confirmName=name), status=400)
+        with workspace.db(True) as c:
+            for state in workspace.ACTIVE:
+                c.execute('UPDATE projects SET status=? WHERE id=?', (state, pid))
+                c.commit()
+                self.call(url, admin, confirm, status=409)
+            c.execute("UPDATE projects SET status='ready' WHERE id=?", (pid,))
+            c.execute("INSERT INTO commands VALUES(?, 'k', 'h', '{}')", (pid,))
+            c.execute("INSERT INTO reports(id,project_id) VALUES('report',?)", (pid,))
+        with patch.object(self.g, 'media_load', return_value=dict(items=[], films=[dict(status='running')])):
+            self.call(url, admin, confirm, status=409)
+        with patch.dict(self.g.project_requests, {pid: 1}):
+            self.call(url, admin, confirm, status=409)
+        with self.assertLogs('geo', level='ERROR'), patch.object(Path, 'rename', side_effect=OSError('fixture')):
+            self.call(url, admin, confirm, status=500)
+        self.assertTrue(path.is_dir())
+        self.store.require(dict(name='admin', admin=True), pid)
+        with workspace.db() as c:
+            self.assertEqual(workspace.ps.load(c, pid)['displayName'], body['name'])
+            self.assertEqual(c.execute('SELECT count(*) FROM reports WHERE project_id=?', (pid,)).fetchone()[0], 1)
+        staged = path.with_name('.deleting-' + pid)
+        path.rename(staged)
+        self.g.recover_deletions(self.store)
+        self.assertTrue(path.is_dir())
+        with patch.object(self.g, 'purge_staged'):
+            self.call(url, admin, confirm)
+        self.assertTrue(staged.is_dir())
+        self.g.recover_deletions(self.store)
+        self.g.source_index_set(path, 'late.png', caption='late')
+        self.assertFalse(staged.exists() or path.exists())
+        self.call(url, admin, confirm, status=403)
+        self.call('v6/projects/'+pid+'/workspace', owner, status=403)
+        self.assertTrue((self.g.PROJECTS / other).is_dir())
+        self.assertEqual(self.call('v6/projects/'+other+'/workspace', owner)[0]['workspace']['brand'], body['name'])
+        with self.store.db() as c:
+            self.assertEqual(c.execute("SELECT actor FROM history WHERE project=? AND action='delete'", (pid,)).fetchone()[0], 'admin')
+        with workspace.db() as c:
+            for table, in c.execute("SELECT name FROM sqlite_master WHERE type='table'"):
+                column = {'projects':'id', 'commands':'project'}.get(table, 'project_id')
+                self.assertIsNone(c.execute(f'SELECT 1 FROM {table} WHERE {column}=?', (pid,)).fetchone(), table)
+
     def test_individual_project_can_be_private(self):
         self.store.shared=True
         admin=dict(name='admin',admin=True)

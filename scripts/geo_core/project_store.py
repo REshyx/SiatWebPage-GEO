@@ -81,6 +81,23 @@ def create(w,p,name):
     return pid
 
 
+def delete_project(c, pid, name, active):
+    """The caller attaches the V6 database as research in the ACL transaction."""
+    row = c.execute('SELECT name,status FROM research.projects WHERE id=?', (pid,)).fetchone()
+    if not row:
+        raise FileNotFoundError
+    if row[0] != name:
+        raise ValueError('项目名称已变化，请刷新后重试')
+    if row[1] in active:
+        raise ValueError('研究任务尚未结束，请先处理任务再删除项目')
+    for table in ('components', 'jobs', 'observations', 'revisions', 'batches', 'tasks',
+                  'selections', 'approvals', 'events', 'reports', 'attempts', 'method_reads',
+                  'geo_frames', 'geo_frame_reviews', 'geo_frame_cache', 'geo_vectors'):
+        c.execute(f'DELETE FROM research.{table} WHERE project_id=?', (pid,))
+    c.execute('DELETE FROM research.commands WHERE project=?', (pid,))
+    c.execute('DELETE FROM research.projects WHERE id=?', (pid,))
+
+
 def load(c,pid,project=None):
     if not pid or (project and pid!=project):
         raise FileNotFoundError
