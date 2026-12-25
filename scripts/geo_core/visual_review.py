@@ -130,7 +130,7 @@ def compare(g,j,draft,log,snapshots,pdf,indices):
     stream=sheet(panels,pdf,indices)
     text=critique_prompt(j['book'])
     if model_art:
-        text=text.replace('只返回五行','只返回六行')+'第六行 M|keep|keep|keep，依次为ABC各自的修订指令。只选 keep 保留、bold 加粗弱线、thin 减轻墨色、space 把拥挤或遮挡主体的数据移至外轮廓。上排特意遮挡了标题、物象名和结论，不因遮挡扣分。短评先独立写出你能看到的具体物体。优先主体结构和使用场景可识别、数据与物体融为一体、能单凭线稿识别行业的方案，无法辨认或误导的主体辨识度最多5分。'
+        text=text.replace('只返回五行','只返回六行')+'第六行 M|keep|keep|keep，依次为ABC各自的修订指令。只选 keep 保留、bold 加粗弱线、thin 减轻墨色、space 把拥挤或遮挡主体的数据移至外轮廓。上排特意遮挡了标题、物象名和结论，不因遮挡扣分。短评先写出图中可辨认的物象、材质或动作。可从工艺、材料与场景辨认行业，无需出现完整商品。优先线条疏密能表现质感、数据轨迹融入轮廓或动作、主体有视觉焦点的方案。孤立的数据外框、线束混乱或只画商品外壳应降低构图评分。无法辨认或误导的主体辨识度最多5分。'
     payload=dict(model=j['model'],messages=[dict(role='user',content=[dict(type='text',text=text),
          dict(type='image_url',image_url={'url':'data:image/jpeg;base64,'+base64.b64encode(stream).decode()})])],temperature=.1,max_tokens=1400)
     log.update(phase='visualReview',proofHash=hashlib.sha256(stream).hexdigest())

@@ -101,6 +101,23 @@ class GenerativePlate(unittest.TestCase):
             obj['plates'][1]['drawing'].append(bad)
             with self.assertRaises(ValueError):vp.validate(obj,dict(chapters={}))
 
+    def test_strands_interpolate_and_follow_the_data_path(self):
+        from . import vector_plate as vp
+        a=['C',0,.6,50,100,160,10,340,10,430,100]
+        b=['C',1,.9,50,170,100,200,165,150,230,220,300,290,400,290,430,200]
+        bundle=['B',16,a,b]
+        strands=list(vp.expand(bundle))
+        self.assertEqual(len(strands),16)
+        self.assertEqual(strands[0][-1][0],(50,100))
+        self.assertEqual(strands[-1][-1][-1],(430,200))
+        obj=self.specs()
+        for plate in obj['plates']:
+            plate['drawing'].append(bundle)
+            plate['track']=['L',0,1,45,180,400,180]
+            self.assertFalse(vp.layout(plate,39)[-1])
+        for bad in (['B',29,a,b],['B',7,a,['E',0,1,20,20,10,10]],['T',2,1,0,0,0,0,1,[bundle]]):
+            with self.assertRaises(ValueError):list(vp.expand(bad))
+
     def test_model_supplies_geometry_and_short_path_gets_spacing(self):
         from . import vector_plate as vp,visual_review
         scene=vp.validate(self.specs(),dict(chapters={}))

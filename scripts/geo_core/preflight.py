@@ -29,6 +29,7 @@ def cover_candidates(b,d,art):
     if not art.get('candidates'):
         return vg.cover(b,d,art)
     proofs=[]
+    uses_strands=any(cmd[0]=='B' for p in (art.get('plates') or {}).values() for cmd in p['drawing'])
     for name,score in art['candidates'].items():
         layout=art['projection']
         if layout=='space' or art.get('plates') or art.get('reportStyle')=='whitepaper':
@@ -64,7 +65,8 @@ def cover_candidates(b,d,art):
             score=voted_score(score,critic,position,name==getattr(b,'otherEdition',None))
             if critic.get('matchedCues')==[]:penalty+=2
             if critic.get('productMatch') and min(critic['clarity'],critic['contrast'],critic['identity'])>=6:
-                score+=6
+                # A material or process can identify the industry as well as a literal object.
+                score+=1 if uses_strands else 6
         elif name==getattr(b,'otherEdition',None):penalty+=.15
         proofs.append((score-penalty,proof,gallery))
     _,win,gallery=max(proofs,key=lambda v:v[0])
