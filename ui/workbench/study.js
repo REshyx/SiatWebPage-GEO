@@ -232,12 +232,12 @@
   function reportColors(){
     const white=s.reportStyle!=='brand';
     const styles='<div class="rc-mode" role="group" aria-label="研究分册版式">'+
-      [['whitepaper','白底研究版'],['brand','品牌底色版']].map(([k,t])=>'<button type="button" data-act="reportStyle" data-key="'+k+'" aria-pressed="'+(white===(k==='whitepaper'))+'">'+t+'</button>').join('')+'</div>';
+      [['whitepaper',s.v6?'单栏研究版':'白底研究版'],['brand','品牌底色版']].map(([k,t])=>'<button type="button" data-act="reportStyle" data-key="'+k+'" aria-pressed="'+(white===(k==='whitepaper'))+'">'+t+'</button>').join('')+'</div>';
     const c=s.reportColors||{}, options=c.options||[], active=c.pinned||options[0];
     const task=s.cells.filter(j=>j.kind==='recommendColors').at(-1);
     const state=['running','queued'].includes(task?.state);
     const swatch=(color,i)=>'<span style="background:#'+color+'" title="'+['主色','强调色','辅助色','对照色'][i]+' #'+color+'"></span>';
-    const sample=(bg,i,v)=>white?'<span class="rc-mini"><svg viewBox="0 0 104 38" aria-hidden="true"><path d="M4 3V34H101 M4 18H101" fill="none" stroke="#d6dee3"/><path fill="none" stroke="#'+v.colors[0]+'" stroke-width="2" d="M4 33H15V29H21V26H29V17H38V14H49V10H67V5H100"/><path fill="none" stroke="#'+v.colors[1]+'" stroke-width="2" d="M4 33H24V31H39V25H60V12H77V7H95V5H100"/></svg></span>':'<span style="background:#'+bg+';color:#'+ink(bg)+';border-left:5px solid #'+v.colors[i]+'">'+(i?'02　策略':'01　洞察')+'</span>';
+    const sample=(bg,i,v)=>white&&!s.v6?'<span class="rc-mini"><svg viewBox="0 0 104 38" aria-hidden="true"><path d="M4 3V34H101 M4 18H101" fill="none" stroke="#d6dee3"/><path fill="none" stroke="#'+v.colors[0]+'" stroke-width="2" d="M4 33H15V29H21V26H29V17H38V14H49V10H67V5H100"/><path fill="none" stroke="#'+v.colors[1]+'" stroke-width="2" d="M4 33H24V31H39V25H60V12H77V7H95V5H100"/></svg></span>':'<span style="background:#'+bg+';color:#'+ink(bg)+';border-left:5px solid #'+v.colors[i]+'">'+(i?'02　策略':'01　洞察')+'</span>';
     function ink(hex){
       const rgb=hex.match(/../g).map(h=>parseInt(h,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
       return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>.179?'111111':'FFFFFF';
@@ -247,16 +247,16 @@
     const cards=list.map((v,i)=>{
       const selected=active.id===v.id;
       return '<article class="rc-item'+(selected?' rc-active':'')+'"><header><strong>'+esc(v.name)+'</strong>'+(i===0&&options.length?tag('首选'):'')+'</header>'+
-        '<div class="rc-duo">'+(white?sample(null,0,v):v.papers.map((bg,i)=>sample(bg,i,v)).join(''))+'</div>'+
+        '<div class="rc-duo">'+(white&&!s.v6?sample(null,0,v):v.papers.map((bg,i)=>sample(bg,i,v)).join(''))+'</div>'+
         '<div class="rc-strip">'+v.colors.map(swatch).join('')+'</div><p>'+esc(v.reason)+'</p>'+
-        (!white&&v.paperReasons?'<div class="rc-why">'+v.paperReasons.map((reason,j)=>'<div><b>'+(j?'策略':'洞察')+'</b> '+esc(reason)+'</div>').join('')+'</div>':'')+
+        ((!white||s.v6)&&v.paperReasons?'<div class="rc-why">'+v.paperReasons.map((reason,j)=>'<div><b>'+(j?'策略':'洞察')+'</b> '+esc(reason)+'</div>').join('')+'</div>':'')+
         (selected&&c.pinned?'<strong>已手动锁定</strong>':btn('chooseColors',selected?'自动使用中 · 锁定此方案':'使用此方案',false,v.id))+'</article>';
     }).join('');
     const custom=active?'<details class="rc-custom"><summary>微调当前方案</summary><div>'+
-      [...active.colors,...(white?[]:active.papers)].map((v,i)=>'<label>'+['主色','强调色','辅助色','对照色','洞察底色','策略底色'][i]+'<input data-tint="'+i+'" type="color" value="#'+v+'"><code>#'+v+'</code></label>').join('')+
+      [...active.colors,...(white&&!s.v6?[]:active.papers)].map((v,i)=>'<label>'+['主色','强调色','辅助色','对照色','洞察底色','策略底色'][i]+'<input data-tint="'+i+'" type="color" value="#'+v+'"><code>#'+v+'</code></label>').join('')+
       '</div>'+btn('chooseColors','保存自定义配色',false,'custom')+'</details>':'';
     return '<section class="rc" aria-label="报告配色"><div class="rc-head"><h3>报告配色</h3>'+tag(c.pinned?'手动锁定 · '+active.name:active?'自动 · '+active.name:'自动推荐')+'</div>'+
-      styles+note(state?'正在根据品牌档案和资料推荐配色…':white?'新编制时由模型设计三张行业封面，数据取自首答。旧报告可在下方「版本和排版」另选 AI 重设计。':active?'两册底色按品牌和使用场景分别确定，可以同色。系统会校正文字和图形的对比度。':'自动编制时，模型在业务发现或报告设计阶段结合行业推荐多套配色，默认采用第一套。')+
+      styles+note(state?'正在根据品牌档案和资料推荐配色…':white&&s.v6?'白底内页按单栏连续排版。封面轮廓由逐题首答数据生成，底色沿用本项目配色。可以在分册历史中按当前配图目标重排。':white?'新编制时由模型设计三张行业封面，数据取自首答。旧报告可在下方「版本和排版」另选 AI 重设计。':active?'两册底色按品牌和使用场景分别确定，可以同色。系统会校正文字和图形的对比度。':'自动编制时，模型在业务发现或报告设计阶段结合行业推荐多套配色，默认采用第一套。')+
       (task?.state==='failed'?note('上次推荐未完成，原配色不变。'+(task.error||'')):'')+
       (c.stale?note('档案有变化，已保留手动选择。可按新资料重新推荐。'):'')+
       (cards?'<div class="rc-grid">'+cards+'</div>':'')+custom+
@@ -780,7 +780,7 @@
       return;
     }
     if(a==='deliveryReflow'){
-      if(confirm('按原研究范围复核正文，应用'+(s.reportStyle==='brand'?'品牌底色版':'白底研究版')+'和当前配色，另存修订版？保留原件，不调用外部服务。'))return send(a,{id:k,confirmed:true,calls:0},'books');
+      if(confirm('按原研究范围复核正文，应用'+(s.reportStyle==='brand'?'品牌底色版':s.v6?'单栏研究版':'白底研究版')+'和当前配色，另存修订版？保留原件，不调用外部服务。'))return send(a,{id:k,confirmed:true,calls:0},'books');
       return;
     }
     if(a==='requestGap')return send(a,{source:val('result'),section:val('section'),reason:val('gapReason'),text:val('gapText'),keyword:val('gapKeyword')});

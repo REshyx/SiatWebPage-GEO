@@ -134,7 +134,9 @@ def compare(g,j,draft,log,snapshots,pdf,indices,context=None):
     checked(len(snapshots)==3,'候选缺页')
     keys=sorted(snapshots,key=lambda v:hashlib.sha256((j['run']+j['book']+v).encode()).digest())
     panels={k:snapshots[k] for k in keys}
-    model_art=draft['art'].get('plates')
+    reading=bool(draft.get('readingMode'))
+    model_art=not reading and draft['art'].get('plates')
+    if reading:context=None
     from . import atelier
     free=draft['art'].get('programVersion')==atelier.VERSION
     if model_art:
@@ -146,6 +148,11 @@ def compare(g,j,draft,log,snapshots,pdf,indices,context=None):
                 img.paste(img.getpixel((4,5)),(0,round(y1*img.height/f.H),img.width,round(y2*img.height/f.H)))
     stream=sheet(panels,pdf,indices)
     text=critique_prompt(j['book'])
+    if reading:
+        text=text.replace('行业意象的说服力','图形与观测数据的对应关系').replace(
+            '以委托业务为行业依据，下排仅供核对。','内页与封面需相互印证。').replace(
+            '中看是否有材料或过程的联想','中看题序、点阵与轮廓是否对齐').replace('只返回五行','只返回六行')
+        text+='第六行写 M|keep|keep|keep，依次为ABC选择 keep 原样、bold 加粗或 thin 减轻线重。读清图例中的样本、平滑处理和逐题标记。检查单栏内页图表是否紧邻论据、有读法和边界，标注连续空白、过密和错位。'
     if model_art:
         spacing='增加主图边缘的留白' if free else '把拥挤或遮挡主体的数据移至外轮廓'
         text=text.replace('只返回五行','只返回六行')+'第六行 M|keep|keep|keep，依次为ABC各自的修订指令。只选 keep 保留、bold 加粗弱线、thin 减轻墨色、space '+spacing+'。上排特意遮挡了标题、物象名和结论，不因遮挡扣分。短评用可见特征说明材质、受力、动作或空间关系如何联系行业。允许抽象隐喻，不按是否能叫出商品名打分。色面与留白、层次与数据应有主次。仅画轮廓或只有装饰性波纹都不能代替行业逻辑。读不出观测点、误把层纹当测量或与业务无关须据实扣分。'
@@ -174,6 +181,8 @@ def compare(g,j,draft,log,snapshots,pdf,indices,context=None):
     if model_art:
         verdict['rubric']='material-data-v2'
         verdict['identityBasis']='行业材料、过程和空间的视觉关联'
+    if reading:
+        verdict.update(rubric='study-art-1',identityBasis='逐题数据与主图的对应关系')
     if check_subject:assess_subject(verdict,keys,content)
     reference=re.search(r'\d+',verdict['assessment'])
     checked(reference and int(reference[0]) in {i+1 for i in indices},'内页评价未指向实际抽样页')
@@ -203,6 +212,7 @@ def page_checks(book,visual,critic,style):
         if any(x.get('page')==i and not x.get('designed') for x in visual.get('pageProofs',{}).values()):
             flags.append('整页稿未通过，沿用原排法')
         if i in visual['sparse']:flags.append('检查留白')
+        if visual.get('innerGapPt',{}).get(str(i),0)>84:flags.append('页内连续留白超过约三厘米')
         if contrast_min<3.0:flags.append('检查弱对比')
         if chars>1350:flags.append('正文偏密')
         if any(x[3].endswith('…') for x in body if x[4]>12):flags.append('标题省略')
@@ -210,7 +220,7 @@ def page_checks(book,visual,critic,style):
     rating=critic.get('scores',{}).get(style,{})
     if rating.get('subjectFit') in ('incidental','unclear'):
         rows[0]['flags'].append('主图偏离项目业务' if rating['subjectFit']=='incidental' else '主图业务关系待核')
-    if rating and rating.get('identity',0)<7:rows[0]['flags'].append('行业关联不足')
+    if rating and rating.get('identity',0)<7:rows[0]['flags'].append('图形与数据关联不足' if critic.get('rubric')=='study-art-1' else '行业关联不足')
     if rating and min(rating.get('clarity',0),rating.get('contrast',0))<7:rows[0]['flags'].append('数据读法或对比度不足')
     if critic.get('concern') in ('density','contrast','hierarchy'):
         page=re.search(r'\d+',critic.get('assessment',''))

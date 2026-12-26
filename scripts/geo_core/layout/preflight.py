@@ -42,7 +42,11 @@ def cover_candidates(b,d,art):
         if art.get('plates') or art.get('reportStyle')=='whitepaper':
             proof['adjustment']=getattr(b,'critic',{}).get('adjustments',{}).get(name,'keep')
             from ..design import whitepaper
-            whitepaper.cover(gallery,d,proof)
+            if d.get('readingMode'):
+                from ..design import data_cover
+                data_cover.draw(gallery,d,proof)
+            else:
+                whitepaper.cover(gallery,d,proof)
         else:vg.cover(gallery,d,proof)
         ops=gallery.pages[0][1]
         cuts=sum(x[0]=='text' and x[3].endswith('…') for x in ops)
@@ -74,7 +78,8 @@ def cover_candidates(b,d,art):
         fit=grade.get('subjectFit')
         ready=fit=='core' and min(grade.get(k,0) for k in ('identity','clarity','contrast','balance'))>=7 and score>0
         return (ready,fit!='incidental' and score>0,score)
-    _,win,gallery=max(proofs,key=priority)
+    allowed=[entry for entry in proofs if entry[1]['edition'] in intact] if art.get('studyArt') else proofs
+    _,win,gallery=max(allowed or proofs,key=priority)
     if art.get('programVersion')==atelier.VERSION:
         # The critic's own order takes precedence over proxy scores. Retain
         # low marks and warnings in the audit, even for the best of three.
@@ -88,10 +93,34 @@ def cover_candidates(b,d,art):
     if art.get('plates'):
         art.update(motif=win['plates'][win['edition']]['subject'],adjustment=win.get('adjustment','keep'))
     if hasattr(gallery,'cover_mode'):art['coverMode']=gallery.cover_mode
+    if art.get('studyArt'):art['projection']=gallery.cover_mode
     b.pages=gallery.pages
     b.operations=gallery.operations
     b.y=gallery.y
     b.map_links=gallery.map_links
+
+def inner_gap(ops):
+    """Measure continuous blank bands between body items, including actual figure marks."""
+    ranges=[]
+    for op in ops:
+        if op[0]=='text' and op[3].strip():
+            y,end=op[2],op[2]+op[4]
+        elif op[0]=='poly' and op[1]:
+            ys=[p[1] for p in op[1]]
+            y,end=min(ys),max(ys)
+        elif op[0]=='box' and op[4]<280 and not (op[3]>420 and op[4]>40):
+            y,end=op[2],op[2]+op[4]
+        else:continue
+        if 56<=y<=780:ranges.append((y,end))
+    if not ranges:return 0
+    ranges.sort()
+    bottom=ranges[0][1]
+    widest=0
+    for top,end in ranges[1:]:
+        widest=max(widest,top-bottom)
+        bottom=max(bottom,end)
+    return round(widest,1)
+
 
 def audit_pages(book,pdf):
     """Open the completed PDF, render every page and measure ink, margins and label geometry."""
@@ -103,6 +132,7 @@ def audit_pages(book,pdf):
     checked(pdf.startswith(b'%PDF') and pdf.rstrip().endswith(b'%%EOF'),'PDF 文件未完整生成')
     doc=engine.PdfDocument(pdf) if engine else None
     sparse=[]
+    gaps={}
     issues=[]
     densities=[]
     try:
@@ -123,6 +153,7 @@ def audit_pages(book,pdf):
                         issues.append((n,i,'clash',idx))
                 labels.append((x,y,right,size,i))
             checked(labels,'报告出现空白页')
+            if n>2:gaps[str(n)]=inner_gap(ops)
             if n>2 and max((top for x,top,r,sz,i in labels if 60<top<780),default=0)<315:sparse.append(n)
             if doc is not None:
                 page=doc[n-1]
@@ -139,7 +170,7 @@ def audit_pages(book,pdf):
     finally:
         if doc is not None:doc.close()
     return dict(renderer='PDFium' if engine else 'vector',pages=len(book.pages),rendered=len(densities),
-                sparse=sparse,ink=densities,issues=issues)
+                sparse=sparse,innerGapPt=gaps,ink=densities,issues=issues)
 
 def repair(book,issues):
     for n,i,kind,j in issues:

@@ -70,6 +70,8 @@ def make_plan(g,s,r,j,log,book=None):
     if book:
         prompt=prompt.replace('唯一顶层键 plans','顶层键 plans 和 editorial')
         prompt+='你是本册总编。请另在 JSON 顶层给出 editorial 对象，交由内容与设计两位同事分头执行。reader 写明谁要做哪项决定。thesis 用一个可能被推翻的判断串起全文，指出什么反例会改变判断。visual 先写项目主体向谁交付什么，再用动词写出交付依赖的材料、空间或服务关系。把客户的业务和可替换用途与项目自身职责分开，勿用研究过程充当主视觉。把构图、具体物象与色彩留给设计。本次只做'+('提问洞察报告，围绕用户如何在具体情境中做选择。' if book=='insight' else '总体策略报告，围绕一项可落地的投入取舍。')+'所有研究方向都为本册服务。读者、主线和章节问题不要写其他分册的任务或名称。order 是以下研究键的排序，每个必须且只能出现一次，aims 是这些英文键到各章待回答问题的对象。每项中文不超过八十字。目标页数 %d。研究键 '%j['delivery']['pages']+dump(keys)
+        if j.get('readingMode'):
+            prompt+='这是单栏研究版。visual 说明哪个题组的哪项量值能够帮助检验主线，指出最易混淆的分母。每章保留可对照的原问和反例，按议题安排次序。页数为目标，切勿为单独摆图、引语或装饰新增章节。'
         if not r.get('repeat'):prompt+='本次未做同题复测，只能交代如何复核，不得推断稳定性。'
     obj=budgeted(g,j,log,prompt,'plan')
     plans={}

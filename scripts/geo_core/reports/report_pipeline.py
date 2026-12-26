@@ -24,10 +24,14 @@ def preferred(g,s):
     return ''
 
 
+def reading_mode(s):
+    return bool(s.get('v6') and s.get('reportStyle','whitepaper')=='whitepaper')
+
+
 def options(g,s):
     from ..design import visual_review
     flash=preferred(g,s)
-    return dict(version=VERSION,iterationCalls=len(ITERATION) if flash else 0,creative=flash,effort='max' if flash else '',
+    return dict(version=VERSION,readingMode=reading_mode(s),iterationCalls=len(ITERATION) if flash and not reading_mode(s) else 0,creative=flash,effort='max' if flash else '',
                 vision=flash or (g.VISION_MODEL if visual_review.enabled(g) else ''))
 
 
@@ -62,7 +66,7 @@ def key(j):
 
 
 def remaining(d,vision):
-    loop=bool(d.get('loop') or vision==FLASH) and not d.get('visualVerdict')
+    loop=bool(d.get('loop') or vision==FLASH) and not d.get('visualVerdict') and not d.get('readingMode')
     return [k for k,(_,field,_) in STEPS.items() if (k not in ITERATION or loop)
             if k!='geoPrint' and (k!='geoTaste' or vision) and not d.get(field)]
 
@@ -76,10 +80,10 @@ def enqueue(w,s,run,book,cfg):
         cfg={k:v for k,v in cfg.items() if k!='chartShare'}
     checked(not d or d['delivery']==cfg,'该分册有未完成底稿，请恢复编制参数')
     if not d:
-        d.update(version=VERSION,delivery=cfg,route=route,at=now(),trace={})
+        d.update(version=VERSION,delivery=cfg,route=route,at=now(),trace={},readingMode=reading_mode(s))
     checked(d['route']==route,'编制期间模型配置已变，请重新核对')
     jobs=[]
-    if route['design']==route['vision']==FLASH and not d.get('visualVerdict'):d['loop']=True
+    if not d.get('readingMode') and route['design']==route['vision']==FLASH and not d.get('visualVerdict'):d['loop']=True
     for k in remaining(d,route['vision']):
         role=STEPS[k][0]
         if k=='geoWrite':
@@ -147,7 +151,11 @@ class Design:
         if not motifs:
             motifs=next((v['artSubjects'] for v in s.get('readings',[]) if v.get('research')==j['run'] and
                          v.get('book')==sibling and v.get('artSubjects') and v.get('industryMatch')),[])
-        art=vector_plate.design(g,s,dict(j,editorial=brief,sibling=motifs),chapters,log)
+        if d.get('readingMode'):
+            from ..design import study_art
+            art=study_art.design(g,s,dict(j,editorial=brief),log)
+        else:
+            art=vector_plate.design(g,s,dict(j,editorial=brief,sibling=motifs),chapters,log)
         if j.get('coverDraft') and d.get('fixedCharts'):
             art.update(charts=d['fixedCharts'],chartSource='original')
         art['briefHash']=digest(brief)
@@ -190,6 +198,9 @@ class Engine:
             charts=quality['charts'],chartSource=d['art'].get('chartSource'),plan=d['plan'],issued=d['at'])
         quality['pipeline']=dict(version=VERSION,models=d['route'],state=state,
             thesis=d['plan']['editorial']['thesis'],charts=snap['pipeline']['charts'])
+        if d.get('readingMode'):
+            snap['pipeline']['readingMode']=True
+            quality['pipeline']['readingMode']=True
         chosen=snap['artwork']['plates'][snap['artwork']['edition']]
         quality['pipeline']['concept']=chosen.get('rationale','')
         if d.get('selection'):
@@ -217,7 +228,7 @@ def execute(g,s,r,j,log):
         return Engine.render(s,r,j['book'],d)
     checked(j['model']==d['route']['vision' if k=='geoTaste' else role],'调用模型与编制方案不符')
     log['agent'] = routes.identity(routes.JOBS[k].role)
-    return AGENTS[role].run(g,s,r,dict(j,delivery=d['delivery']),d,log)
+    return AGENTS[role].run(g,s,r,dict(j,delivery=d['delivery'],readingMode=bool(d.get('readingMode'))),d,log)
 
 
 def accept(s,j,result):
@@ -242,5 +253,5 @@ def accept(s,j,result):
 def restore(snap):
     meta=snap.get('pipeline',{})
     checked(snap.get('layout')==LAYOUT and meta.get('version')==VERSION,'请用当前研究重新编制四角色版本')
-    return dict(version=VERSION,delivery=snap['delivery'],plan=meta['plan'],route=meta['models'],
+    return dict(version=VERSION,readingMode=bool(meta.get('readingMode')),delivery=snap['delivery'],plan=meta['plan'],route=meta['models'],
                 at=meta['issued'],trace=meta['trace'],selection=meta.get('iteration'),text=snap['article'],art=snap['artwork'],proof=snap['proof'])

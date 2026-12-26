@@ -208,7 +208,7 @@ def deep_cost(n):
 
 
 def book_cost(s,run,book,visual=False):
-    return len(pipe.remaining(s.get('geoDrafts',{}).get(run+book,{}),visual))
+    return len(pipe.remaining(s.get('geoDrafts',{}).get(run+book,dict(readingMode=pipe.reading_mode(s))),visual))
 
 
 def safe(text,n=450):
@@ -316,21 +316,28 @@ def merge(w,c,s,j,result):
         if snap.get('pipeline'):
             s['readings'][0]['note']+=' · 四角色 · '+snap['pipeline']['state']
         colorway=(snap.get('artwork') or {}).get('colorway')
-        if (snap.get('artwork') or {}).get('reportStyle')=='whitepaper':
+        compact=snap.get('pipeline',{}).get('readingMode')
+        if compact:
+            s['readings'][0]['note']+=' · 单栏研究版 · 数据封面'
+        elif (snap.get('artwork') or {}).get('reportStyle')=='whitepaper':
             s['readings'][0]['note']+=' · 白底研究版 · 行业封面'
         artwork=snap.get('artwork') or {}
         if artwork.get('plates'):
             winner=artwork['plates'][artwork['edition']]
             s['readings'][0].update(book=j['book'],artSubjects=[winner['subject']])
-            s['readings'][0]['note']+=' · AI 构图 · '+winner['name']
+            s['readings'][0]['note']+=(' · ' if compact else ' · AI 构图 · ')+winner['name']
             rating=snap.get('quality',{}).get('aesthetics',{}).get('cover')
             s['readings'][0]['industryMatch']=bool(rating and rating.get('identity',0)>=7 and rating.get('subjectFit','core')=='core')
             if not rating:
                 s['readings'][0]['note']+=' · 未经视觉评分'
-            elif not s['readings'][0]['industryMatch']:
+            elif compact and rating.get('identity',0)<7:
+                s['readings'][0]['note']+=' · 图形与数据关系待核对'
+            elif not compact and not s['readings'][0]['industryMatch']:
                 s['readings'][0]['note']+=' · 行业关联待核对'
         balance=snap.get('quality',{}).get('balance')
-        if balance:
+        if balance and balance.get('embedded'):
+            s['readings'][0]['note']+=' · 正文章节 %d 页，重点配图 %d 页（实际 %g%%，目标 %d%%）'%(balance['text'],balance['charts'],balance['actual'],balance['target'])
+        elif balance:
             s['readings'][0]['note']+=' · 正文 %d 页，独立图解 %d 页（实际 %g%%，目标 %d%%）'%(balance['text'],balance['charts'],balance['actual'],balance['target'])
         if colorway:s['readings'][0]['note']+=' · '+colorway['name']
         if snap.get('reflowOf'):

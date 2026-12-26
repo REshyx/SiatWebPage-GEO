@@ -728,3 +728,25 @@ test('Shared research shows actual full texts, checks peers and refreshes only t
   await flush();assert.match(root.textContent,/交叉反证/);
   run.stale=true;el.innerHTML=r.page();assert.equal(el.querySelectorAll('[data-act="geoRefresh"]').length,0);
 });
+
+test('V6 study reflow takes the current slider value without authorizing a model call',async t=>{
+  const w=page(t),d=w.document,sent=[];
+  w.confirm=()=>true;
+  w.eval(read('delivery.js'));
+  const stage={id:'s',v6:true,mode:'live',answers:{A:{kind:'collect'}},cells:[],models:['m'],labs:[],
+    publicationFlow:{readingMode:true,vision:'m',iterationCalls:0},
+    readings:[{book:'insight',standard:'提问洞察报告',id:'old',at:'2026-12-25'}],
+    inquiry:{modules:{x:['问法']},index:{},runs:[{id:'r',at:'2026-12-25',keys:['x'],costs:{insight:5},extra:{insight:{}}}]}};
+  const text=x=>String(x||'');
+  const ui=w.GeoDelivery({stage:()=>stage,esc:text,btn:(a,v)=>'<button data-act="'+a+'">'+v+'</button>',
+    card:(name,body)=>body,note:text,opt:v=>'<option>'+v+'</option>',area:()=>'',links:()=>'',
+    send:(a,b)=>sent.push({a,...b})});
+  d.body.innerHTML=ui.body();ui.mount();
+  assert.match(d.body.textContent,/重点配图页目标/);
+  assert.ok(d.querySelector('[data-act=dcReflow]'));
+  const slider=d.getElementById('st-dcChartShare');
+  slider.value='0';slider.dispatchEvent(new w.Event('input'));
+  assert.equal(sent.length,0);
+  await ui.act('dcReflow','old');
+  assert.deepEqual(sent,[{a:'deliveryReflow',id:'old',calls:0,chartShare:0,confirmed:true}]);
+});

@@ -278,6 +278,14 @@ def command(w,c,p,s,b):
         book=snap['pipeline']['book']
         draft['sourceReport']=key
         draft['at']=now()
+        draft['readingMode']=pipe.reading_mode(s) or bool(not redesign and draft['art'].get('studyArt'))
+        if draft['readingMode']:
+            draft.pop('selection',None)
+            draft['trace']=dict(draft['trace'])
+            for field in ('revision','selection','visualVerdict'):
+                draft['trace'].pop(field,None)
+            if not draft['art'].get('studyArt'):
+                draft['trace'].pop('art',None)
         if redesign:
             vision=pipe.options(w.G,s)['vision']
             checked(s.get('mode')=='live' and vision,'请启用在线设计和视觉评审')
@@ -291,7 +299,7 @@ def command(w,c,p,s,b):
             draft.pop('selection',None)
             for field in ('art','revision','selection','visualVerdict'):draft['trace'].pop(field,None)
             jobs=[w.make('geoArt',role='design',model=writer,previousDesign=feedback,**args)]
-            if vision==pipe.FLASH and writer==pipe.FLASH:
+            if not draft['readingMode'] and vision==pipe.FLASH and writer==pipe.FLASH:
                 draft['loop']=True
                 jobs.extend(w.make(k,role='design',model=writer,**args) for k in pipe.ITERATION)
             jobs.append(w.make('geoTaste',role='review',model=vision,**args))
@@ -300,6 +308,10 @@ def command(w,c,p,s,b):
             s.setdefault('geoDrafts',{})[token]=dict(draft,sourceReport=key)
             s['cells'].append(w.make('geoPrint',grant=s['taskId'],local=True,model='',**args))
             return True
+        if draft['readingMode'] and 'chartShare' in b:
+            share=b['chartShare']
+            checked(type(share) is int and 0<=share<=50,'重点配图目标范围为 0 至 50')
+            draft['delivery']=dict(draft['delivery'],chartShare=share)
         draft['reusePlate']=True
         draft['visualVerdict']=dict(state='reflow',scores={})
         draft['trace'].pop('visualVerdict',None)

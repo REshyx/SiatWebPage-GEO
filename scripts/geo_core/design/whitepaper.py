@@ -22,7 +22,7 @@ def prepare(art,d):
     from .industry_plate import variants
     choices=variants(art,d)
     from . import atelier
-    if art.get('programVersion')==atelier.VERSION:
+    if art.get('studyArt') or art.get('programVersion')==atelier.VERSION:
         art.update(edition=next(iter(choices)),candidates=choices)
         return
     art.update(edition=next(iter(choices)),candidates=choices,

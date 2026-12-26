@@ -237,6 +237,8 @@ pairRows 标出插入限定语的问法，含多个条件时只比较场景。ve
     from . import claim_audit
     prompt+=claim_audit.prompt(j['book'])+dump(dict(allFirst=claim_audit.ledger(s)))
     prompt+='只提交本册。核对同题与跨题、提及与入选、模拟与真实行为。缺少同题证据就收窄表述。核对验证的样本量与决策条件，单人访谈不能推断多数。把没有写品牌名说成“不点名”，别写成“匿名”。原题复测判断重复性，单因素对照才用于检验条件差异，二者不可混用。先看标题能否独立成立，再删去重复推断和写作套话。每章只留一个关键行动，准确的段落不用改写。'
+    if j.get('readingMode'):
+        prompt+='内页为单栏，图表紧随 body。检查 contrast 能否承接本章的原答和图解，避免让读者猜测分母、样本和结论的关系。保留一项能改变读者判断的例外，删去重复导语与口号。标题用自然汉语，连续动作以逗号断开。'
     log.update(phase='chapterReview',inputChars=len(prompt))
     prior=j.get('repairReview',{})
     log['reviewBasis']=digest(packet)

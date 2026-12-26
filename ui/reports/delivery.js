@@ -113,9 +113,9 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
         '<div class="dc-budget"><label>目标页数<input id="st-dcPages" type="number" required min="6" max="60" step="1" value="'+esc(cfg.pages)+'"></label>'+
         '<div>'+row([8,18,32].map((p,i)=>btn('dcSize',['精简','标准','深研'][i]+' · '+p+' 页',cfg.pages===p,String(p))).join(''))+
         note((plan?plan.keys.length+' 个建议方向 · ':'')+['聚焦关键判断，精简图表与附录','对照多个方向，按主题核对依据','分方向研判，扩大原答复查范围'][level]+'。每册 6–60 页，实际篇幅随证据变化。')+'</div></div>'+
-        (volume?'<div class="dc-share"><label for="st-dcChartShare">独立图解页目标 <output id="dc-share-value" for="st-dcChartShare">'+(cfg.chartShare??25)+'%</output></label>'+
+        (volume?'<div class="dc-share"><label for="st-dcChartShare">'+(s.publicationFlow?.readingMode?'重点配图页目标':'独立图解页目标')+' <output id="dc-share-value" for="st-dcChartShare">'+(cfg.chartShare??25)+'%</output></label>'+
           '<input id="st-dcChartShare" aria-describedby="dc-share-tip" type="range" min="0" max="50" step="1" value="'+(cfg.chartShare??25)+'">'+
-          '<small id="dc-share-tip">按章节正文与独立图解合计页数估算。随证据和篇幅调整，保留必要的数据页及文中配图。</small></div>':'')+
+          '<small id="dc-share-tip">'+(s.publicationFlow?.readingMode?'以正文章节页为分母。重点图和解释同页，原答对照、必要的明细和附录另计。':'按章节正文与独立图解合计页数估算。随证据和篇幅调整，保留必要的数据页及文中配图。')+'</small></div>':'')+
         thin+area('eFocus','要回答的业务问题'+(cfg.kind==='edition'?'（最多 240 字）':'（选填）'),cfg.focus,2)+
         (volume?roles(cfg):'')+grid(menu('dcWriter',volume?'内容主笔':'主笔',modelList(cfg.writer))+menu('dcJudge',volume?'内容审核':'复核',modelList(cfg.judge))+search)+
         row(btn('dcSave','保存编制参数')+btn('tab','报告库',false,'books')+'<span role="status">'+esc(feedback)+'</span>')+
@@ -145,7 +145,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
         if(!rec)return '';
         const a=rec.review, e=a.evidence, n=e.open;
         const v=a.aesthetics, review=v?.independent;
-        const inspection=v?note('行业选择情境 '+(a.industry||[]).length+' 项　·　直接引文 '+a.sourceDepth.direct+' 组　·　独立审美 '+esc(review?.state==='reviewed'?v.status:'缺评，待验收')+(review?.samplePages?'　·　抽查页 '+review.samplePages.join('、'):'')+(v.needsReview?.length?'　·　复看第 '+v.needsReview.join('、')+' 页':'')+(review?.assessment?'　'+review.assessment:'')):'';
+        const inspection=v?note('行业选择情境 '+(a.industry||[]).length+' 项　·　直接引文 '+a.sourceDepth.direct+' 组　·　独立审美 '+esc(review?.state==='reviewed'?v.status:review?.state==='reflow'?'重排沿用审校稿，未另调视觉评审':'缺评，待验收')+(review?.samplePages?'　·　抽查页 '+review.samplePages.join('、'):'')+(v.needsReview?.length?'　·　复看第 '+v.needsReview.join('、')+' 页':'')+(review?.assessment?'　'+review.assessment:'')):'';
         const flow=a.pipeline;
         const commission=flow?.commission;
         const subject=commission?note('项目角色 · '+commission.provider+'　／　服务对象 · '+commission.buyer)+
@@ -167,7 +167,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
         row(btn('dcVolumes','生成'+names[book],true)+restore)+
         note('总编先定方案，内容与设计分别执行，审核后由排版引擎交付。缺证事项进入回访。')+
         (pending.length&&r?.briefs?.[book]?note('当前底稿未完成　'+pending.at(-1).error):'')+
-        history.slice(0,4).map(x=>row(esc(x.at.slice(0,10))+'　'+esc(x.note||x.name)+links(x))+auditLabel(x)).join(''));
+        history.slice(0,4).map(x=>row(esc(x.at.slice(0,10))+'　'+esc(x.note||x.name)+links(x)+(stage().publicationFlow?.readingMode&&x.book?btn('dcReflow','按当前目标重排 · 0 次',false,x.id):''))+auditLabel(x)).join(''));
     }
     if(!r)return card('研究分册',note('当前没有有效版本。展开上方「回到 GEO 研究」，复算后即可选用。')+btn('tab','查看研究组合',false,'inquiry'));
     const failures=stage().cells.filter(j=>j.run===run&&j.book&&['failed','blocked'].includes(j.state)&&!j.replaced);
@@ -292,6 +292,13 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     if(a==='dcSize'||a==='dcDefaults'){
       if(a==='dcSize')cfg.pages=Number(k);
       keys=null;return redraw();
+    }
+    if(a==='dcReflow'){
+      read();
+      const share=cfg.chartShare??25;
+      if(confirm('复用本版原答、研究和审校稿，重点配图页目标 '+share+'%，按当前配色另存单栏研究版。保留原件，不调用模型。继续吗？'))
+        return send('deliveryReflow',{id:k,calls:0,chartShare:share,confirmed:true},'editions');
+      return;
     }
     if(a==='dcResume'){
       const r=runs().find(x=>x.id===run);

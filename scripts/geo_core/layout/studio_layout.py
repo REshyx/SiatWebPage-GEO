@@ -33,6 +33,18 @@ class Issue(f.Book):
         self.section=tag
         self.contents.append((tag,title,len(self.pages)))
         self.accent=self.d['primary']
+        if self.d.get('readingMode'):
+            self.label(L,71,'%02d'%len(self.contents),11,self.d['secondary'],True)
+            self.label(L+24,71,tag,10.4,self.accent,True)
+            size=20.5
+            while size>18 and f.measure(title,size,True)>SPAN:size-=.5
+            self.y=93
+            for line in f.lines(title,SPAN,size,True):
+                self.label(L,self.y,line,size,self.d['ink'],True)
+                self.y+=28
+            self.rect(L,self.y+3,38,1.65,self.d['secondary'])
+            self.y+=20
+            return
         self.label(L,68,'%02d'%len(self.contents),16,self.d['secondary'],True)
         self.rect(L+28,72,1,14,self.d['line'])
         self.label(L+40,72,tag,10.6,self.accent,True)
@@ -754,7 +766,12 @@ def render(s,r,book,draft,preview=None):
     from ..reports import business_case as case
     audit=source_audit.current(s)
     from ..design import whitepaper
+    compact=bool(draft.get('readingMode'))
     d=vg.scene(s,art,book=='strategy')
+    if compact:
+        from ..design import study_art
+        art=study_art.prepare(art,book,d)
+    d['readingMode']=compact
     d['views']=art.get('views',{})
     if 'pagePlans' in art:
         d.update(pagePlans=art['pagePlans'],pageProofs={},sheetOps={})
@@ -763,7 +780,7 @@ def render(s,r,book,draft,preview=None):
         evidence_figure.positions(s,d)
     d['region']=s.get('region','')
     d['subject']=re.split(r'[。；\n]',s.get('products') or '',maxsplit=1)[0].strip()
-    art['reportStyle']=s.get('reportStyle','whitepaper')
+    art['reportStyle']='whitepaper' if compact else s.get('reportStyle','whitepaper')
     if art['reportStyle']=='whitepaper':whitepaper.prepare(art,d)
     elif art.get('plates'):
         from ..design.industry_plate import variants
@@ -774,12 +791,13 @@ def render(s,r,book,draft,preview=None):
     d['exceptions']=claim_audit.open_excerpts(s,d) if d['propertyStudy'] or any(
         a['choice'] and a['hit'] and a['role']=='待核' for a in d['first']) else []
     local=dict(s,bycode={c:s['answers'][k] for k,c in vg.publication.codes(s).items()})
+    if compact:d['bycode']=local['bycode']
     day=stamp[:10].replace('-','.')
     b=Issue(s['brand'],title,evidence_title(d,text),day,'GEO   /   '+day,title)
     b.d=d
     b.proof_capture=preview
     b.folio_plans=bool(art.get('wholeBook')) and 'pagePlans' in d
-    b.full_design=b.folio_plans or hasattr(preview,'folios')
+    b.full_design=not compact and (b.folio_plans or hasattr(preview,'folios'))
     b.article_ops={};b.back_matter={}
     b.critic=draft.get('visualVerdict',{})
     if art.get('plates') and draft.get('reusePlate'):
@@ -820,18 +838,31 @@ def render(s,r,book,draft,preview=None):
             field_layout.checks(b,audit)
         # Place a chart next to its argument, never substitute another research axis.
         picks=[k for k in art['charts'] if k in r['keys'] and (k!='special' or d['pairs'])]
-        picks=chart_budget(picks,len(rows),focus,cfg.get('chartShare'))
-        quality_charts[:]=picks
+        if compact:
+            # One embedded figure per research axis, respecting the soft page target.
+            count=int(len(rows)*cfg.get('chartShare',25)/100+.5)
+            eligible=[k for k in r['keys'] if k!='special' or d['pairs']]
+            picks=list(dict.fromkeys(picks+eligible))[:count]
+        else:
+            picks=chart_budget(picks,len(rows),focus,cfg.get('chartShare'))
+        quality_charts[:]=[] if compact else picks
         tags={item['key']:item['name'] for item in r['findings']}
         shown=set()
         for i,row in enumerate(rows):
             k=row['key']
-            if k in picks and k not in shown:
-                chart_page(b,r,k)
+            chart=k in picks and k not in shown
+            if chart:
+                if not compact:chart_page(b,r,k)
                 shown.add(k)
             size=sum(len(row[k]) for k in ('body','contrast','next'))
             start=len(b.pages)
-            chapter(b,local,row,tags[row['key']],i,size<710)
+            if compact:
+                from . import reading
+                before=b.fig
+                reading.chapter(b,row,tags[k],i,chart=chart)
+                if chart and b.fig>before:quality_charts.append(k)
+            else:
+                chapter(b,local,row,tags[k],i,size<710)
             text_pages.append(len(b.pages)-start)
             page_key=row.get('sheetKey',k)
             if b.full_design:
@@ -863,7 +894,8 @@ def render(s,r,book,draft,preview=None):
     if 'chartShare' in cfg:
         n=len(quality_charts)
         quality['balance']=dict(target=cfg['chartShare'],text=sum(text_pages),charts=n,
-                                actual=round(100*n/max(1,sum(text_pages)+n),1))
+                                actual=round(100*n/max(1,sum(text_pages)+(0 if compact else n)),1))
+        if compact:quality['balance']['embedded']=True
     return dict(quality=quality,pinned=pins,composition='report-4a',sourceAudit=audit,fieldDesign=s['manifests'][-1].get('fieldDesign'),delivery=cfg,title=title,at=stamp,research=r,article=text,
                 artwork=art,proof=proof,stats=dict(first=r['first'],valid=r['valid'],repeat=r['repeat']),
                 evidence=dict(r['examples'],**text['evidence']),pages=len(b.pages),figures=b.fig),html,pdf
