@@ -133,6 +133,13 @@ def controls(b,t):
     b.note('只比较同平台同通道且完整的首答。新增和消失只统计写出品牌全名的变化。未出现变化的条件仍可能影响真实购买，不能仅据此否定。')
     b.sub('优先验证的分歧')
     b.para(t['synthesis']['argument'],11.8,19.8,after=8)
+    # Keep evidence identifiers with the paragraph they support.
+    test=t['synthesis']['test']
+    refs='原答对照　'+'　'.join(t['synthesis']['refs'])
+    count=len(f.lines(test,SPAN,11.6))
+    space=31+5+16*len(f.lines(refs,SPAN,9.65))
+    leading=19.3 if b.y+space+count*19.3<=774 else 18.3
+    b.need(space+count*leading)
     b.sub('怎样推翻这项判断')
-    b.para(t['synthesis']['test'],11.6,19.3,after=8)
-    b.note('原答对照　'+'　'.join(t['synthesis']['refs']))
+    b.para(test,11.6,leading,after=5)
+    b.note(refs)

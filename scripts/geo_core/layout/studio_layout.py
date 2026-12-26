@@ -531,9 +531,17 @@ def roadmap(b,t):
             c=[d['primary'],d['secondary'],d['third']][i]
             b.label(L,y+12,'0'+str(i+1),24,c,True)
             ownerWidth=min(280,max(104,f.measure(item['owner'],10.3,True)+2))
-            b.label(L+56,y+15,f.shorten(item['name'],SPAN-ownerWidth-75,14,True),14,d['ink'],True)
-            b.label(R,y+18,f.shorten(item['owner'],ownerWidth,10.3,True),10.3,c,True,'right')
-            b.y+=48
+            space=SPAN-ownerWidth-75
+            size=next((v for v in (14,13.5,13,12.5) if f.measure(item['name'],v,True)<=space),None)
+            if size:
+                b.label(L+56,y+15,item['name'],size,d['ink'],True)
+                b.label(R,y+18,f.shorten(item['owner'],ownerWidth,10.3,True),10.3,c,True,'right')
+                b.y+=48
+            else:
+                lines=f.lines(item['name'],SPAN-56,13.5,True)
+                for j,line in enumerate(lines):b.label(L+56,y+13+j*18,line,13.5,d['ink'],True)
+                b.label(L+56,y+17+len(lines)*18,f.shorten(item['owner'],SPAN-56,10.3,True),10.3,c,True)
+                b.y+=42+len(lines)*18
             b.para('“'+qmap[item['question']]+'”',11.3*z,18*z,c,True,7)
             b.para(item['action'],11.8*z,19.8*z,after=6)
             b.para(trial_decision(d,t,item),11.5*z,19*z,d['muted'],after=10)
