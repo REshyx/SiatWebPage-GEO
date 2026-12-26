@@ -17,6 +17,16 @@ def sample(n,plan):
 
 
 class WhitePaper(unittest.TestCase):
+    def test_search_note_distinguishes_unconfirmed_and_switched(self):
+        note=studio_layout.search_note
+        self.assertFalse(note([dict(code='E1',searchMode='native'),dict(code='E2')]))
+        text=note([dict(code='E3',searchMode='ai_search',alternate=True),
+                   dict(code='E4',searchMode='unconfirmed'),dict(code='E5',searchMode='ai_search_unconfirmed')])
+        self.assertIn('E3 因服务异常切换',text)
+        self.assertIn('E4、E5 未确认联网',text)
+        self.assertIn('计入样本',text)
+        self.assertIn('等 20 份',note([dict(code=str(i),searchMode='unconfirmed') for i in range(20)]))
+
     def test_group_and_pair_denominators(self):
         art,d=sample(5,True)
         self.assertEqual([x[1:] for x in wp.category(d)],[(2,6),(2,6),(1,3)])

@@ -178,7 +178,10 @@ def cover(b,d,art):
     b.rect(L,709,SPAN,.6,GRID)
     for i,t in enumerate(f.lines(b.subtitle,SPAN,14.3,True)[:2]):
         b.label(L,722+19*i,t,14.3,INK,True)
-    b.label(L,764,'链接与引用标记来自平台接口，来源内容仍需核实。' if plan else '品牌全名按原文匹配。出现全名不等于平台推荐。',9.45,TEXT)
+    note='链接与引用标记来自平台接口，来源内容仍需核实。' if plan else '本册“全名”指项目设置的品牌名“%s”。原文出现该名称不代表平台推荐。'%brand
+    if f.measure(note,9.45)>SPAN:
+        note='本册“全名”按封面所列品牌名逐字匹配。写出品牌名不代表平台推荐。'
+    b.label(L,764,note,9.45,TEXT)
     b.rect(L,787,SPAN,.76,INK)
     b.label(L,797,b.date,9.4,TEXT,True)
     b.label(R,797,'GEO     /     '+('STRATEGY' if plan else 'INSIGHT'),9.4,a,True,'right')

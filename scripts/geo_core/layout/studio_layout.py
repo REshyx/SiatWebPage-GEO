@@ -61,6 +61,17 @@ class Issue(f.Book):
                 ops[i]=tuple(a)
         return self
 
+def search_note(rows):
+    def where(items):
+        return '、'.join(items) if len(items)<=6 else '、'.join(items[:3])+'等 %d 份'%len(items)
+    switches=[x['code'] for x in rows if x.get('alternate')]
+    unknown=[x['code'] for x in rows if (x.get('searchMode') or '').endswith('unconfirmed')]
+    parts=[]
+    if switches:parts.append(where(switches)+' 因服务异常切换了同平台搜索方式')
+    if unknown:parts.append(where(unknown)+' 未确认联网')
+    return '，'.join(parts)+'。这些首答计入样本，比较时请单独核对。' if parts else ''
+
+
 def opening(b,t,r):
     d=b.d
     b.section_start('决策摘要' if d['plan'] else '核心发现',evidence_title(d,t))
@@ -73,7 +84,7 @@ def opening(b,t,r):
     for x in d['first']:
         pools['点名询问' if x['named'] else '开放选择' if x['choice'] else '其他未点名'].append(x)
     y=b.figure('同一品牌，在三类提问中如何出现',
-        '按题面识别找品牌、找商家等开放选择，排除指定品牌及排除型问题。横向位置表示写出全名的比例。推荐只计角色可判定的首答。',149)
+        '开放选择指未点名的选择题，不含排除型问题。全名按'+('“'+b.brand+'”' if len(b.brand)<=24 else '封面所列品牌名')+'逐字匹配。推荐只计角色可判定的首答。',149)
     for x,label in [(0,'问法'),(113,'全名出现比例'),(288,'全名 / 首答'),(382,'推荐 / 可判定')]:
         b.label(L+x,y,label,10.6,d['ink'],True)
     for tick,label in ((0,'0%'),(75.5,'50%'),(151,'100%')):
@@ -104,8 +115,8 @@ def opening(b,t,r):
         b.sub('开放选择中的一例')
         b.quote(best[0]['q'])
         b.para('　　'.join(x['name']+'  '+role(x)+'   '+x['code'] for x in best),10.5,18,d['primary'],True,12)
-    switches='、'.join(x['code'] for x in d['first'] if x.get('alternate'))
-    if switches:b.note('以下首答因服务异常切换了同平台搜索方式，比较时另看　'+switches)
+    note=search_note(d['first'])
+    if note:b.note(note)
     b.note('%d 道原问，%d 份首答，另有 %d 份复测。数据描述本次模型表现。模拟问句不能推算真实搜索量，原答中的说法仍需查验。'%(len(d['groups']),r['first'],r['repeat']))
 
 def exception_page(b):
