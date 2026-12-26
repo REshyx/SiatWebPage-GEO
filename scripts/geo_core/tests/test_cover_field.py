@@ -75,7 +75,7 @@ class SurfaceTest(unittest.TestCase):
         proposals=[specimen('rim'),specimen('base',x='200*t'),specimen(x='240*t')]
         obj=dict(palette=['134632','905517','0E385A','8A6473'],plates=proposals)
         with self.assertRaises(ValueError):vp.validate(dict(obj,plates=proposals[:1]*3),dict(chapters={}))
-        art,d=sample(30,True)
+        art,d=sample(31,True)
         art.update(vp.validate(obj,dict(chapters={})))
         whitepaper.prepare(art,d)
         def compose():
@@ -83,7 +83,13 @@ class SurfaceTest(unittest.TestCase):
             b.d=d
             for key in art['plates']:
                 whitepaper.cover(b,d,dict(art,edition=key))
-                self.assertEqual([q for _,q in b.map_links],[str(i) for i in range(30)])
+                self.assertEqual([q for _,q in b.map_links],[str(i) for i in range(31)])
+                if art['plates'][key]['data']['mode']=='base':
+                    labels=[x[3] for x in b.pages[-2][1] if x[0]=='text']
+                    self.assertIn('31',labels)
+                    self.assertNotIn('30',labels)
+                    self.assertIn('0',labels)
+                    self.assertTrue(any(v.endswith(' 个') for v in labels))
                 self.assertGreater(len({x[2] for x in b.pages[-2][1] if x[0]=='poly'}),10)
             return b
         folio.publish(compose)

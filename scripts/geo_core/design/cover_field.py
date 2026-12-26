@@ -185,8 +185,10 @@ def draw(b,d,art):
         else:
             for shape,(_,value,yes) in zip(shapes,bins):
                 if value:b.polygon(shape,mix(paper,accent if yes else primary,.83))
-        # Label the scale explicitly. The measured baseline and peak sit left of the plot.
-        for dy,label in [(0,'0'),(41,('%g'%round(top,1)))]:
+    # Both native bars and plotted shapes use the same linear scale.
+    if mode in ('base','step'):
+        unit=' 个' if d['plan'] else ' 字'
+        for dy,label in [(0,'0'),(41,('%g'%round(top,1))+unit)]:
             b.label(61,pts[0][1]-dy-5,label,8.5,ink,False,'right')
     marks=[]
     for i,((x,y),(qid,v,yes)) in enumerate(zip(pts,bins)):
@@ -198,7 +200,9 @@ def draw(b,d,art):
                 a,c=pts[i-1]
                 e,f=pts[(i+1)%len(pts)]
                 dx,dy=f-c,a-e
-            if mode in ('base','step') and (not i or (i+1)%5==0):
+            # The last tick is the last displayed question or bin start.
+            # Drop its nearest regular neighbour when one interval is too narrow.
+            if mode in ('base','step') and (not i or i==len(bins)-1 or ((i+1)%5==0 and i<len(bins)-2)):
                 b.label(x,y+9,'%02d'%(i*step+1),9,ink,False,'center')
             size=(41 if mode in ('base','step') else 23)*v/top/max(.001,math.hypot(dx,dy))
             tip=x+dx*size,y+dy*size
