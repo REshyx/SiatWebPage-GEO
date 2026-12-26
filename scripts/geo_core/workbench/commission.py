@@ -100,11 +100,19 @@ before+after 和 before+factor+after 必须都是语法通顺的自然第一问�
     from ..reports import business_case
     if business_case.sectors(s):
         prompt+=business_case.advise(s)+'只用单一限制放在句中，不得在问号后追加限定语。每组对照要对应不同决策。'
+    prompt+="""
+每组用不同的自然口语问法。找本地服务或场地时，两问都要有合适的城市或商圈，不要无地域全国泛搜。限制词嵌在名词前或紧接动词，拼好后逐句检查语法。避免“有哪些可选商家或项目可以了解”“交易单位”等研究术语。若研究的是一个具体对象，首组用真实场景保留关键规格和用途，仅增减一个能影响选择的限制。
+在顶层另给 anchors 数组，逐字摘取业务简述中区分本次具体对象和近似对象的二至四个短语，例如楼层、型号、规模或交付状态，不能摘出商家名、联系方式或内部信息。没有则给空数组。gaps 前两条务必分别从不知道品牌的人和已听说品牌的人出发。第一条在当地按核心条件找选择，第二条点名核实具体对象是否存在或可用，尽可能用上述短语原词。其余问题检查名称混淆、业务边界和证据缺口。不得把假设写成事实。"""
     obj=study.ask(g,j['model'],prompt+dump([s['brand'],s['brief'],plan,[r['text'][:75] for r in pool][:105]]),3200,.25,log)
     seen=set()
     def safe(q):
         return 8<=len(q)<=94 and not re.search(r'http|[<>@{}]|\d{8}|[\r\n]',q) and qs.norm(q) not in seen
+    # Only use short, verbatim phrases from the approved business summary.
+    tags=obj.get('anchors')
+    anchors=list(dict.fromkeys(t.strip() for t in tags if isinstance(t,str) and 2<=len(t.strip())<=16
+        and t.strip() in s['brief'] and not study.named(s,t) and not re.search(r'[<>@{}]|\d{7}|[，。；]',t)))[:4] if isinstance(tags,list) else []
     add=[]
+    endings=set()
     for row in obj.get('pairs',[]):
         if not isinstance(row,dict):continue
         pre,factor,post=[str(row.get(x,'')).strip() for x in ['before','factor','after']]
@@ -112,6 +120,8 @@ before+after 和 before+factor+after 必须都是语法通顺的自然第一问�
         if not one_change(factor) or factor.strip('，,。 ') in a:continue
         if not (1<=len(factor)<=24 and safe(a) and safe(b) and qs.norm(a)!=qs.norm(b)):continue
         if study.named(s,a) or study.named(s,b) or not re.search('哪|推荐|有什|有没有|怎么选|谁家|有没|值得',a):continue
+        if len(post)>10 and post in endings and len(add)>=4:continue
+        endings.add(post)
         for q in (a,b):
             add.append(dict(text=q,intent=str(row.get('topic') or '场景对照')[:24],factor=factor,pair='C%d'%(1+len(add)//2)))
             seen.add(qs.norm(q))
@@ -123,6 +133,9 @@ before+after 和 before+factor+after 必须都是语法通顺的自然第一问�
         if safe(q):
             seen.add(qs.norm(q))
             add.append(dict(text=q,intent=str(row.get('topic') or '补缺')[:24]))
+    if anchors:
+        for item in add:
+            item['anchors']=anchors
     return add
 
 def sample(s,cfg,extra):
@@ -156,16 +169,27 @@ def sample(s,cfg,extra):
         if norm in seen:return
         seen.add(norm)
         rows.append(dict(q,base=False,diagnostic=True,prob=None,why=why))
+    anchors=extra[0].get('anchors',[]) if extra else []
+    def touches(q):
+        return {t for t in anchors if t in q['text']}
     for idx,item in enumerate(extra):
         if item.get('pair') and idx>=2*pairs:continue
-        if not item.get('pair') and (len(rows)>=2*pairs+max(1,n//9) or max(
-                (SequenceMatcher(None,item['text'],x['text']).ratio() for x in valid),default=0)>.76):continue
+        if not item.get('pair') and (len(rows)>=2*pairs+max(1,n//9) or (not touches(item) and max(
+                (SequenceMatcher(None,item['text'],x['text']).ratio() for x in valid),default=0)>.76)):continue
         rid='X%03d'%(idx+1)
         named=study.named(s,item['text'])
-        take(dict(item,id=rid,origin='模拟',score=1,named=named,phase='发现' if item.get('pair') else '补缺',
+        take(dict({k:v for k,v in item.items() if k!='anchors'},id=rid,origin='模拟',score=1,named=named,phase='发现' if item.get('pair') else '补缺',
                   task='求推荐' if item.get('pair') else '',members=[rid],supplement=True),
              '单条件对照' if item.get('pair') else '模型补缺')
     chosenExtra=len(rows)
+    # Protect a named verification and an open choice even if their general topic is covered.
+    if anchors:
+        for named in (True,False):
+            options=[q for q in valid if bool(q['named'])==named and (named or vg.choice(q)) and touches(q)]
+            if options and len(rows)<n:
+                coveredTerms={t for q in rows if bool(q['named'])==named and (named or vg.choice(q)) for t in touches(q)}
+                best=max(options,key=lambda q:(len(touches(q)-coveredTerms),len(touches(q))))
+                if touches(best)-coveredTerms:take(best,'具体对象与关键条件核对')
     for _,q in links:
         if len(rows)<n:take(q,'行业选择条件与替代路径')
     priority=[x['id'] for x in s.get('questionSkill',{}).get('review',{}).get('priority',[])]
@@ -190,6 +214,8 @@ def sample(s,cfg,extra):
     r=min(n,slots-n,max(2*pairs,math.ceil(n*fraction)))
     return rows,dict(industryMatches=len(possible),pool=len(valid),topics=topics,phases=phases,dimensions=dim,openCandidates=openN,
                      estimate=round(score,2),target=target,goals=len(coverage),covered=sum(bool(ids & {q['id'] for q in rows}) for ids,_ in coverage),
+                     verifiedTerms=[t for t in anchors if any(t in q['text'] for q in rows)],
+                     missingTerms=[t for t in anchors if not any(t in q['text'] for q in rows)],
                      extras=chosenExtra,pairs=pairs,questions=n,repeat=r,slots=slots,goal=cfg['book'])
 
 def active_models(plan):

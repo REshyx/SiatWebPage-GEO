@@ -101,6 +101,7 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     const proposal=s.manifests.find(x=>x.id===q?.manifest),estimate=s.estimates?.[q?.manifest];
     const chain=p.chain||[];
     const volume=q?.publication,cfg=p.commission,d=p.design;
+    const state=p.state==='执行中'&&s.status==='paused'?'已暂停':p.state;
     const pending=p.state==='待确认'&&q&&cfg?.attachment;
     const detail=p.progress?.total?' · '+row.title+' '+p.progress.done+' / '+p.progress.total:'';
     const remaining=cfg?' · 余量 '+Math.max(0,cfg.cap-(p.used||0))+' 次':q?' · '+(q.models||[]).map(short).join('、'):'';
@@ -113,15 +114,17 @@ window.ResearchCard=function({esc,short,path,send,stage,error,leave,openEdition}
     if(chain.length>1)buttons+=btn('runGroup','授权列出的 '+chain.length+' 步');
     if(p.state==='执行中')buttons+=(s.status==='paused'?btn('resume','继续执行'):btn('pause','暂停派发'))+btn('takeOver','人工接管');
     else if(row&&!cfg)buttons+=((p.choices||[]).length?btn('continuePlan','关联专业页成果'):'')+btn('skipStep','跳过并记录限制');
-    box.innerHTML='<div class="mc-row mc-title"><strong>'+esc(p.goal)+'</strong><span>'+esc(p.state)+'</span></div>'+
+    box.innerHTML='<div class="mc-row mc-title"><strong>'+esc(p.goal)+'</strong><span>'+esc(state)+'</span></div>'+
       '<p>'+esc(s.brand)+' · 档案第 '+s.profileRev+' 版 · '+(pending?'1 份资料待确认':s.attachments.length+' 份资料')+' · '+(s.evidenceScope?.counts.primary.first||0)+' 份主样本首答</p>'+
       (cfg&&p.state==='待确认'&&!q?'<p role="alert">档案或平台已更新，请重新提交报告要求。</p>':'')+
       (pending?'<p><strong>确认后加入品牌档案并将提取文字发给研究模型</strong> · '+esc(pending.name)+'（'+pending.chars+' 字）</p>':'')+
       (cfg?.unselected&&q&&p.state==='待确认'?'<p role="alert">上传的资料尚未选入本轮研究。请先在品牌档案中选择可读资料，保存后重新提交报告要求。</p>':'')+
-      '<ol>'+p.steps.map((x,i)=>'<li>'+(i===p.index?'<b>':'')+esc(x.title+' · '+x.state)+(i===p.index?'</b>':'')+(x.handoff?' · '+esc(x.handoff):'')+'</li>').join('')+'</ol>'+
+      '<ol>'+p.steps.map((x,i)=>'<li>'+(i===p.index?'<b>':'')+esc(x.title+' · '+(i===p.index&&state==='已暂停'?state:x.state))+(i===p.index?'</b>':'')+(x.handoff?' · '+esc(x.handoff):'')+'</li>').join('')+'</ol>'+
       (cfg?'<p>'+esc(cfg.models.map(short).join('、'))+' · '+(cfg.books?.length===2?'双册共享研究':'单份报告')+' · 每册目标约 '+cfg.pages+' 页 · 全程上限 '+cfg.cap+' 次，含最多 '+cfg.retries+' 次自动重试。按实际派发计费，授权有效期 24 小时。</p><small>按行业决策与证据缺口选题。预算含视觉复核，使用当前视觉模型检查三张封面及内页抽样。每个平台首答与复测合计最多 '+cfg.slots+' 次，公开原页最多 '+cfg.maxPages+' 个。'+(cfg.allowArkOmission?'若豆包出题返回 403 且另两家完整，自动以 DeepSeek、千问继续并标注缺席。':'')+(cfg.nativeFallback?'豆包助手连续服务端报错时，仅非配对的缺项可改用同平台原搜索，计入总上限并标注。':'')+'档案或平台变化时停止后续步骤。</small>':'')+
       (d?'<p>从 '+d.pool+' 道候选及补缺题中选取 '+d.questions+' 题 · 含 '+d.pairs+' 组问法对照 · 复测 '+d.repeat+' 题'+(d.sourceRequests!=null?' · 查验 '+d.sourceRequests+' 个原页':'')+'</p>':'')+
-      (d?.goals?'<small>已覆盖 '+d.covered+' / '+d.goals+' 项研究目标。题量估计 '+d.estimate+'，向上取整后再按可用题池与复测预算调整。</small>':'')+
+      (d?.goals?'<small>入选题目涉及 '+d.covered+' / '+d.goals+' 项仿真目标。题量估计 '+d.estimate+'，向上取整后再按可用题池与复测预算调整。</small>':'')+
+      (d?.verifiedTerms?.length?'<p>题面包含的关键条件 · '+esc(d.verifiedTerms.join('、'))+'</p>':'')+
+      (d?.missingTerms?.length?'<p>题面未直接写出 · '+esc(d.missingTerms.join('、'))+'</p>':'')+
       (p.retries?.length?'<p>已自动重试 '+p.retries.length+' 次，计入总上限。</p>':'')+
       (volume?'<p>'+esc((volume.run?'复用现有研究':'先完成六方向联合研究')+' · 目标约 '+volume.pages+' 页 · '+(volume.retrieval==='rerank'?'混合召回与重排':'本地检索'))+'</p><small>按原问取证、逐章审校。视觉模型复核封面与内页样张，签发前逐页检查 PDF。不会触发新采集。</small>':'')+
       (reportLinks.length?actions(reportLinks.map(r=>link(path('reports/'+r.id+'/pdf'),esc(r.name))).join('')):'')+

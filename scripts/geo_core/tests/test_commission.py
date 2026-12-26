@@ -50,6 +50,23 @@ class Commission(TestCase):
         self.cmd('profile',brand='同名',profileRev=1,files=[])
         self.assertTrue(self.upload_plan()['unselected'])
 
+    def test_object_details(self):
+        s=self.read()
+        s.update(brief='北城有六楼带装修的场地',pool=[dict(id=str(i),text='北城活动去哪家比较好'+str(i),
+            named=False,intent='选店',phase='发现',score=1) for i in range(35)])
+        s['pool'].append(dict(id='N',text='同名六楼还在营业吗？',named=True,intent='核实',score=1))
+        design=dict(pairs=[dict(before='北城',factor=k,after='有哪些场地适合'+v+'？')
+            for k,v in [('周末','聚会'),('雨天','运动'),('室内','演出')]],
+            anchors=['六楼','带装修','不存在','同名',None],gaps=[dict(text='北城带装修的场地可以看哪几家？')])
+        with patch.object(study,'ask',return_value=design):
+            extra=co.design(self.g,s,dict(brief='生成双册',model='mock'),{})
+        rows,stats=co.sample(s,co.size(s,'strategy','生成双册'),extra)
+        self.assertIn('N',[q['id'] for q in rows])
+        self.assertEqual(stats['verifiedTerms'],['六楼','带装修'])
+        self.assertFalse(stats['missingTerms'])
+        self.assertEqual(sum(bool(q.get('pair')) for q in rows),2*stats['pairs'])
+        self.assertLessEqual(len(rows)+stats['repeat'],stats['slots'])
+
     def test_quota(self):
         s=self.read()
         cfg=co.size(s,'insight','简版 10 页')

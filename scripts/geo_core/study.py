@@ -112,7 +112,7 @@ def discover(g,s,log):
     from .reports import business_case as case
     if s.get('v6'):
         log.update(schema='discover')
-        prompt=prompt.split('输出 {')[0]+case.DISCOVER+'''
+        prompt=prompt.split('输出 {')[0]+'''若资料同时描述整体项目与明确指定的子对象，简述开头保留二者的关系、决策者所在地域、子对象的区分条件（如位置、规格、交付状态），不得以大类笼统代替。保留原有量词、约数和待核性质，排除无关参数与内部信息。'''+case.DISCOVER+'''
 只输出一个完整的 JSON 对象，四个键必须并列，不要分段。形状如下
 {"brief":"面向生成模型的简述，约二百字","lines":[{"name":"业务","basis":"资料依据或待核","uncertain":"需核查"}],"gaps":["研究空白"],"industry":[{"buyer":"","occasion":"","unit":"","criterion":"","record":"","alternative":"","falsifier":"","basis":""}]}。
 输入\n'''
