@@ -10,6 +10,7 @@ WIDTH,HEIGHT=480,700
 TOP=65
 PAINTS={'B':4,'L':5,'D':3,'A':5}
 LIMIT=2400
+PAGE_FUNCTIONS=dict(marks.FUNCTIONS,floor=math.floor,mod=lambda a,b:a%b)
 
 
 def bindings(sheet,d,source):
@@ -63,6 +64,7 @@ class Print:
         self.copy=sheet['copy']
         self.ops=plan['ops']
         self.readable=plan.get('readable')
+        self.functions=PAGE_FUNCTIONS if plan.get('mathVersion')==2 else marks.FUNCTIONS
         self.d=d
         self.sheet=sheet
         self.palette=dict(page_design.palette(d),paper='FFFFFF')
@@ -80,7 +82,7 @@ class Print:
 
     def calc(self,x,env):
         # A scale such as width * answerLength / maxLength can have a large numerator.
-        if x not in self.forms:self.forms[x]=marks.expression(x,intermediate=1e9)
+        if x not in self.forms:self.forms[x]=marks.expression(x,self.functions,intermediate=1e9)
         return marks.number(self.forms[x](env))
 
     def check(self,a,b,c,d):

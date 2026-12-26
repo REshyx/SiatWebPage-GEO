@@ -31,6 +31,21 @@ class Printmaking(unittest.TestCase):
         rev=design_loop.revision(art,dict(plates=[dict(id=k,observation='留白',action='keep') for k in 'ABC']),['a'])
         self.assertEqual(art,rev['art'])
 
+    def test_bad_cover_revision_preserves_other_proofs(self):
+        obj=program()
+        art=vector_plate.validate(obj,dict(chapters={}))
+        proposals=[dict(row,id=k,action='revise',observation='检查') for row,k in zip(obj['plates'],'ABC')]
+        proposals[0]['layers'][0]['n']=7
+        proposals[1]['layers'][0]['y']='+'.join(['t']*40)
+        proposals[2]['action']='keep'
+        with self.assertRaises(ValueError):
+            design_loop.revision(art,dict(plates=proposals),['hash'])
+        rev=design_loop.revision(art,dict(plates=proposals,pages={'chapter':{'ops':[]}}),['hash'])
+        self.assertEqual([x['layers'][0]['n'] for x in design_loop.rows(rev['art'])],[7,8,12])
+        self.assertIn('表达式过长',rev['notes'][1]['rejected'])
+        self.assertEqual(rev['proofHashes'],['hash'])
+        self.assertEqual([n['action'] for n in rev['notes']],['revise','keep','keep'])
+
     def test_bounds_and_expressions(self):
         for bad in [dict(n=1801),dict(samples=321),dict(x='__import__(a)'),dict(y='1/(1-v)'),
                     dict(colors=[8]),dict(let={'a':'z','z':'a'}),dict(x='noise('),dict(mark='url')]:

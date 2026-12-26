@@ -38,6 +38,15 @@ class PageDesign(unittest.TestCase):
         self.assertRaises(ValueError,fp.caption,'={fake}',sheet['copy'],{})
         self.assertNotIn('data',pd.plans({'pages':{'k':dict(layout(sheet),data=100)}},{'order':['k']})['k'])
 
+    def test_grid_arithmetic_is_versioned(self):
+        d,_=example()
+        sheet=dict(copy={},rows=[])
+        design=dict(ops=[['B','mod(5,2)','floor(4/3)',10,10,'ink']])
+        self.assertIsNone(fp.trial(design,sheet,d)[0])
+        self.assertTrue(fp.trial(dict(design,mathVersion=2),sheet,d)[0])
+        design['ops'][0][1]='mod(1,0)'
+        self.assertIsNone(fp.trial(dict(design,mathVersion=2),sheet,d)[0])
+
     def test_invalid_drawings(self):
         d,_=example()
         for bad in [['B',0,0,500,20,'ink'],['L','foo(i)',30,0,90,1,'ink'],['A',30,30,20,2,1,1000,'line'],

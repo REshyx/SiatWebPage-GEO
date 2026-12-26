@@ -62,7 +62,27 @@ def revision(art,obj,hashes):
             layers=row['layers']
             checked(type(layers) is list and all(isinstance(i,dict) or type(i) is int and 0<=i<len(old['layers']) for i in layers),'图层引用无效')
             items.append(dict(row,layers=[old['layers'][i] if type(i) is int else i for i in layers]))
-    return dict(art=assemble(art,items),notes=notes,proofHashes=hashes)
+    try:
+        revised=assemble(art,items)
+    except ValueError as error:
+        # A rejected cover variant must not discard a complete interior. Keep
+        # the largest valid subset and send all three proofs to comparison.
+        if art.get('programVersion')!=atelier.VERSION or not isinstance(obj.get('pages'),dict) or not obj['pages']:
+            raise
+        from itertools import combinations
+        changes=[i for i,n in enumerate(notes) if n['action']=='revise']
+        original=rows(art)
+        for count in range(1,len(changes)+1):
+            for dropped in combinations(changes,count):
+                try:
+                    revised=assemble(art,[original[i] if i in dropped else item for i,item in enumerate(items)])
+                except ValueError:
+                    continue
+                for i in dropped:
+                    notes[i].update(action='keep',requested='revise',rejected=str(error)[:180])
+                return dict(art=revised,notes=notes,proofHashes=hashes)
+        raise
+    return dict(art=revised,notes=notes,proofHashes=hashes)
 
 def revise(g,s,art,pdfs,log,book=None):
     spec=vp.BRIEF[vp.BRIEF.index('layers 按'):].replace('至少一案用 base 或 step 方便比较。','')
@@ -87,6 +107,10 @@ def revise(g,s,art,pdfs,log,book=None):
     result=revision(art,obj,log['proofHashes'])
     if book:
         result['art']['pagePlans']=page_design.plans(obj,book)
+        rejected={n['id']:n['rejected'] for n in result['notes'] if 'rejected' in n}
+        if rejected:
+            checked(result['art']['pagePlans'],'封面修订和内页均不可用')
+            log['rejectedCovers']=rejected
         if any(k.startswith('@') for k in book['order']):result['art']['wholeBook']=True
     return result
 
