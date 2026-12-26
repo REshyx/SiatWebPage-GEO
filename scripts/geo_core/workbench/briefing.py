@@ -71,7 +71,7 @@ def brief(w,s,plan,selected):
     price=jobs+extra+(idx.get('batches',0) if extra else 0)
     pages=re.search(r'(\d{1,2})\s*页',plan['goal'])
     return dict(action='deliveryBuild',kind='volumes',books=books,autoResearch=not bool(run),run=rid,visualReview=visual,workbenchStudy=True,crossCheck=split,
-                focus=plan['goal'][:300],pages=max(6,min(60,int(pages[1]))) if pages else 22,
+                focus=plan['goal'][:300],pages=max(6,min(60,int(pages[1]))) if pages else (plan.get('commission') or {}).get('pages',22),
                 confirmed=True,writer=flash or models[0],judge=flash or models[min(1,len(models)-1)],retrieval=mode,
                 evidenceSeal=selected['id'],basis=inquiry.fingerprint(local),calls=price,
                 selection=plan.get('selection',''),options=dict(books=books,run=rid))

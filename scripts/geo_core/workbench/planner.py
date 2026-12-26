@@ -297,7 +297,7 @@ def run(w,c,p,s,b,automatic=False):
             checked(q and args and b.get('confirmed') is True and b.get('hash')==q['hash'],'预算或输入变化，请重新确认')
             if plan.get('commission'):
                 checked(i==0 and not b.get('chain'),'仅可确认全程预算')
-                commission.approve(s,plan,s['_actor'])
+                commission.approve(w,p,s,plan,s['_actor'])
             elif q.get('reserve'):
                 plan.update(reportCap=q['calls'],until=time.time()+86400)
         if b.get('chain'):

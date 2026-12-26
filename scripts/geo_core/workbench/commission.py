@@ -34,6 +34,18 @@ def size(s,book,message,paired=False):
     cap=min(ceiling,reserve+slots*per)
     return dict(cap=cap,slots=slots,pages=pages,count=count,maxPages=pagesMax,weight=weight,models=s['models'],
                 profile=s['profileRev'],source=s.get('sourceHash',''),book=book,retries=8,nativeFallback=True)
+def initial_document(w,p,s,message):
+    # A proposal may name a single upload. Only the subsequent approval can save its text.
+    if s['profileRev']!=1 or s.get('sourceCopies') or s.get('cells'):return None
+    if not re.search(r'(?:根据|依据|参照|参考|结合|基于|使用|按|用)(?:已|我|刚|上传|提供|的|这份|项目|客户|所)*(?:PDF|文档|资料|材料|附件|文件|方案)',re.sub(r'\s+','',message),re.I):
+        return None
+    files=w.G.list_sources(p)
+    if len(files)!=1 or files[0].get('status')!='ok':return None
+    name=files[0]['name']
+    if re.search('PDF',message,re.I) and not name.lower().endswith('.pdf'):return None
+    try:return w.documents(p,dict(files=[name]))
+    except ValueError:return None
+
 def proposal(w,p,message,chat,model,book):
     from ..research.research_flow import VOLUMES
     books=book if isinstance(book,list) else [book]
@@ -41,7 +53,13 @@ def proposal(w,p,message,chat,model,book):
     with w.lock,w.db(True) as c:
         s=w.get(c,p.name)
         if s['answers'] or s['manifests'] or s['raw'] or s['pool'] or s['status'] in w.ACTIVE:return
-        cap=size(s,'strategy' if 'strategy' in books else books[0],message,len(books)==2)
+        doc=initial_document(w,p,s,message)
+        cap=size(dict(s,**(doc or {})),'strategy' if 'strategy' in books else books[0],message,len(books)==2)
+        if doc:
+            cap['source']=s.get('sourceHash','')
+            cap['attachment']=dict(name=doc['source'],chars=len(doc['sourceCopies'][0]['text']),sha=doc['sourceHash'])
+        elif not s.get('sourceCopies') and w.G.list_sources(p):
+            cap['unselected']=True
         cap.update(books=books,allowArkOmission=not bool(re.search('豆包|三家|三平台|全部平台|所有平台|全平台',message)))
         steps=[dict(action=k,title=name,page=page,state='待确认') for (k,name),page in
                zip(STEPS,('scope','pool','pool','pool','sample','sample','answer','evidence','editions'))]
@@ -286,9 +304,17 @@ def merge(s,j,result):
     elif j['kind']=='fieldPage':s.setdefault('fieldSources',{}).setdefault(j['mid'],[]).append(result)
     else:s.setdefault('fieldChecks',{})[j['mid']]=result
 
-def approve(s,plan,actor):
+def approve(w,p,s,plan,actor):
     cfg=plan['commission']
     checked(matches(s,plan) and not (s['pool'] or s['answers'] or s['manifests'] or s['raw']),'已有任务或档案变化，请重新预演')
+    if cfg.get('attachment'):
+        pick=cfg['attachment']
+        doc=initial_document(w,p,s,plan['goal'])
+        checked(doc and doc['source']==pick['name'] and doc['sourceHash']==pick['sha'],'待选资料有变化，请重新提交报告要求')
+        s.update(doc)
+        s['profileRev']+=1
+        plan['profile']=cfg['profile']=s['profileRev']
+        cfg['source']=doc['sourceHash']
     plan['mandate']=dict(actor=actor,start=len(s['cells']),expires=time.time()+86400,
                          seal=digest([s['id'],plan['id'],plan['goal'],cfg]))
 def pending(s,plan):

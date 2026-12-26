@@ -15,6 +15,41 @@ class Commission(TestCase):
     cmd=test_complete.Complete.cmd
     view=test_complete.Complete.view
     step=test_complete.Complete.step
+    def upload_plan(self,text='请根据上传的 PDF 生成提问报告和洞察报告。'):
+        briefing.direct(w,self.p,text,'chat','mock','')
+        return self.view()['plans'][-1]['commission']
+
+    def test_single_upload_after_approval(self):
+        self.g.list_sources=lambda p:[dict(name='方案.pdf',status='ok')]
+        self.g.source_text=lambda p,name:'测试材料内容'
+        cfg=self.upload_plan()
+        self.assertEqual(cfg['books'],['insight','strategy'])
+        self.assertEqual(cfg['attachment']['name'],'方案.pdf')
+        self.assertNotIn('测试材料内容',str(cfg))
+        self.assertFalse(self.read()['sourceCopies'])
+        self.g.source_text=lambda p,name:'修改后'
+        with self.assertRaisesRegex(ValueError,'待选资料有变化'):self.step(0)
+        self.assertFalse(self.read()['cells'])
+        self.upload_plan()
+        self.step(0)
+        s=self.read()
+        self.assertEqual(s['profileRev'],2)
+        self.assertEqual(s['sourceCopies'][0]['text'],'修改后')
+        co.guard(s,s['plans'][-1])
+
+    def test_no_implicit_selection(self):
+        files=[dict(name='方案.pdf',status='pending')]
+        self.g.list_sources=lambda p:files
+        self.g.source_text=lambda p,name:'材料'
+        self.assertTrue(self.upload_plan()['unselected'])
+        files[0]['status']='ok'
+        self.assertTrue(self.upload_plan('生成提问洞察报告')['unselected'])
+        files.append(dict(name='其他.pdf',status='ok'))
+        self.assertTrue(self.upload_plan()['unselected'])
+        files.pop()
+        self.cmd('profile',brand='同名',profileRev=1,files=[])
+        self.assertTrue(self.upload_plan()['unselected'])
+
     def test_quota(self):
         s=self.read()
         cfg=co.size(s,'insight','简版 10 页')
@@ -106,6 +141,7 @@ class Commission(TestCase):
         d=p['design']
         self.assertEqual(len(s['answers']),(d['questions']+d['repeat'])*(2 if dual else 3))
         if dual:
+            self.assertEqual(p['steps'][-1]['inputs']['pages'],25)
             self.assertEqual(p['omitted'],'ark/a')
             self.assertEqual(s['manifests'][-1]['models'],['qwen/q','deepseek/d'])
             self.assertEqual({j['book'] for j in s['cells'] if j['kind']=='geoPrint'},{'insight','strategy'})
