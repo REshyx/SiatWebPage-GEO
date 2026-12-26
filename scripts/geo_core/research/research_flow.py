@@ -1,7 +1,7 @@
 """Explicit budgets, versioned findings, selective reruns and evidence feedback."""
 import os,re
 from ..evidence import vl_search as vl
-from . import inquiry as iq, research_agents as agents
+from . import inquiry as iq, research_agents as agents, cooperation as coop
 from .. import study
 from ..capture import standard
 from ..layout import folio
@@ -66,6 +66,16 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
         checked(iq.matcher(s)(p),'依据已变，请重新运行研究')
         jobs=research_jobs(w,run,p)
         books=[]
+    elif action=='geoRun' and b.get('refreshKey'):
+        checked(s.get('v6') and not volumes and not snapshot and not b.get('reference'),'单项刷新仅生成研究版本')
+        r=latest(s,b.get('run'))
+        run=w.uid('research')
+        p=dict(keys=r['keys'],focus=r['focus'],retrieval='off',depth='deep',reportModel=pipe.FLASH,
+               synthesize=True,plans={},finished={},snapshot=None,reference=None)
+        coop.start(s,p,run)
+        coop.refresh(s,p,r,b['refreshKey'])
+        jobs=research_jobs(w,run,p)
+        books=[]
     elif action=='deliveryBuild':
         r=latest(s,b.get('run'))
         run=r['id']
@@ -106,6 +116,7 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
             p['adopted']=assurance.prior(s)
         if s.get('v6'):
             p.update(depth='deep',synthesize=len(keys)>1,reportModel=pipe.FLASH)
+            coop.start(s,p,run)
         elif volumes:p['reportModel']=pipe.preferred(w.G,s)
         jobs.extend(research_jobs(w,run,p))
         books=volumes or []
@@ -163,7 +174,8 @@ def blocked(s,j):
     if k in ('geoPlan','geoAnalyse'):
         p=s.get('geoPending',{}).get(j['run'])
         return (not p or any(x['kind']=='geoJudge' and x['run']==j['run'] and x['state']!='done' for x in s['cells'])
-                or k=='geoAnalyse' and j['slot'] not in p['plans'])
+                or k=='geoAnalyse' and (j['slot'] not in p['plans'] or any(
+                    d not in p['finished'] for d in p.get('team',{}).get('deps',{}).get(j['slot'],[]))))
     return pipe.blocked(s,j) if k in pipe.JOBS else False
 
 
@@ -208,6 +220,9 @@ def finish(s,j,p):
     r=project_reference(s,iq.build(s,p['keys'],j['run'],p['focus']),p.get('reference'))
     r.update(snapshot=p.get('snapshot'),reference=p.get('reference'),model=j['model'],depth=p['depth'],coverage=[],protocol=2)
     if p.get('synthesis'):r['synthesis']=p['synthesis']
+    if p.get('team'):
+        r['team']={k:v for k,v in p['team'].items() if k!='posts'}
+        if p['team'].get('parent'):r['parent']=p['team']['parent']
     for keys in units(p['keys'],p['depth']):
         result=p['finished'][keys[0]]
         r['coverage'].append(result['coverage'])
@@ -252,6 +267,7 @@ def execute(g,s,j,log):
         checked(p['hash']==iq.fingerprint(s,p['keys']),'研究依据已变化，请重新核算')
         if k=='geoSynthesis':
             return agents.synthesize(g,s,r,j,p,log)
+        if p.get('team'):coop.share(r,p,j)
         if k=='geoPlan':
             return agents.make_plan(g,s,r,j,log)
         return agents.analyse(g,s,r,j,p['plans'][j['slot']],log)
@@ -340,8 +356,9 @@ def present(s,batches=0,visual=False):
             cost=len(todo)+(batches if any(j['kind']=='geoVector' for j in todo) else 0)
             resume.append(dict(run=run,keys=p['keys'],cost=cost,at=p['at'],focus=p['focus']))
 
-    s['inquiry']=dict(resume=resume,modules=iq.MODULES,judgeKeys=sorted(iq.ROLE_MODULES),pending=len(iq.pending(s)),batch=BATCH,illustrate=full(s),
-        runs=[dict(id=r['id'],at=r['at'],synthesis=r.get('synthesis'),snapshot=r.get('snapshot'),reference=r.get('reference'),keys=r['keys'],model=r.get('model'),stale=not matches(r),
+    teams=[dict(id=id,cards=coop.dashboard(p)) for id,p in pending.items() if p.get('team') and matches(p)]
+    s['inquiry']=dict(teams=teams,resume=resume,modules=iq.MODULES,judgeKeys=sorted(iq.ROLE_MODULES),pending=len(iq.pending(s)),batch=BATCH,illustrate=full(s),
+        runs=[dict(id=r['id'],at=r['at'],team={k:v for k,v in r.get('team',{}).items() if k!='posts'} or None,synthesis=r.get('synthesis'),snapshot=r.get('snapshot'),reference=r.get('reference'),keys=r['keys'],model=r.get('model'),stale=not matches(r),
                    extra={v:{m:0 if s.get('geoDrafts',{}).get(r['id']+v,{}).get('text') else
                            len(vl.remaining(s.get('geoDrafts',{}).get(r['id']+v,{}).get('plan',{}),m))
                            for m in ('dense','hybrid','rerank')} for v in VOLUMES},

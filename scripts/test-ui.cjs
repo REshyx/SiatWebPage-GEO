@@ -702,3 +702,29 @@ test('The automatic handoff keeps polling and never prompts for a duplicate orde
   assert.equal(w.ResearchCard.advancing(p),false);
   assert.match(txt(),/重新提交/);
 });
+
+test('Shared research shows actual full texts, checks peers and refreshes only the selected direction',async t=>{
+  const {window:w}=new JSDOM('<body><div id="r"></div><div id="board"></div></body>',{runScripts:'outside-only'});
+  t.after(()=>w.close());
+  w.eval(read('research-ui.js'));w.eval(read('blackboard.js'));
+  const keys=['recall','strategy'];
+  const obj=f=>Object.fromEntries(keys.map(k=>[k,f(k)]));
+  const run={id:'trial',at:'2026-12-26T00:00:00',keys,notes:keys.map(key=>({key,refs:['E01'],finding:'单项判断',counter:'反例'})),
+    team:{versions:obj(()=>'trial'),review:[]},gaps:[],findings:[],synthesis:{refs:obj(()=>['E01']),finding:'交叉反证'},
+    coverage:keys.map(k=>({keys:[k],read:{E01:[0,5]},full:['E01'],lengths:{E01:5},missing:{},queries:[],platforms:{},seen:1,
+      peers:k==='recall'?{}:{recall:'trial'},documents:[{name:'招商资料',sent:220,total:220}]}))};
+  const s={mode:'live',id:'test',pool:[],cells:[],models:[],geoExtras:[],v6:true,status:'done',
+    answers:{sample:{kind:'collect',code:'E01'}},inquiry:{modules:obj(k=>[k]),runs:[run],pending:0}};
+  const sent=[],args={stage:()=>s,esc:String,short:String,btn:(a,b,_,k)=>'<button data-key="'+k+'" data-act="'+a+'">'+b+'</button>',
+    card:(title,text)=>text,tag:String,note:String,field:noop,area:noop,opt:noop,send:(a,v)=>sent.push([a,v])};
+  const r=w.GeoResearch(args),el=w.document.querySelector('#r');
+  el.innerHTML=r.page();
+  assert.equal(el.querySelectorAll('[data-act="geoRefresh"]').length,2);
+  assert.match(el.textContent,/招商资料 220\/220/);
+  w.confirm=()=>true;await r.act('geoRefresh','recall');
+  assert.equal(JSON.stringify(sent),JSON.stringify([['geoRun',{run:'trial',refreshKey:'recall',calls:3,retrieval:'off'}]]));
+  const root=w.document.querySelector('#board');
+  w.GeoBoard({...args,read:async()=>({board:{names:{},posts:[],heads:{},versions:[]}})}).mount(root,'blackboard');
+  await flush();assert.match(root.textContent,/交叉反证/);
+  run.stale=true;el.innerHTML=r.page();assert.equal(el.querySelectorAll('[data-act="geoRefresh"]').length,0);
+});

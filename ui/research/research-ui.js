@@ -30,7 +30,32 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     }).join('');
   }
   const extraReview=n=>Number(!!stage().v6&&n>1);
-  const depthMenu=id=>stage().v6?note('DeepSeek Flash · Thinking Max。每个方向独立取证与研判，各 2 次。多方向完成后再综合研判 1 次。'):menu(id,'研判范围',opt('joint','联合研判 · 共享索引和取证，合计 2 次')+opt('deep','分方向深研 · 每个方向独立取证和分析，各 2 次'));
+  const depthMenu=id=>stage().v6?note('DeepSeek Flash · Thinking Max。每个方向取证、研判共 2 次。并行取证后按依赖读上游成果，多方向再综合研判 1 次。'):menu(id,'研判范围',opt('joint','联合研判 · 共享索引和取证，合计 2 次')+opt('deep','分方向深研 · 每个方向独立取证和分析，各 2 次'));
+  function collaboration(r){
+    const s=stage(), t=r.team, info=s.inquiry;
+    if(!t)return '';
+    const name=k=>info.modules[k][0], busy=['queued','running','paused'].includes(s.status);
+    const canRefresh=r.synthesis&&!r.stale&&!r.snapshot&&!r.reference&&!busy&&s.mode==='live';
+    const list=keys=>keys.map(name).join('、');
+    const rows=r.coverage||[], full=new Set(rows.flatMap(c=>c.full||[]));
+    const all=new Set(rows.flatMap(c=>Object.keys(c.read||{})));
+    return '<div class="iq-cue"><b>协作与材料覆盖</b><span>'+esc('去重后送入研判 '+all.size+' 份，其中全文 '+full.size+' 份。全文指已保存的回答，平台截断仍保留。')+'</span></div>'+
+      (t.parent?note('基于 '+t.parent.slice(-8)+' 刷新'+list(t.changed)+'，其他方向复用原版本。'):'')+
+      (t.review.length?note('以下笔记仍引用旧版，已交综合研判复核。'+list(t.review)):'')+
+      (canRefresh?note('单项刷新使用本地检索，取证、研判和综合各 1 次。保留原报告和其他方向，生成候选版本，不自动替换采用版。'):'')+
+      '<div class="iq-grid">'+rows.map(c=>{
+        const k=c.keys[0], docs=c.documents||[], n=r.notes.find(x=>x.key===k);
+        const peer=Object.entries(c.peers||{}).map(([u,v])=>name(u)+' · '+v.slice(-6)+(t.versions[u]!==v?'（旧版）':'')).join('、');
+        const details=(c.warnings||[]).map(note).join('')+
+          note('已读方向　'+(peer||'独立取证')+'　黑板留言 '+(c.messages||[]).length+' 条')+
+          note('项目材料　'+(docs.map(d=>d.name+' '+d.sent+'/'+d.total+' 字').join('、')||'无')+'　原页核验 '+(c.checks||[]).length+' 条')+
+          note('分工题组　'+(c.assigned||[]).join('、'))+note('结论引用　'+(n?.refs||[]).join('、'))+
+          table([['原答','起始位置','送入 / 全文','阅读范围'],...Object.entries(c.read).map(([id,[pos,len]])=>[id,pos,len+' / '+c.lengths[id],c.full.includes(id)?'全文':'节选'])]);
+        return '<div class="iq-choice"><span><b>'+esc(name(k)+' · '+t.versions[k].slice(-6))+'</b><small>'+esc(c.questions+' 道题 · '+c.full.length+' 份全文 / '+c.seen+' 份原答 · '+c.readingChars+' 字')+'</small>'+
+          '<details><summary>材料与版本引用'+(c.warnings?.length?' · 归属待核':'')+'</summary>'+details+'</details>'+
+          (canRefresh?btn('geoRefresh','刷新'+name(k)+' · 3 次',false,k):'')+'</span></div>';
+      }).join('')+'</div>';
+  }
   function coverage(c){
     if(!c)return '';
     const names=stage().inquiry.modules;
@@ -150,7 +175,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
         (r.synthesis?'<details class="iq-result" open><summary>综合研判 · DeepSeek Flash Max</summary>'+
           '<p>'+esc(r.synthesis.finding)+'</p><p><b>反证与限制　</b>'+esc(r.synthesis.counter)+'</p><p><b>优先验证　</b>'+esc(r.synthesis.action)+'</p>'+
           Object.entries(r.synthesis.refs).map(([k,refs])=>'<div>'+esc(info.modules[k][0])+'　'+refs.map(c=>ev[c]?btn('stdEvidence',c,false,ev[c].id):esc(c)).join('')+'</div>').join('')+'</details>':'')+
-        (r.coverage||[]).map(coverage).join('')+findings(r)+btn('geoCopy','沿用这组方向与问题'));
+        collaboration(r)+(r.coverage||[]).map(coverage).join('')+findings(r)+btn('geoCopy','沿用这组方向与问题'));
       if(!r.stale&&online)h+=btn('dcUseRun','带到交付中心',false,r.id);
       if(!r.stale){
         h+=card('证据缺口与定向补问',r.gaps.map(g=>'<p>'+tag(info.modules[g.key][0])+' '+esc(g.text)+' '+btn('tab','去核对',false,g.target)+'</p>').join('')+
@@ -247,6 +272,12 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
       const row=r.rows[0];
       el.innerHTML='<p>'+esc(row.question)+'</p><pre class="iq-raw">'+esc(row.quote)+'</pre>'+note('当前显示 '+row.quote.length+' / '+row.length+' 字。')+btn('tab','进入专项实验',false,'special');
       return;
+    }
+    if(a==='geoRefresh'){
+      const r=current();
+      if(!r?.team||r.stale||!r.keys.includes(k))throw Error('请重新选择可用的协作版本');
+      if(!window.confirm('刷新'+stage().inquiry.modules[k][0]+'并重新综合研判，共 3 次模型请求。其他方向和旧报告保持原样。'))return;
+      selected='';return send('geoRun',{run:r.id,refreshKey:k,calls:3,retrieval:'off'});
     }
     if(a==='geoResume'){selected='';return send(a,{run:k,calls:stage().inquiry.resume.find(x=>x.run===k).cost});}
     if(a==='geoVersion'){selected=k;return redraw(false);}

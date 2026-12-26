@@ -163,7 +163,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
       const recent=stage().cells.filter(x=>x.book===book&&x.run===run&&!x.replaced);
       const pending=recent.filter(x=>x.grant===recent.at(-1)?.grant&&x.state==='failed');
       return card(names[book],(r?select+note(r.keys.map(k=>stage().inquiry.modules[k][0]).join('、')+' · '+r.first+' 份首答 · '+r.repeat+' 份复测'):
-        note('六个方向并行深研，全部完成后综合研判。研究使用 DeepSeek Flash Max，共 13 次，另计编制和可选检索。'))+
+        note('六个方向并行取证，按依赖补读和研判，最后综合。研究使用 DeepSeek Flash Max，共 13 次，另计编制和可选检索。'))+
         row(btn('dcVolumes','生成'+names[book],true)+restore)+
         note('总编先定方案，内容与设计分别执行，审核后由排版引擎交付。缺证事项进入回访。')+
         (pending.length&&r?.briefs?.[book]?note('当前底稿未完成　'+pending.at(-1).error):'')+

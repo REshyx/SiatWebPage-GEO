@@ -22,9 +22,25 @@ window.GeoBoard=({stage,read,send,go,answer,esc:e,short,tasks,selectNative})=>{
   const status=x=>tag(state(x),x.stale||x.rejected?'warn':x.id===data.heads[x.module]?'ok':'');
   const refs=x=>Object.entries(x.refs||{}).map(([m,key])=>pin(m,key)).join('')||tag('独立取证');
   const counts=obj=>Object.entries(obj||{}).map(([a,b])=>a+' '+b).join(' · ');
+  function collab(s){
+    const info=s.inquiry;if(!info)return '';
+    const name=m=>info.modules[m]?.[0]||m;
+    const active=info.teams?.at(-1);
+    const last=info.runs?.find(r=>r.team&&!r.stale);
+    if(!active&&!last)return '';
+    const cards=active?.cards||last.coverage.map(c=>{
+      const key=c.keys[0],n=last.notes.find(x=>x.key===key);
+      return {...n,version:last.team.versions[key],status:last.team.review.includes(key)?'引用旧版':'已完成',read:c.seen,full:c.full.length,peers:Object.keys(c.peers||{})};
+    });
+    return box((active?'本轮协作':'最近协作')+' · '+id(active?.id||last.id),desc('组合研究按依赖共享已经完成的发现、反例和原答编号。下方单项研究有独立的版本记录。')+
+      '<div class="bb-grid">'+cards.map(c=>box('',row('<b>'+e(name(c.key))+'</b>'+tag(c.status,c.finding?'ok':'')+tag(id(c.version)))+
+      (c.waiting?.length?desc('等待 '+c.waiting.map(name).join('、')):desc(c.peers.length?'参考 '+c.peers.map(name).join('、'):'独立取证'))+
+      (c.finding?'<details><summary>'+e('全文 '+c.full+' / '+c.read+' 份 · 展开发现与反例')+'</summary><p>'+e(c.finding)+'</p>'+desc(c.counter)+row(c.refs.map(code=>btn('answer',code,code,'bb-plain')).join(''))+'</details>':''))).join('')+'</div>'+
+      (active?'':desc(last.synthesis?.finding||''))+row(btn('go','材料明细与单项刷新 →','inquiry','bb-on'),'end'));
+  }
   function board(){
     const s=stage(), modules=Object.entries(data.names), list=Object.values(s.answers);
-    const header='<div class="bb-hero"><div><small>GEO　/　研究协作</small><h2>'+e(s.brand)+' · 共享黑板</h2>'+desc('各项研究独立运行。切换采用版只提示受影响的引用，已交付报告保留原版。')+'</div><div class="bb-count"><b>'+list.filter(x=>x.kind==='collect').length+'</b> 份首答　<b>'+list.filter(x=>x.kind==='repeat').length+'</b> 份复测</div></div>';
+    const header='<div class="bb-hero"><div><small>GEO　/　研究协作</small><h2>'+e(s.brand)+' · 共享黑板</h2>'+desc('组合研究按依赖协作。切换采用版只提示受影响的引用，已交付报告保留原版。')+'</div><div class="bb-count"><b>'+list.filter(x=>x.kind==='collect').length+'</b> 份首答　<b>'+list.filter(x=>x.kind==='repeat').length+'</b> 份复测</div></div>';
     const grid=modules.map(([m,t],i)=>{
       const a=head(m), runs=all(m), x=runs[0], focus=a||x, n=runs.filter(u=>!u.rejected&&!u.legacy&&u.id!==a?.id&&!u.stale).length;
       return box('',row('<b><small>0'+(i+1)+'</small>　'+e(t)+'</b>'+(focus?status(focus):tag('尚未开始')),'between')+
@@ -34,7 +50,7 @@ window.GeoBoard=({stage,read,send,go,answer,esc:e,short,tasks,selectNative})=>{
         row((a?btn('pin','查看当前版',a.id):'')+btn('go','进入研究 →',m,'bb-plain'),'end'));
     }).join('');
     return header+row([['','研究总览'],['posts','请求与分歧 · '+data.posts.length],['log','采用记录']].map(([z,t])=>btn('page',t,z,page===z?'bb-on':'')).join(''),'tabs')+
-      (page==='posts'?messages():page==='log'?history():('<div class="bb-grid">'+grid+'</div>'+desc('建议首次从品牌研究和提问洞察开始，随后核查 AI 召回。竞争与信源可独立研究，优化策略按需引用，专项研究处理未覆盖的问题。历史基版为接入时已有的完成版，未经人工确认。')));
+      (page==='posts'?messages():page==='log'?history():(collab(s)+'<div class="bb-grid">'+grid+'</div>'+desc('建议首次从品牌研究和提问洞察开始，随后核查 AI 召回。竞争与信源可独立研究，优化策略按需引用，专项研究处理未覆盖的问题。历史基版为接入时已有的完成版，未经人工确认。')));
   }
   function messages(){
     const isHub=k==='blackboard',list=data.posts.filter(x=>isHub||x.target===k||x.module===k).slice().reverse();
