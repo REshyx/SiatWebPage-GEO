@@ -1,14 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-     width="1120" height="946" viewBox="0 0 1120 946" role="img"
+     width="1120" height="1140" viewBox="0 0 1120 1140" role="img"
      aria-labelledby="geo-heading geo-detail" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
-  <title id="geo-heading">GEO 提问与采集架构图（GEO-ARCH-03）｜提问与采集的多模型协作架构</title>
+  <title id="geo-heading">GEO-ARCH-03｜提问与采集的多模型协作流程</title>
   <desc id="geo-detail">
-    展开 GEO-ARCH-01 的提问与采集。问题仿真、事实采集、原始记录是三个界面入口。蓝色实线表示题目和证据流向，橙色虚线表示缺口回访。
-    V6 完整问题仿真由程序编排五个步骤。默认 DeepSeek 推演需求（qScope），DeepSeek、千问、豆包各读同一业务简述，独立出题（generate）。DeepSeek 归纳去重（classify），千问查漏补题（qAudit），DeepSeek 复核取舍（qReview）。共七次模型请求，不含重试和后续采集。
-    手工指定原问可直接编入题单。仿真预演时程序分层抽基准题，结合锁定、必测与权重选诊断题。新项目一句话委托还可另做条件对照和补缺设计，每组只改一项条件。
-    在授权范围内，程序按题目和所选平台派发任务。各平台独立作答，保留原问、实际返回的检索词、原答和引用，首答、同题复测、追问分别记录。
-    模型判读品牌角色，程序回查原文摘录。按需复判存疑回答，抓取公开原页并核验引文。判读与原始记录分开，研究可按范围使用。
-    研究或交付中心（GEO-ARCH-02）提出缺口时先查已有记录，缺问题回仿真，缺观测回题单，按授权补采或复测。
+    从问题仿真、事实采集、原始记录三个入口查看题目和回答。默认完整仿真由需求推演 qScope、三家独立出题 generate、归纳去重 classify、查漏补题 qAudit、选题复核 qReview 组成。五步七次请求，不含重试、业务梳理、委托抽样和后续采集。
+    问题仿真面板由程序分层抽基准题，再按锁定、必测和新增覆盖权重选诊断题。新项目委托另有 fieldPairs，按业务场景和缺口设置单条件对照与补题。手工指定原问可以绕过仿真，直接冻结为题单。
+    冻结原问、平台和检索配置，核对派发清单与请求上限，在授权内执行。collect、repeat 和 follow 是观测类型。原始数据和模型判读分开保存，复测检查稳定性，追问延续上文。
+    程序复核原答摘录。委托任务可复判存疑角色、读取公开原页并比对主张。研究按范围锁定证据。蓝线为题目和证据流向，橙色虚线为缺口回访，先查已有记录，再按需要补题、授权补采或复测。
   </desc>
   <defs>
     <style>
@@ -36,6 +34,12 @@
       .rule { fill:none; stroke:#c3dbf1 }
       .section { font-size:23px; font-weight:700; fill:#125d9f }
       .end { text-anchor:end }
+      .navy { fill:#113c62 }
+      .outline { fill:#f8fbff; stroke:#97b7d4; stroke-dasharray:5 4 }
+      .pale { stroke:#507a9f; fill:none }
+      .orange { stroke:#efd1b4; fill:none }
+      .code { font:600 15px 'Consolas',monospace; fill:#125d9f }
+      .stamp { font-size:14px; fill:#536d85 }
     </style>
     <marker id="geo-tip" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M1 1 11 6 1 11Z" fill="#2079bf"/>
@@ -43,16 +47,14 @@
     <marker id="geo-back" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M1 1 11 6 1 11Z" fill="#d56a21"/>
     </marker>
+    <g id="geo-compare">
+      <path d="M3 35H37M6 30V16H12V30ZM17 30V5H23V30ZM28 30V11H34V30Z" fill="#ffffff"/>
+      <path d="M17 30V5H23V30Z" fill="#b6dbff"/>
+    </g>
     <g id="geo-query">
       <path d="M13 13H38V32H33V38L25 32H13Z" fill="#daedff"/>
       <path d="M2 3H28V23H14L7 29V23H2Z" fill="#ffffff"/>
       <path d="M11 10C11 5 20 5 19 11Q19 13 15 14V15M15 18V18.4M24 27H32"/>
-    </g>
-    <g id="geo-user">
-      <circle cx="14" cy="13" r="6" fill="#daedff"/>
-      <path d="M3 34V31Q3 23 14 23T25 31V34Z" fill="#ffffff"/>
-      <path d="M24 5H38V17H31L26 21V17H24Z" fill="#daedff"/>
-      <path d="M28 10H34M28 13H31"/>
     </g>
     <g id="geo-radar">
       <circle cx="20" cy="20" r="17" fill="#ffffff"/>
@@ -62,15 +64,11 @@
       <circle cx="12" cy="25" r="2.4" fill="#339cff"/>
       <circle cx="27" cy="12" r="2.4" fill="#f3883b" stroke="#94582f"/>
     </g>
-    <g id="geo-compare">
-      <path d="M3 35H37M6 30V16H12V30ZM17 30V5H23V30ZM28 30V11H34V30Z" fill="#ffffff"/>
-      <path d="M17 30V5H23V30Z" fill="#b6dbff"/>
-    </g>
-    <g id="geo-verify">
-      <path d="M5 4H24L31 11V36H5Z" fill="#ffffff"/>
-      <path d="M24 4V11H31M11 13H18M11 19H22M11 25H15"/>
-      <circle cx="28" cy="27" r="10" fill="#daedff"/>
-      <path d="M23 27L27 31L33 23"/>
+    <g id="geo-selection">
+      <path d="M3 5h34L24 21v10l-8 5V21Z" fill="#e0efff"/>
+      <path d="M10 11h20M16 17h8"/>
+      <circle cx="31" cy="30" r="8" fill="white"/>
+      <path d="m27 30 3 3 5-6" stroke-width="2.1"/>
     </g>
     <g id="geo-tune">
       <path d="M4 9H36M4 20H36M4 31H36"/>
@@ -78,25 +76,28 @@
       <circle cx="27" cy="20" r="4" fill="#b6dbff"/>
       <circle cx="17" cy="31" r="4" fill="#ffffff"/>
     </g>
-    <g id="geo-data" class="art" stroke="#2a6eae">
-      <g stroke="#2a6eae">
-        <path d="M4 13V49A32 10 0 0 0 68 49V13Z" fill="#daedff"/>
-        <path d="M4 25V37A32 10 0 0 0 68 37V25A32 10 0 0 1 4 25Z" fill="#f1f8ff"/>
-        <ellipse cx="36" cy="13" rx="32" ry="10" fill="#ffffff"/>
-        <ellipse cx="36" cy="13" rx="22" ry="5.7" fill="#daedff" stroke="none"/>
-        <path d="M12 25 17 27M12 37 17 39M12 49 17 51" stroke-width="2.2"/>
-      </g>
+    <g id="geo-user">
+      <circle cx="14" cy="13" r="6" fill="#daedff"/>
+      <path d="M3 34V31Q3 23 14 23T25 31V34Z" fill="#ffffff"/>
+      <path d="M24 5H38V17H31L26 21V17H24Z" fill="#daedff"/>
+      <path d="M28 10H34M28 13H31"/>
+    </g>
+    <g id="geo-verify">
+      <path d="M5 4H24L31 11V36H5Z" fill="#ffffff"/>
+      <path d="M24 4V11H31M11 13H18M11 19H22M11 25H15"/>
+      <circle cx="28" cy="27" r="10" fill="#daedff"/>
+      <path d="M23 27L27 31L33 23"/>
     </g>
   </defs>
-  <rect width="1120" height="946" fill="#fff"/>
+  <rect width="1120" height="1140" fill="white"/>
   <g id="header">
-    <text x="40" y="50" class="title">提问与采集的多模型协作架构</text>
-    <path class="line" d="M624 43h35" marker-end="url(#geo-tip)"/>
-    <text x="671" y="49" class="blue">正向驱动</text>
-    <path class="back" d="M762 43h35" marker-end="url(#geo-back)"/>
-    <text x="809" y="49" class="warm">反向驱动</text>
+    <text x="40" y="50" class="title">提问与采集的多模型协作流程</text>
+    <path class="line" d="M595 43h35" marker-end="url(#geo-tip)"/>
+    <text x="642" y="49" class="blue">题目流向</text>
+    <path class="back" d="M744 43h35" marker-end="url(#geo-back)"/>
+    <text x="791" y="49" class="warm">缺口回访</text>
     <text x="1080" y="48" class="id end">V6.0  /  GEO-ARCH-03</text>
-    <path d="M40 70H1080" stroke="#d6e1eb"/>
+    <path class="rule" d="M40 70H1080"/>
   </g>
   <g id="workspace" class="center">
     <rect x="40" y="92" width="800" height="86" rx="13" class="card"/>
@@ -109,13 +110,13 @@
     <text x="707" y="154" class="note">回看每次回答及引用</text>
     <rect x="866" y="92" width="214" height="86" rx="13" fill="#f8fbff" stroke="#97b7d4" stroke-dasharray="5 4"/>
     <text x="973" y="126" class="bold blue">手工指定原问</text>
-    <text x="973" y="154" class="small">直接登记，保留问题原文</text>
+    <text x="973" y="154" class="small">跳过仿真，直接编入题单</text>
   </g>
   <path class="line" d="M173 178v28" marker-end="url(#geo-tip)"/>
   <g id="question-simulation">
     <rect x="40" y="208" width="800" height="243" rx="16" class="pane"/>
     <text x="64" y="244" class="section">问题仿真</text>
-    <text x="196" y="243" class="blue">输入品牌资料、业务简述与研究目标</text>
+    <text x="196" y="243" class="blue">品牌资料、业务简述与研究目标</text>
     <text x="814" y="243" class="bold blue end">默认 5 步，共 7 次模型请求</text>
     <path class="rule" d="M64 258H816M64 401H816"/>
     <g transform="translate(128 0)" class="center">
@@ -127,8 +128,8 @@
     <g transform="translate(284 0)" class="center">
       <use xlink:href="#geo-query" class="glyph" x="-20" y="273"/>
       <text y="339" class="bold">独立出题</text>
-      <text y="363" class="small">三家各出一组</text>
-      <text y="387" class="blue">三家模型</text>
+      <text y="363" class="small">同读业务简述</text>
+      <text y="387" class="blue">三家各 1 次</text>
     </g>
     <g transform="translate(440 0)" class="center">
       <use xlink:href="#geo-compare" class="glyph" x="-20" y="273"/>
@@ -144,7 +145,7 @@
     </g>
     <g transform="translate(752 0)" class="center">
       <use xlink:href="#geo-verify" class="glyph" x="-20" y="273"/>
-      <text y="339" class="bold">取舍复核</text>
+      <text y="339" class="bold">选题复核</text>
       <text y="363" class="small">复核补题与优先级</text>
       <text y="387" class="blue">DeepSeek</text>
     </g>
@@ -152,75 +153,86 @@
     <path class="line" d="M336 294h50" marker-end="url(#geo-tip)"/>
     <path class="line" d="M492 294h50" marker-end="url(#geo-tip)"/>
     <path class="line" d="M648 294h50" marker-end="url(#geo-tip)"/>
-    <text x="440" y="432" class="center blue">DeepSeek、千问、豆包各读同一份简述，独立出题各 1 次，其余四步各 1 次</text>
+    <text x="440" y="432" class="center blue">DeepSeek、千问、豆包分别出题。七次只计完整仿真，补做、重试与采集另计。</text>
     <path class="line" d="M440 451v28" marker-end="url(#geo-tip)"/>
   </g>
-  <g id="sampling">
-    <rect x="40" y="481" width="800" height="100" rx="14" class="card"/>
-    <use xlink:href="#geo-tune" class="glyph" transform="translate(68 511) scale(1.1)"/>
-    <text x="138" y="515" class="label">程序选题</text>
-    <text x="138" y="542" class="note">分层抽基准题，按权重选诊断题</text>
-    <text x="138" y="565" class="small">可锁定原问、指定必测目标</text>
-    <path class="line" d="M405 531h52" marker-end="url(#geo-tip)"/>
-    <text x="480" y="515" class="label">冻结题单与采集范围</text>
-    <text x="480" y="542" class="note">确定题目、平台、检索设置与请求上限</text>
-    <text x="480" y="565" class="small blue">单次确认或按已授权的委托计划执行</text>
-    <path class="line" d="M440 581v28" marker-end="url(#geo-tip)"/>
+  <g id="selection">
+    <rect x="40" y="481" width="800" height="123" rx="14" class="card"/>
+    <path class="rule" d="M440 500v85"/>
+    <use xlink:href="#geo-tune" class="glyph" transform="translate(64 499) scale(0.85)"/>
+    <text x="112" y="526" class="label">仿真面板选题</text>
+    <text x="65" y="557" class="note">基准题按来源、点名与否和意图分层抽取</text>
+    <text x="65" y="582" class="note">诊断题先满足锁定与必测，再按权重补齐</text>
+    <use xlink:href="#geo-selection" class="glyph" transform="translate(463 499) scale(0.85)"/>
+    <text x="513" y="526" class="label">新项目委托选题</text>
+    <text x="464" y="557" class="note">另设条件对照与补缺题，每组只改一项条件</text>
+    <text x="464" y="582" class="note">程序按场景与目标覆盖选题，标出缺口</text>
+    <path class="line" d="M440 604v25" marker-end="url(#geo-tip)"/>
+    <rect x="40" y="631" width="800" height="82" rx="14" class="navy"/>
+    <text x="66" y="666" class="label white">冻结题单</text>
+    <text x="66" y="693" class="light">原问、所选平台与检索设置</text>
+    <path d="M359 672h51" stroke="white" stroke-width="1.8"/>
+    <path d="M403 667l9 5-9 5" fill="none" stroke="white" stroke-width="2"/>
+    <text x="464" y="666" class="label white">确认采集范围与请求上限</text>
+    <text x="464" y="693" class="light">逐题核对派发清单，或沿用已授权的委托计划</text>
+    <path class="line" d="M440 713v25" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M973 178V189Q973 198 964 198H867Q857 198 857 208V645Q857 650 852 650H842" marker-end="url(#geo-tip)"/>
+    <rect x="871" y="260" width="209" height="157" rx="14" class="outline"/>
+    <text x="975" y="296" class="bold blue center">按需刷新仿真</text>
+    <text x="975" y="327" class="note center">可指定一家重新出题</text>
+    <text x="975" y="352" class="note center">或重做归纳、查漏</text>
+    <path class="rule" d="M890 368h171"/>
+    <text x="975" y="396" class="small center">已采集的原批次保留</text>
   </g>
-  <g id="manual-and-pairs">
-    <path class="line" d="M973 178v13q0 6-6 6H859q-6 0-6 6v301q0 8-8 8h-2" marker-end="url(#geo-tip)"/>
-    <g transform="translate(866 245)" class="center">
-      <rect width="214" height="174" rx="14" fill="#f8fbff" stroke="#97b7d4" stroke-dasharray="5 4"/>
-      <text x="107" y="34" class="bold blue">新项目一句话委托</text>
-      <text x="107" y="64" class="note">仿真后另做抽样设计</text>
-      <text x="107" y="88" class="note">补齐缺题，设计对照</text>
-      <path d="M20 103H194" class="rule"/>
-      <text x="107" y="130" class="small">每组只改变一个条件</text>
-      <text x="107" y="153" class="small">这一步单独计次</text>
-    </g>
-    <path class="line" d="M973 419v81q0 12-12 12H853"/>
+  <g id="observations">
+    <rect x="40" y="740" width="800" height="151" rx="14" class="pane"/>
+    <text x="64" y="776" class="section">事实采集</text>
+    <text x="816" y="775" class="blue end">按「原问 × 所选平台」派发，各家独立作答</text>
+    <path class="rule" d="M64 790h752"/>
+    <path class="rule" d="M307 805v69M573 805v69"/>
+    <text x="173" y="823" class="bold center">首答</text>
+    <text x="173" y="848" class="note center">各平台收到同一原问</text>
+    <text x="173" y="871" class="note center">按题号和平台记录</text>
+    <text x="440" y="823" class="bold center">同题复测</text>
+    <text x="440" y="848" class="note center">原问、模型和检索设置不变</text>
+    <text x="440" y="871" class="note center">另开会话检查稳定性</text>
+    <text x="707" y="823" class="bold center">追问</text>
+    <text x="707" y="848" class="note center">带入前一问和实际回答</text>
+    <text x="707" y="871" class="note center">继续追查未解决的问题</text>
+    <path class="line" d="M440 891v24" marker-end="url(#geo-tip)"/>
   </g>
-  <g id="observation">
-    <rect x="40" y="611" width="800" height="170" rx="14" class="pane"/>
-    <text x="64" y="647" class="section">事实采集</text>
-    <text x="814" y="646" class="end blue">程序按「原问 × 所选平台」派发，各平台独立作答</text>
-    <path class="rule" d="M64 661H816M307 677v86M573 677v86"/>
-    <g class="center">
-      <text x="173" y="694" class="bold">首答</text>
-      <text x="173" y="721" class="note">各平台收到同一原问</text>
-      <text x="173" y="747" class="note">按题号和平台保留回答</text>
-      <text x="440" y="694" class="bold">同题复测</text>
-      <text x="440" y="721" class="note">原问、模型、检索设置不变</text>
-      <text x="440" y="747" class="note">另开会话，检查稳定性</text>
-      <text x="707" y="694" class="bold">追问</text>
-      <text x="707" y="721" class="note">带上前一问和实际回答</text>
-      <text x="707" y="747" class="note">沿着未解决的问题继续问</text>
-    </g>
-    <path class="line" d="M440 781v28" marker-end="url(#geo-tip)"/>
+  <g id="records-and-review">
+    <rect x="40" y="917" width="800" height="160" rx="14" class="card"/>
+    <text x="170" y="952" class="bold blue center">原始记录入库</text>
+    <text x="170" y="979" class="note center">原问、原答、引用及</text>
+    <text x="170" y="1004" class="note center">平台返回的检索词</text>
+    <text x="440" y="952" class="bold blue center">判读品牌角色</text>
+    <text x="440" y="979" class="note center">区分提及、候选和推荐</text>
+    <text x="440" y="1004" class="note center">按需复核存疑对象</text>
+    <text x="710" y="952" class="bold blue center">核验原页</text>
+    <text x="710" y="979" class="note center">按需抓取公开原页</text>
+    <text x="710" y="1004" class="note center">逐句核对主张与出处</text>
+    <path class="line" d="M253 946h92" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M533 946h88" marker-end="url(#geo-tip)"/>
+    <path class="rule" d="M64 1024H816"/>
+    <text x="440" y="1057" class="blue center">首答、复测和追问分列。原答与判读分开保存，GEO 研究按所选范围引用。</text>
   </g>
-  <g id="evidence">
-    <rect x="40" y="811" width="800" height="107" rx="14" fill="#113c62"/>
-    <use xlink:href="#geo-data" transform="translate(57 840) scale(.81)"/>
-    <text x="134" y="847" class="label white">原始记录入库</text>
-    <text x="134" y="874" class="light">原问、平台返回的检索词、原答与引用</text>
-    <text x="134" y="898" class="light">分批保存，首答、复测与追问分列</text>
-    <path d="M451 829v71" stroke="#507a9f"/>
-    <text x="479" y="847" class="label white">按需判读与核验</text>
-    <text x="479" y="874" class="light">模型区分提及与推荐，程序核对原答摘录</text>
-    <text x="479" y="898" class="light">回查存疑主体与公开原页，供 GEO 研究使用</text>
+  <g id="review-gaps">
+    <rect x="866" y="735" width="214" height="221" rx="14" class="rail"/>
+    <text x="973" y="772" class="label warm center">研究缺证</text>
+    <text x="973" y="804" class="warm center">先查原问与已有回答</text>
+    <text x="973" y="829" class="warm center">缺问法就回仿真补题</text>
+    <path class="orange" d="M886 847h174"/>
+    <text x="973" y="878" class="warm center">缺平台回答或可比样本</text>
+    <text x="973" y="903" class="warm center">确认范围后定向补采</text>
+    <text x="973" y="928" class="warm center">或按原设置复测</text>
+    <circle cx="840" cy="1000" r="3.6" class="port"/>
+    <path class="back" d="M840 1000H961Q973 1000 973 988V956"/>
+    <path class="back" d="M973 735V697Q973 685 961 685H842" marker-end="url(#geo-back)"/>
   </g>
-  <g id="evidence-review">
-    <path class="back" d="M840 865H961q12 0 12-12V788M973 624V570q0-12-12-12H843" marker-end="url(#geo-back)"/>
-    <circle cx="840" cy="865" r="3.6" class="port"/>
-    <text x="906" y="848" class="warm center">研究缺证</text>
-    <g transform="translate(866 624)" class="center">
-      <rect class="rail" width="214" height="164" rx="14"/>
-      <text x="107" y="35" class="warm label">定向补证</text>
-      <text x="107" y="64" class="warm">先回查已有原答</text>
-      <text x="107" y="87" class="warm">缺问法就回仿真补题</text>
-      <path d="M20 102H194" stroke="#efd1b4"/>
-      <text x="107" y="126" class="warm small">缺平台回答或可比样本</text>
-      <text x="107" y="148" class="warm small">授权后补采或同题复测</text>
-    </g>
+  <g id="source">
+    <path class="rule" d="M40 1097H1080"/>
+    <text x="40" y="1124" class="stamp">问题仿真与采集　 questions/simulation.py　·　workbench/commission.py　·　capture/collection.py</text>
+    <text x="1080" y="1124" class="stamp end">线上实现  ·  2026-12-26  /  624060e</text>
   </g>
 </svg>

@@ -23,6 +23,35 @@
 
 蓝色实线表示数据如何支撑研究和业务输出。研究方向可以并列组合，省略号表示还可扩展。橙色虚线表示业务需求如何反向驱动研究。例如，交付报告缺少证据时，先定位关键问题，再针对性补充提问与采集。新记录进入事实数据库后，可用于复核结论和更新报告。
 
+## V6 实现图
+
+三张图按 2026 年 12 月 26 日的线上源码 `624060e` 绘制。蓝色实线表示执行或数据流向，橙色虚线表示核查、补证和复盘。
+
+[Agent 定义与执行](docs/GEO-ARCH-05.svg) · [提问与采集](docs/GEO-ARCH-03.svg) · [报告交付](docs/GEO-ARCH-02.svg)
+
+<details>
+<summary>Agent 定义与执行 · 角色如何绑定到任务，在哪里查看运行记录</summary>
+
+![角色目录、工作台对话、项目任务队列与执行记录](docs/GEO-ARCH-05.svg)
+
+[角色定义与运行记录](docs/Agent定义.md) · [早期统一架构草案](docs/GEO-ARCH-04.svg)
+
+</details>
+
+<details>
+<summary>提问与采集 · 怎样从业务简述得到题单、平台原答和可核验的证据</summary>
+
+![五步问题仿真、两种选题方式、指定原问、授权采集与核验](docs/GEO-ARCH-03.svg)
+
+</details>
+
+<details>
+<summary>报告交付 · 四个角色怎样编制双册、试印改稿和回查证据</summary>
+
+![总编、内容、设计、审核与排版程序的协作，以及跨册复盘](docs/GEO-ARCH-02.svg)
+
+</details>
+
 ## 运行前准备
 
 建议使用 Linux 和 Python 3.10。前端是静态 HTML、CSS 和 JavaScript，后端使用 Python 标准库与 SQLite。部分视频功能依赖 FFmpeg。隔离计算功能需要 Bubblewrap，具体系统路径见 `scripts/geo_core/research/isolation.py`。模型和联网服务需自行配置，可能产生费用。
