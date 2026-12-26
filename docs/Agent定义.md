@@ -1,6 +1,6 @@
 # GEO Agent 定义与运行记录
 
-[源码导航](源码导航.md) · [模块依赖](模块依赖.md) · [角色定义图](GEO-ARCH-05.svg) · [双册协作流程图](GEO-ARCH-06.svg) · [统一架构草案](GEO-ARCH-04.svg)
+[源码导航](源码导航.md) · [模块依赖](模块依赖.md) · [角色定义图](GEO-ARCH-05.svg) · [研究协作流](GEO-ARCH-07.svg) · [报告交付协作流](GEO-ARCH-02.svg) · [17 次调用历史实测](GEO-ARCH-06.svg) · [统一架构草案](GEO-ARCH-04.svg)
 
 <details>
 <summary>设计 Agent 的 12 个字段 · 展开查看可复制的 XML</summary>
@@ -27,7 +27,7 @@
 </AgentSpec>
 ```
 
-`prompt` 保存角色目录登记的指令入口。当前默认白皮书的 `geoArt` 由 `reports.report_pipeline.Design.run` 转到 `design.study_art`。任务绑定和实际调用记录另存，协作图中的 17 次请求对应当时启用设计回看的那次实测。
+`prompt` 保存角色目录登记的指令入口。当前默认白皮书的 `geoArt` 由 `reports.report_pipeline.Design.run` 转到 `design.study_art`。任务绑定和实际调用记录另存，历史实测图中的 17 次请求对应当时启用设计回看的那次实测。
 
 </details>
 
@@ -54,10 +54,10 @@ python3 -B -m unittest geo_core.tests.test_agents
 | 品牌与资料 | `sources.caption`、`design.colors` | 识图仍使用视觉配置。建议配色保留采用与锁定逻辑 |
 | 问题仿真 | `questions.scope / generate / classify / audit / review` | 需求、出题、归纳、补题、复核。三家独立出题复用一份角色定义。完整样例仍为 7 次模型请求。调权选题由程序计算 |
 | 采集与判读 | `collect / follow / repeat`、`capture.review` | 平台作答单独记录为观测。主体和推荐由判读角色处理。抓取与主张核验分开 |
-| GEO 研究 | `research.plan / analyse`、六个 `direction.*` 及各专项角色 | 联合取证与研判保留本次所选方向。一个联合调用能包含多项职责。深度模式仍按原有拆分规则计费 |
+| GEO 研究 | `research.plan / analyse / synthesis`、六个 `direction.*` 及各专项角色 | 各方向独立取证，研判按已选依赖启动。选择多项时，所有方向完成后再综合核对 |
 | 内容生产 | `studio.draft` | 与工作台共用一次对话。仅在存在创作上下文且未用尽原上限时提供草稿工具。媒体执行沿用原有显式确认 |
 | GEO 监测 | `monitor.read` | 读取冻结快照中指定的题位。快照创建、复测与模型判读分别记账 |
-| 交付中心 | `reports.editor / content / design / review` | 双册四角色。`geoArt / geoRevise / geoCompare` 同属设计，`geoProof / geoTaste` 同属审核，`geoPrint` 是程序。其他报告和历史版式有自己的绑定 |
+| 交付中心 | `reports.editor / content / design / review` | 默认白皮书每册由总编、主笔、设计各调用一次，审核分正文和视觉两次。程序负责 `geoPrint`。启用设计回看的其他版式另有 `geoRevise` 和 `geoCompare` |
 | 研究工具 | `research.method / assessor` | 方法设计、方法评判与隔离计算分开。工具测试仍在原有隔离边界运行 |
 | 行业研究 | `team.suggest` | 团队独立队列、身份及预算。行业问答仍保留为回答样本 |
 | 项目管理 | 成员权限、档案、删除和历史记录 | 由已有服务校验和执行，没有新增模型角色或模型权限 |

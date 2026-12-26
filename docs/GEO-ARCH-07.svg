@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1230" viewBox="0 0 1120 1230" role="img" aria-labelledby="heading description">
+  <title id="heading">GEO-ARCH-07｜GEO 研究协作流</title>
+  <desc id="description">本图展示 V6 研究组合全选六个方向的情况。冻结范围、判读和授权，按原题分配原答，同题首答与复测放在一起。每方向一次 geoPlan，可选检索，再一次 geoAnalyse。最多同时执行六个方向的就绪任务。
+提问洞察、AI 召回、信源研究取得各自证据后可独立研判。竞争研究等提问洞察和 AI 召回，稳定性与专项实验等 AI 召回。优化策略等其余五项全部完成。共享内容含上游发现、反例、行动、引用和版本。仅选部分方向时仅等待已选依赖。
+多个方向全部完成后，geoSynthesis 核查各方向原答引用、冲突与反证，程序校验后保存研究版本。单方向不另调综合研判。单项刷新保留其他方向的版本，重做该方向和综合研判，标出受影响的旧结论。
+下方时间轴使用一次协作补读实测的 13 条研究调用记录，时间从 18:26:02 起算，不含提问、采集、报告编制。</desc>
+  <defs>
+    <style>
+      text{font:17px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;fill:#223e55}
+      .title{font-size:34px;font-weight:700;fill:#102e48}
+      .lead{font-size:18px;fill:#3b566d}
+      .h2{font-size:23px;font-weight:700;fill:#12344e}
+      .bold,.bright,.sea,.warm,.role{font-size:19px;font-weight:700;fill:#163956}
+      .role{fill:#155a99}.sea{fill:#006d68}.warm{fill:#a74d12}
+      .small,.hint,.legend{font-size:16px;fill:#48637a}
+      .hint{fill:#375873}.legend{fill:#2d5377}
+      .mono,.id,.number,.tick,.stamp,.bar{font:600 16px Consolas,"Liberation Mono",monospace}
+      .id{fill:#536f86;letter-spacing:1.1px}.mono,.number{fill:#1a5c97}
+      .tick,.stamp{fill:#4c667a;font-size:15px;font-weight:400}
+      .bright{fill:white;font-size:21px}.light{fill:#deefff}.bar{fill:white;font-size:15px}
+      .smblue,.smteal,.smwarm{font-size:16px;font-weight:700;fill:#175d9c}.smteal{fill:#006d68}.smwarm{fill:#984612}
+    </style>
+    <marker id="blue" markerWidth="11" markerHeight="11" refX="9.5" refY="5.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10.5 5.5 0 11Z" fill="#2469a6"/></marker>
+    <marker id="orange" markerWidth="11" markerHeight="11" refX="9.5" refY="5.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10.5 5.5 0 11Z" fill="#c26522"/></marker>
+  </defs>
+  <rect x="0" y="0" width="1120" height="1230" rx="0" fill="white" stroke="none" stroke-width="1.4"/>
+  <g id="header">
+  <text x="34" y="53" class="title" text-anchor="start">GEO 研究协作流</text>
+  <text x="1086" y="50" class="id" text-anchor="end">GEO-ARCH-07   /   V6.0</text>
+  <text x="35" y="91" class="lead" text-anchor="start">六个方向同时制定取证计划。各方向拿到所需证据和上游结论后开始研判，最后交叉核对。</text>
+  </g>
+  <g id="input">
+  <rect x="34" y="117" width="1052" height="110" rx="12" fill="#133b5b" stroke="none" stroke-width="1.4"/>
+  <text x="59" y="151" class="bright" text-anchor="start">锁定研究范围</text>
+  <text x="59" y="182" class="light" text-anchor="start">选定批次、平台和判读版本</text>
+  <text x="59" y="207" class="light" text-anchor="start">读取已采用的研究与黑板留言</text>
+  <text x="399" y="151" class="bright" text-anchor="start">按原题组织材料</text>
+  <text x="399" y="182" class="light" text-anchor="start">同题多平台首答和复测放在一起</text>
+  <text x="399" y="207" class="light" text-anchor="start">按需补读原文与项目资料</text>
+  <text x="756" y="151" class="bright" text-anchor="start">并行取证  ·  geoPlan</text>
+  <text x="756" y="182" class="light" text-anchor="start">各方向独立提出假设和查询</text>
+  <text x="756" y="207" class="light" text-anchor="start">程序记录读过的全文和节选</text>
+  <path d="M354 139v66" stroke="#527595" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M711 139v66" stroke="#527595" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <rect x="34" y="253" width="33" height="28" rx="7" fill="#dbeefc" stroke="none" stroke-width="1.4"/>
+  <text x="50.5" y="273" class="number" text-anchor="middle">01</text>
+  <text x="80" y="275" class="h2" text-anchor="start">方向研判  ·  geoAnalyse</text>
+  <text x="1086" y="274" class="hint" text-anchor="end">箭头表示依赖关系。每一项都需先完成本方向的取证。</text>
+  <g id="dependencies">
+  <rect x="34" y="299" width="748" height="312" rx="15" fill="#f2f7fc" stroke="#bad3e7" stroke-width="1.4"/>
+  <text x="55" y="331" class="smblue" text-anchor="start">取证后可独立研判</text>
+  <text x="465" y="331" class="smblue" text-anchor="start">还要等上游研判完成</text>
+  <g id="behavior">
+  <rect x="54" y="347" width="289" height="75" rx="10" fill="white" stroke="#bad3e7" stroke-width="1.4"/>
+  <text x="71" y="377" class="bold" text-anchor="start">提问洞察</text>
+  <text x="71" y="404" class="small" text-anchor="start">用户在什么情境下做选择？</text>
+  </g>
+  <g id="recall">
+  <rect x="54" y="432" width="289" height="75" rx="10" fill="white" stroke="#bad3e7" stroke-width="1.4"/>
+  <text x="71" y="462" class="bold" text-anchor="start">AI 召回</text>
+  <text x="71" y="489" class="small" text-anchor="start">品牌被提及、入选还是获推荐？</text>
+  </g>
+  <g id="evidence">
+  <rect x="54" y="517" width="289" height="75" rx="10" fill="white" stroke="#bad3e7" stroke-width="1.4"/>
+  <text x="71" y="547" class="bold" text-anchor="start">信源研究</text>
+  <text x="71" y="574" class="small" text-anchor="start">原页能否支持回答中的说法？</text>
+  </g>
+  <g id="roles">
+  <rect x="449" y="357" width="312" height="75" rx="10" fill="white" stroke="#bad3e7" stroke-width="1.4"/>
+  <text x="466" y="387" class="bold" text-anchor="start">竞争研究</text>
+  <text x="466" y="414" class="small" text-anchor="start">结合问法和召回，比对同题候选</text>
+  </g>
+  <g id="special">
+  <rect x="449" y="469" width="312" height="75" rx="10" fill="white" stroke="#bad3e7" stroke-width="1.4"/>
+  <text x="466" y="499" class="bold" text-anchor="start">稳定性与专项实验</text>
+  <text x="466" y="526" class="small" text-anchor="start">对照同题复测与单条件改写</text>
+  </g>
+  <path d="M343 382H447" stroke="#2469a6" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#blue)"/>
+  <path d="M343 455H385Q395 455 395 445V416Q395 406 405 406H447" stroke="#2469a6" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#blue)"/>
+  <path d="M343 485H385Q395 485 395 495V497Q395 507 405 507H447" stroke="#2469a6" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#blue)"/>
+  <text x="605" y="581" class="small" text-anchor="middle">上游传递发现、反例、原答编号和版本</text>
+  <path d="M782 455H839" stroke="#2469a6" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#blue)"/>
+  <g id="strategy">
+  <rect x="841" y="338" width="245" height="232" rx="14" fill="#e9f7f4" stroke="#92cac4" stroke-width="1.4"/>
+  <text x="963" y="377" class="sea" text-anchor="middle">优化策略</text>
+  <text x="963" y="411" class="smteal" text-anchor="middle">等左侧五项全部完成</text>
+  <path d="M862 431H1065" stroke="#a7d5cf" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="963" y="464" class="body" text-anchor="middle">先试哪项改动？</text>
+  <text x="963" y="498" class="body" text-anchor="middle">什么结果能推翻假设？</text>
+  <text x="963" y="532" class="body" text-anchor="middle">何时停止投入？</text>
+  </g>
+  </g>
+  <g id="synthesis">
+  <path d="M963 570V636" stroke="#2469a6" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#blue)"/>
+  <rect x="34" y="638" width="1052" height="100" rx="12" fill="#133b5b" stroke="none" stroke-width="1.4"/>
+  <text x="58" y="675" class="bright" text-anchor="start">综合研判  ·  geoSynthesis</text>
+  <text x="58" y="711" class="light" text-anchor="start">复核六项结论、反例和引用，同一原答只计一份证据。</text>
+  <path d="M589 689h59m-9 -6 9 6-9 6" stroke="#b4ddff" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="690" y="675" class="bright" text-anchor="start">保存研究版本</text>
+  <text x="690" y="711" class="light" text-anchor="start">校验通过后，交给报告总编与主笔。</text>
+  </g>
+  <rect x="34" y="767" width="33" height="28" rx="7" fill="#dbeefc" stroke="none" stroke-width="1.4"/>
+  <text x="50.5" y="787" class="number" text-anchor="middle">02</text>
+  <text x="80" y="789" class="h2" text-anchor="start">实测时间线  ·  13 次调用</text>
+  <text x="1086" y="788" class="hint" text-anchor="end">6 次取证 ＋ 6 次方向研判 ＋ 1 次综合研判　·　共 3 分 56 秒</text>
+  <g id="timing">
+  <rect x="34" y="808" width="1052" height="297" rx="12" fill="#f7fafc" stroke="#d4e1eb" stroke-width="1.4"/>
+  <text x="55" y="838" class="small" text-anchor="start">从启动起算，单位为秒</text>
+  <rect x="488" y="826" width="20" height="12" rx="3" fill="#216eb1" stroke="none" stroke-width="1.4"/>
+  <text x="515" y="838" class="small" text-anchor="start">取证</text>
+  <rect x="603" y="826" width="20" height="12" rx="3" fill="#087970" stroke="none" stroke-width="1.4"/>
+  <text x="630" y="838" class="small" text-anchor="start">研判</text>
+  <rect x="718" y="826" width="20" height="12" rx="3" fill="#624d99" stroke="none" stroke-width="1.4"/>
+  <text x="745" y="838" class="small" text-anchor="start">综合研判</text>
+  <path d="M879 832h33" stroke="#c76c26" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 4"/>
+  <text x="920" y="838" class="small" text-anchor="start">等待上游结果</text>
+  <text x="255.0" y="869" class="tick" text-anchor="middle">0</text>
+  <path d="M255.0 878V1088" stroke="#d6e1eb" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="348.3" y="869" class="tick" text-anchor="middle">30</text>
+  <path d="M348.3 878V1088" stroke="#d6e1eb" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="441.6" y="869" class="tick" text-anchor="middle">60</text>
+  <path d="M441.6 878V1088" stroke="#d6e1eb" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="534.9" y="869" class="tick" text-anchor="middle">90</text>
+  <path d="M534.9 878V1088" stroke="#d6e1eb" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="628.2" y="869" class="tick" text-anchor="middle">120</text>
+  <path d="M628.2 878V1088" stroke="#d6e1eb" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="721.5" y="869" class="tick" text-anchor="middle">150</text>
+  <path d="M721.5 878V1088" stroke="#d6e1eb" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="814.8" y="869" class="tick" text-anchor="middle">180</text>
+  <path d="M814.8 878V1088" stroke="#d6e1eb" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="908.1" y="869" class="tick" text-anchor="middle">210</text>
+  <path d="M908.1 878V1088" stroke="#d6e1eb" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="989.0" y="869" class="tick" text-anchor="middle">236</text>
+  <path d="M989.0 878V1088" stroke="#d6e1eb" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="55" y="897" class="body" text-anchor="start">提问洞察</text>
+  <rect x="255.0" y="881" width="84.0" height="21" rx="4" fill="#216eb1" stroke="none" stroke-width="1.4"/>
+  <text x="297.0" y="897" class="bar" text-anchor="middle">27</text>
+  <rect x="339.0" y="881" width="105.69999999999999" height="21" rx="4" fill="#087970" stroke="none" stroke-width="1.4"/>
+  <text x="391.85" y="897" class="bar" text-anchor="middle">34</text>
+  <text x="55" y="927" class="body" text-anchor="start">AI 召回</text>
+  <rect x="255.0" y="911" width="220.8" height="21" rx="4" fill="#216eb1" stroke="none" stroke-width="1.4"/>
+  <text x="365.4" y="927" class="bar" text-anchor="middle">71</text>
+  <rect x="475.8" y="911" width="139.99999999999994" height="21" rx="4" fill="#087970" stroke="none" stroke-width="1.4"/>
+  <text x="545.8" y="927" class="bar" text-anchor="middle">45</text>
+  <text x="55" y="957" class="body" text-anchor="start">信源研究</text>
+  <rect x="255.0" y="941" width="56.0" height="21" rx="4" fill="#216eb1" stroke="none" stroke-width="1.4"/>
+  <text x="283.0" y="957" class="bar" text-anchor="middle">18</text>
+  <rect x="311.0" y="941" width="105.69999999999999" height="21" rx="4" fill="#087970" stroke="none" stroke-width="1.4"/>
+  <text x="363.85" y="957" class="bar" text-anchor="middle">34</text>
+  <text x="55" y="987" class="body" text-anchor="start">竞争研究</text>
+  <rect x="255.0" y="971" width="164.8" height="21" rx="4" fill="#216eb1" stroke="none" stroke-width="1.4"/>
+  <text x="337.4" y="987" class="bar" text-anchor="middle">53</text>
+  <path d="M419.8 981H615.8" stroke="#c76c26" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 5"/>
+  <rect x="477.79999999999995" y="970" width="80" height="22" rx="0" fill="#f7fafc" stroke="none" stroke-width="1.4"/>
+  <text x="517.8" y="987" class="smwarm" text-anchor="middle">等 63 秒</text>
+  <rect x="615.8" y="971" width="155.5" height="21" rx="4" fill="#087970" stroke="none" stroke-width="1.4"/>
+  <text x="693.55" y="987" class="bar" text-anchor="middle">50</text>
+  <text x="55" y="1017" class="body" text-anchor="start">稳定性与专项实验</text>
+  <rect x="255.0" y="1001" width="115.10000000000002" height="21" rx="4" fill="#216eb1" stroke="none" stroke-width="1.4"/>
+  <text x="312.55" y="1017" class="bar" text-anchor="middle">37</text>
+  <path d="M370.1 1011H615.8" stroke="#c76c26" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 5"/>
+  <rect x="452.95" y="1000" width="80" height="22" rx="0" fill="#f7fafc" stroke="none" stroke-width="1.4"/>
+  <text x="492.95" y="1017" class="smwarm" text-anchor="middle">等 79 秒</text>
+  <rect x="615.8" y="1001" width="108.80000000000007" height="21" rx="4" fill="#087970" stroke="none" stroke-width="1.4"/>
+  <text x="670.2" y="1017" class="bar" text-anchor="middle">35</text>
+  <text x="55" y="1047" class="body" text-anchor="start">优化策略</text>
+  <rect x="255.0" y="1031" width="130.60000000000002" height="21" rx="4" fill="#216eb1" stroke="none" stroke-width="1.4"/>
+  <text x="320.3" y="1047" class="bar" text-anchor="middle">42</text>
+  <path d="M385.6 1041H771.3" stroke="#c76c26" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 5"/>
+  <rect x="538.45" y="1030" width="80" height="22" rx="0" fill="#f7fafc" stroke="none" stroke-width="1.4"/>
+  <text x="578.45" y="1047" class="smwarm" text-anchor="middle">等 124 秒</text>
+  <rect x="771.3" y="1031" width="127.5" height="21" rx="4" fill="#087970" stroke="none" stroke-width="1.4"/>
+  <text x="835.05" y="1047" class="bar" text-anchor="middle">41</text>
+  <text x="55" y="1077" class="body" text-anchor="start">综合研判</text>
+  <path d="M255.0 1071H898.8" stroke="#c76c26" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 5"/>
+  <rect x="536.9" y="1060" width="80" height="22" rx="0" fill="#f7fafc" stroke="none" stroke-width="1.4"/>
+  <text x="576.9" y="1077" class="smwarm" text-anchor="middle">等 207 秒</text>
+  <rect x="898.8" y="1061" width="90.20000000000005" height="21" rx="4" fill="#624d99" stroke="none" stroke-width="1.4"/>
+  <text x="943.9" y="1077" class="bar" text-anchor="middle">29</text>
+  </g>
+  <g id="scope">
+  <text x="35" y="1137" class="smblue" text-anchor="start">按需选方向</text>
+  <text x="156" y="1137" class="body" text-anchor="start">只等本次选中的上游。单方向不另做综合研判，补标、可选检索和重试另计。</text>
+  <text x="35" y="1168" class="smblue" text-anchor="start">单项刷新</text>
+  <text x="156" y="1168" class="body" text-anchor="start">复用其他方向的版本，重做选中方向和综合研判，标出需复核的旧结论。</text>
+  </g>
+  <g id="source">
+  <path d="M34 1181H1086" stroke="#cddde7" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="34" y="1210" class="stamp" text-anchor="start">research/cooperation.py   ·   research/research_flow.py   ·   workspace.py</text>
+  <text x="1086" y="1210" class="stamp" text-anchor="end">2026-12-26   /   5267a44</text>
+  </g>
+</svg>
