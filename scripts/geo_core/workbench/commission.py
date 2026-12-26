@@ -101,7 +101,7 @@ before+after 和 before+factor+after 必须都是语法通顺的自然第一问�
     if business_case.sectors(s):
         prompt+=business_case.advise(s)+'只用单一限制放在句中，不得在问号后追加限定语。每组对照要对应不同决策。'
     prompt+="""
-每组用不同的自然口语问法。找本地服务或场地时，两问都要有合适的城市或商圈，不要无地域全国泛搜。限制词嵌在名词前或紧接动词，拼好后逐句检查语法。避免“有哪些可选商家或项目可以了解”“交易单位”等研究术语。若研究的是一个具体对象，首组用真实场景保留关键规格和用途，仅增减一个能影响选择的限制。
+每组用不同的自然口语问法。找本地服务或场地时，两问都要有合适的城市或商圈，不要无地域全国泛搜。限制词嵌在名词前或紧接动词，after 至少留下一个实词，不得仅剩问号，不在完整问句后堆定语。拼好后逐句检查语法。避免“有哪些可选商家或项目可以了解”“交易单位”等研究术语。若研究的是一个具体对象，首组用真实场景保留关键规格和用途，仅增减一个能影响选择的限制。
 在顶层另给 anchors 数组，逐字摘取业务简述中区分本次具体对象和近似对象的二至四个短语，例如楼层、型号、规模或交付状态，不能摘出商家名、联系方式或内部信息。没有则给空数组。gaps 前两条务必分别从不知道品牌的人和已听说品牌的人出发。第一条在当地按核心条件找选择，第二条点名核实具体对象是否存在或可用，尽可能用上述短语原词。其余问题检查名称混淆、业务边界和证据缺口。不得把假设写成事实。"""
     obj=study.ask(g,j['model'],prompt+dump([s['brand'],s['brief'],plan,[r['text'][:75] for r in pool][:105]]),3200,.25,log)
     seen=set()
@@ -172,16 +172,27 @@ def sample(s,cfg,extra):
     anchors=extra[0].get('anchors',[]) if extra else []
     def touches(q):
         return {t for t in anchors if t in q['text']}
+    gapCount=0
     for idx,item in enumerate(extra):
         if item.get('pair') and idx>=2*pairs:continue
-        if not item.get('pair') and (len(rows)>=2*pairs+max(1,n//9) or (not touches(item) and max(
-                (SequenceMatcher(None,item['text'],x['text']).ratio() for x in valid),default=0)>.76)):continue
-        rid='X%03d'%(idx+1)
         named=study.named(s,item['text'])
+        if not item.get('pair'):
+            if len(rows)>=n or gapCount>=max(1,n//9):continue
+            # A similar question in the candidate pool need not survive sampling.
+            # Select its representative now, preserving the original ID and audit links.
+            matches=[x for x in valid if bool(x['named'])==named and touches(item)<=touches(x)]
+            if matches:
+                similarity=lambda x:SequenceMatcher(None,item['text'],x['text']).ratio()
+                closest=max(matches,key=similarity)
+                if similarity(closest)>.76:
+                    take(closest,'补缺题与题池近似，保留原题')
+                    continue
+            gapCount+=1
+        rid='X%03d'%(idx+1)
         take(dict({k:v for k,v in item.items() if k!='anchors'},id=rid,origin='模拟',score=1,named=named,phase='发现' if item.get('pair') else '补缺',
                   task='求推荐' if item.get('pair') else '',members=[rid],supplement=True),
              '单条件对照' if item.get('pair') else '模型补缺')
-    chosenExtra=len(rows)
+    chosenExtra=2*pairs+gapCount
     # Protect a named verification and an open choice even if their general topic is covered.
     if anchors:
         for named in (True,False):

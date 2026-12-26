@@ -50,6 +50,21 @@ class Commission(TestCase):
         self.cmd('profile',brand='同名',profileRev=1,files=[])
         self.assertTrue(self.upload_plan()['unselected'])
 
+    def test_keep_gap_representative(self):
+        s=self.read()
+        text='北城有没有五百平左右带装修的场地可以租？'
+        s['pool']=[dict(id=str(i),text='北城哪里有场地'+str(i),named=False,intent='找场地',score=4) for i in range(36)]
+        s['pool']+= [dict(id='U',text=text,named=False,intent='找场地',score=1),
+                     dict(id='V',text='同名'+text,named=True,intent='找场地',score=1)]
+        pairs=[dict(pair='C'+str(i),factor='周末',intent='比较',text='北城'+z+'有哪些场地适合'+v+'？')
+               for i,v in enumerate(['团建','聚会']) for z in ('','周末')]
+        gap=dict(text=text.replace('可以租','可租'),intent='面积与装修')
+        rows,stats=co.sample(s,co.size(s,'strategy','生成双册'),pairs+[gap])
+        self.assertEqual(sum(x['id']=='U' for x in rows),1)
+        self.assertNotIn(gap['text'],[x['text'] for x in rows])
+        self.assertEqual(stats['extras'],4)
+        self.assertLessEqual(len(rows)+stats['repeat'],stats['slots'])
+
     def test_object_details(self):
         s=self.read()
         s.update(brief='北城有六楼带装修的场地',pool=[dict(id=str(i),text='北城活动去哪家比较好'+str(i),
