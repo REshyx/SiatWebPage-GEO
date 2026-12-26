@@ -13,6 +13,10 @@ LIMIT=2400
 
 
 def bindings(sheet,d,source):
+    if source=='items':
+        for i,fields in enumerate(sheet['items']):
+            yield dict(i=i,n=len(sheet['items']),fields=fields)
+        return
     rows=sheet['rows']
     if source=='questions':
         for q,text in enumerate(sheet['questions']):
@@ -44,6 +48,7 @@ def caption(key,copy,env):
     checked(key.startswith('=') and 1<len(key)<=112,'找不到文稿 '+key[:28])
     def field(match):
         name=match[1]
+        if name in env.get('fields',{}):return str(env['fields'][name])
         checked(name in ('name','code','length','links','hosts','position','hit','bound','M','C','no','question'),
                 '无此标注字段 '+name)
         if name in ('hit','bound'):return '有' if env[name] else '无'
@@ -65,6 +70,8 @@ class Print:
         self.labels=[]
         self.links={}
         self.used=[]
+        self.fields=set()
+        self.placed=set()
         self.errors=[]
         self.forms={}
         self.count=0
@@ -84,6 +91,12 @@ class Print:
         t=clean(caption(key,self.copy,env))
         x,y,w,size,lead=(self.calc(v,env) for v in (x,y,w,size,lead))
         if not w or not size:return
+        anchor=key
+        if 'fields' in env:
+            for name in env['fields']:
+                if '{'+name+'}' in key:
+                    self.fields.add((env['i'],name))
+                    anchor='@'+str(env['i'])
         if key in self.copy:self.used.append(key)
         size=max(9,size)
         checked(size<=110 and w>=1 and lead>=0,'文字尺寸异常')
@@ -104,7 +117,7 @@ class Print:
                     break
             self.labels.append((a,top,a+width,top+size,key))
             self.b.label(f.L+a,TOP+top,line,size,shade,bold)
-            self.links.setdefault(key,[]).append((f.L+a,TOP+top,f.L+a+width,TOP+top+size+2))
+            self.links.setdefault(anchor,[]).append((f.L+a,TOP+top,f.L+a+width,TOP+top+size+2))
 
     def graphic(self,op,env):
         kind=op[0]
@@ -135,6 +148,34 @@ class Print:
                 checked(0<=thick<=r and abs(end-start)<=360.01,'弧段范围有误')
                 if thick:self.b.arc(u,v,r,thick,math.radians(start),math.radians(end),shade)
 
+    def figure(self,op):
+        _,key,x,y,w=op
+        checked(key not in self.placed,'图表重复 '+str(key))
+        left,top,width,height,parts=self.sheet['_assets'][key]
+        x,y,w=(self.calc(a,{}) for a in [x,y,w])
+        scale=w/max(width,1)
+        checked(.75<=scale<=1.35,'原图缩放影响阅读')
+        self.check(x,y,x+w,y+height*scale)
+        self.placed.add(key)
+        def pt(a,b):
+            return f.L+x+(a-left)*scale,TOP+y+(b-top)*scale
+        for part in parts:
+            kind=part[0]
+            if kind=='poly':
+                self.b.polygon([pt(*p) for p in part[1]],part[2])
+            elif kind=='text':
+                _,a,b,t,z,ink,bold=part
+                checked(z*scale>=min(8.5,z-.01),'原图图例太小')
+                self.b.label(*pt(a,b),t,z*scale,ink,bold)
+            elif kind=='box':
+                self.b.rect(*pt(*part[1:3]),part[3]*scale,part[4]*scale,part[5])
+            elif kind in ('link','url'):
+                self.b.operations.append((kind,*pt(*part[1:3]),*pt(*part[3:5]),part[5]))
+            else:raise ValueError('未知的原图指令')
+        for a,b,c,e,k in self.labels:
+            checked(min(c,x+w)-max(a,x)<1 or min(e,y+height*scale)-max(b,y)<1,'图文相撞 '+k)
+        self.labels.append((x,y,x+w,y+height*scale,key))
+
     def apply(self,ops,env=None):
         checked(type(ops) is list and 1<=len(ops)<=160,'指令数量异常')
         for idx,op in enumerate(ops):
@@ -147,6 +188,7 @@ class Print:
                     for row in bindings(self.sheet,self.d,op[1]):
                         self.apply(op[2],row)
                 elif op[0]=='T':self.label(op,env or {})
+                elif op[0]=='F' and env is None:self.figure(op)
                 else:self.graphic(op,env or {})
             except (ValueError,TypeError,IndexError,KeyError,SyntaxError,ArithmeticError,RecursionError) as exc:
                 self.errors.append('第%d项 %s'%(idx+1,str(exc)[:96]))
@@ -154,6 +196,10 @@ class Print:
 
     def run(self):
         self.apply(self.ops)
+        if self.placed!=set(self.sheet.get('figures',{})):self.errors.append('原图须逐项排入')
+        for i,item in enumerate(self.sheet.get('items',[])):
+            for name in self.sheet.get('required',[]):
+                if (i,name) not in self.fields:self.errors.append('缺少第%d项的 %s'%(i+1,name))
         for k in self.copy:
             if self.used.count(k)!=1:self.errors.append(k+' 应排入一次')
         self.errors=list(dict.fromkeys(self.errors))[:10]
@@ -177,7 +223,9 @@ class Print:
         def pt(a,c):
             return f.L+WIDTH/2+(a-(x+r)/2)*scale,TOP+HEIGHT/2+(c-(y+b)/2)*scale
         for i,op in enumerate(self.b.operations):
-            if op[0]=='poly':
+            if op[0] in ('link','url'):
+                new=(op[0],*pt(*op[1:3]),*pt(*op[3:5]),op[5])
+            elif op[0]=='poly':
                 new=('poly',[pt(*p) for p in op[1]],op[2])
             elif op[0]=='text':
                 new=('text',*pt(op[1],op[2]),op[3],op[4]*scale,op[5],op[6])
@@ -191,6 +239,9 @@ class Print:
 def compose(plan,sheet,d):
     result=Print(plan,sheet,d).run()
     if plan.get('fit') is True and not result.errors:result.fit()
+    for key,target in sheet.get('targets',{}).items():
+        for box in result.links.get(key,[]):
+            result.b.operations.append(('link',*box,target))
     return result
 
 

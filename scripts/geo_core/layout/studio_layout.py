@@ -48,7 +48,10 @@ class Issue(f.Book):
         before=len(self.pages)
         super().finish()
         for box,page in getattr(self,'plot_targets',[]):
-            self.plot_ops.append(('link',*box,page+len(self.pages)-before))
+            link=('link',*box,page+len(self.pages)-before)
+            # The chart's hit boxes belong to its body, before the running matter.
+            if getattr(self,'full_design',False):self.plot_ops.insert(-7,link)
+            else:self.plot_ops.append(link)
         d=self.d
         # One consistent ink system for the folio, contents and chapter accents.
         colors={f.FOREST:d['primary'],f.CLAY:d['secondary'],f.INK:d['ink'],f.TEXT:'303239',
@@ -59,6 +62,9 @@ class Issue(f.Book):
                 k={'text':5,'box':5,'poly':2}.get(a[0])
                 if k:a[k]=colors.get(a[k],a[k])
                 ops[i]=tuple(a)
+        if getattr(self,'full_design',False):
+            from . import whole_book
+            whole_book.finish(self)
         return self
 
 def search_note(rows):
@@ -668,7 +674,8 @@ def appendix(b,d):
     for x in d['records'].values():
         if x['repeat']:byq[x['qid']].append(x)
     def header():
-        b.note('每道原问下列出平台、首答编号、回答角色及随答链接数。复测编号另列。星号标记开放选择题。')
+        b.appendix_note='每道原问下列出平台、首答编号、回答角色及随答链接数。复测编号另列。星号标记开放选择题。'
+        b.note(b.appendix_note)
     header()
     split=math.ceil(len(groups)/math.ceil(len(groups)/12))
     for i,g in enumerate(groups):
@@ -684,6 +691,8 @@ def appendix(b,d):
             b.page('附录 · 续')
             header()
         positions[q['qid']]=len(b.pages)
+        from . import whole_book
+        whole_book.register(b,title,line,extra if rr else '')
         b.rect(L,b.y-4,SPAN,.5,d['line'])
         b.para(title,size,17,d['ink'],True,3)
         b.para(line,9.5,16,d['primary'],after=0)
@@ -738,6 +747,9 @@ def render(s,r,book,draft,preview=None):
     b=Issue(s['brand'],title,evidence_title(d,text),day,'GEO   /   '+day,title)
     b.d=d
     b.proof_capture=preview
+    b.folio_plans=bool(art.get('wholeBook')) and 'pagePlans' in d
+    b.full_design=b.folio_plans or hasattr(preview,'folios')
+    b.article_ops={};b.back_matter={}
     b.critic=draft.get('visualVerdict',{})
     if art.get('plates') and draft.get('reusePlate'):
         b.preferredPlate=draft['art'].get('edition')
@@ -787,6 +799,8 @@ def render(s,r,book,draft,preview=None):
             size=sum(len(row[k]) for k in ('body','contrast','next'))
             start=len(b.pages)
             chapter(b,local,row,tags[row['key']],i,size<710)
+            if b.full_design:
+                for j,(_,ops) in enumerate(b.pages[start:]):b.article_ops[id(ops)]=k if not j else None
             if 'pagePlans' in d:d['sheetOps'][k]=b.pages[start][1]
         if not d['plan']:roadmap(b,text)
         field_layout.pilot(b,text)

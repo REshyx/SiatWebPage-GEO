@@ -10,6 +10,9 @@ LANGUAGE="""担任这本中文研究出版物的设计师。你有整页空白�
 ["L",x1,y1,x2,y2,粗,颜色] 直线
 ["D",圆心x,圆心y,半径,颜色] 实心点
 ["A",圆心x,圆心y,外半径,厚度,起角,止角,颜色] 顺时针角度，零度向右
+["F",原图键,x,y,宽] 只在含 figures 的专项页使用，逐个放入全部原图。高度按原比例，优先保持原尺寸，不能与文字或其它原图相撞。原图图例、数据与跳转由系统绑定。
+当页面含 items 时，用 ["each","items",[...指令]]，变量 i 从0起，n 是条数，标注文本用 = 加 {字段名} 绑定当前项。required 列出的字段每项都要完整印出。自动链接，禁止手写数据及页码。零宽文字不画。
+画笔 L 的数组含字母与颜色一共七项。几何变量 q 从0起，题序文字只用 {no} 绑定。标题或图例须用 = 开头。
 ["each",集合名,[...上述指令]] 对集合每条记录画一次，不嵌套。可用集合 rows 表示该页所有记录，mentions 或 citations 表示每次全名或可定位引用的落点。
 几何参数用数或四则表达式字符串，可用 min max abs sqrt sin cos（角度）。颜色用 ink muted line primary secondary paper 或六位 HEX，可追加 :小数 表示在白色上的浓度。零面积不画。每条记录 i 从0起，n 是记录总数，q 和 m 分别为题序、平台序（均从0起）。变量 length 回答字数，links 链接记录数，hosts 去重域名数，hit 有全名取1否则0，bound 有可定位引用取1否则0，position 全名首字位（1起，无则0），M 和 C 为全名及引用落点数。每种字段前加大写 X 如 Xlength 是本页该字段最大值（至少1）。落点集合还可用 t 表示该点在此回答内的相对位置0至1。each 内的 = 文本可内插 {code} {name} {length} {links} {hosts} {position} {M} {C} {hit} {bound} {no} 等，hit 和 bound 显示 有/无，no 为两位题号。数据须从记录绑定，图形能读懂口径和单位。不同问题勿误作同问，提到全名不等于推荐，链接数量不代表质量，没链接不能推断没检索。
 """
@@ -75,7 +78,10 @@ def plans(obj,book):
         for key in book['order']:
             item=raw.get(key)
             if isinstance(item,dict) and type(item.get('ops')) is list and len(dump(item))<24000:
-                out[key]=dict(intent=str(item.get('intent') or '')[:240],ops=item['ops'],fit=item.get('fit') is True)
+                plan=dict(intent=str(item.get('intent') or '')[:240],ops=item['ops'],fit=item.get('fit') is True)
+                from .notation import normalize
+                sheet=book.get('sheets',{}).get(key)
+                out[key]=normalize(plan,sheet) if sheet else plan
     return out
 
 

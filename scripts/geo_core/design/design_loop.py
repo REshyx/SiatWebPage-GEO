@@ -77,11 +77,17 @@ def revise(g,s,art,pdfs,log,book=None):
 """+atelier.LANGUAGE
     if book:
         from . import page_design
-        prompt+='\n'+page_design.DESIGN
-        brief['pageBook']=book
+        from ..layout import whole_book
+        from . import portfolio
+        memory=portfolio.experience()
+        log['designMemory']=digest(memory)
+        prompt+='\n'+page_design.DESIGN+'\n以下是你跨册实印复盘后更新的工作笔记。结合本册内容判断是否适用，不得照搬旧册页数或布局。\n'+memory
+        brief['pageBook']=whole_book.public(book)
     obj=ask(g,prompt+'\n'+dump(brief),[strip(pdfs)],'designRevision',log)
     result=revision(art,obj,log['proofHashes'])
-    if book:result['art']['pagePlans']=page_design.plans(obj,book)
+    if book:
+        result['art']['pagePlans']=page_design.plans(obj,book)
+        if any(k.startswith('@') for k in book['order']):result['art']['wholeBook']=True
     return result
 
 def selection(art,rev,obj,hashes,order):
@@ -111,9 +117,10 @@ def compare(g,s,art,rev,before,after,log,sections=None,proof=None):
     images=[sheets[k] for k in order]
     if proof:
         from . import page_design
+        from ..layout import whole_book
         book,checks,pdf=proof
         prompt+=page_design.PROOF
-        brief.update(pageBook=book,checks=checks,planned=rev['art']['pagePlans'])
+        brief.update(pageBook=whole_book.public(book),checks=checks,planned=rev['art']['pagePlans'])
         images+=page_design.spreads(pdf,[checks[k]['page'] for k in book['order']])
     elif art.get('programVersion')==atelier.VERSION and sections:
         from . import evidence_figure
@@ -134,6 +141,7 @@ def compare(g,s,art,rev,before,after,log,sections=None,proof=None):
         result['audit'].update(pageNote=str(obj.get('pageNote',''))[:600],firstPrint=checks,
                                rejected=rejected,pageImages=log['proofHashes'][2:])
         result['art']['pagePlans']=plans
+        if rev['art'].get('wholeBook'):result['art']['wholeBook']=True
     if 'chapters' in brief or proof:
         from . import evidence_figure
         setting=evidence_figure.typeset(obj.get('typeset'),art)
@@ -141,26 +149,31 @@ def compare(g,s,art,rev,before,after,log,sections=None,proof=None):
         result['art'].update(setting)
     return result
 
-def preview(s,r,book,d,art,inner=None):
+def preview(s,r,book,d,art,inner=None,capture=None):
     from ..reports.report_pipeline import Engine
-    captures={}
+    captures=capture if capture is not None else {}
     snap,_,pdf=Engine.render(s,r,book,dict(d,art=art),preview=captures)
     if inner is not None:
         inner.extend([snap['quality']['visual']['pageProofs'],pdf])
     return [captures[key] for key in art['plateOrder']]
 
 def run(g,s,r,j,d,log):
+    from ..layout import whole_book
     art=d['art']
-    original=preview(s,r,j['book'],d,art)
+    capture=whole_book.Capture()
+    original=preview(s,r,j['book'],d,art,capture=capture)
     book=None
     if art.get('programVersion')==atelier.VERSION and d['text']['sections']:
         from . import page_design
         book=page_design.proposal(s,art,d['text']['sections'],j['book']=='strategy')
     if j['kind']=='geoRevise':
+        if book:whole_book.extend(book,capture)
         return revise(g,s,art,original,log,book)
     rev=d['revision']
     proof=[book] if book and 'pagePlans' in rev['art'] else None
-    proposal=preview(s,r,j['book'],d,rev['art'],proof)
+    revised=whole_book.Capture()
+    proposal=preview(s,r,j['book'],d,rev['art'],proof,revised)
+    if proof and rev['art'].get('wholeBook'):whole_book.extend(book,revised)
     sections=None
     if not proof and art.get('programVersion')==atelier.VERSION:
         from . import evidence_figure
