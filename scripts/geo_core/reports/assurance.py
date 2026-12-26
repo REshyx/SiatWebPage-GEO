@@ -69,6 +69,10 @@ def choose(s):
     for r in sorted(runs,key=lambda x:x['id']!=target):
         if r.get('snapshot') or r.get('reference') or not match(r):continue
         if r.get('workbenchVersion')!=REV:continue
+        # Honour explicitly locked versions and unfinished editions.
+        if s.get('v6') and not r.get('synthesis') and not (
+                b.get('locks',{}).get('inquiry') and r['id']==target or
+                any(k.startswith(r['id']) for k in s.get('geoDrafts',{}))):continue
         if r.get('adopted',{})!=prior(s):continue
         if r.get('seal')!=digest({k:v for k,v in r.items() if k!='seal'}):continue
         if set(r['keys'])!=set(inquiry.MODULES) or len(r['notes'])!=len(r['keys']):continue

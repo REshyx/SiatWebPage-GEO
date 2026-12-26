@@ -45,14 +45,14 @@ class Publishing(TestCase):
         briefing.direct(w,self.p,'生成提问洞察报告','chat','mock','')
         plan=self.view()['plans'][-1]
         self.assertEqual(plan['state'],'待确认')
-        self.assertEqual(plan['preview']['calls'],6)
+        self.assertEqual(plan['preview']['calls'],17)
         self.assertEqual(plan['preview']['publication']['books'],['insight'])
         self.step(0)
         s=self.read()
         jobs=[j for j in s['cells'] if j.get('grant')==s['taskId']]
-        self.assertEqual([j['kind'] for j in jobs],['geoPlan','geoAnalyse','geoEditor','geoWrite','geoArt','geoProof','geoPrint'])
+        self.assertEqual([j['kind'] for j in jobs],['geoPlan','geoAnalyse']*6+['geoSynthesis','geoEditor','geoWrite','geoArt','geoProof','geoPrint'])
         self.assertEqual({j['book'] for j in jobs if 'book' in j},{'insight'})
-        self.assertEqual(s['grants'][-1]['cap'],6)
+        self.assertEqual(s['grants'][-1]['cap'],17)
         self.assertTrue(s['grants'][-1]['selection'])
 
     def test_one_plan_for_two_volumes(self):
@@ -63,7 +63,7 @@ class Publishing(TestCase):
         self.assertEqual(plan['steps'][0]['books'],['insight','strategy'])
         self.assertEqual(plan['chain'],[])
         self.assertEqual(plan['preview']['publication']['books'],['insight','strategy'])
-        self.assertEqual(plan['preview']['calls'],10)
+        self.assertEqual(plan['preview']['calls'],21)
 
     def test_choice(self):
         self.assertFalse(book_graphics.choice(dict(text='哪家比较好',named=True)))

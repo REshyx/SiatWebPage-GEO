@@ -66,6 +66,8 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
     if s.get('v6'):
         from . import book_review
         from . import business_case as case
+        if r.get('synthesis'):
+            prompt+='把 crossReview 当待检验的跨方向判断。对照 evidence 找出相符和冲突的原答，选择本册读者最重要的一处差异，明确解释由此改变的业务选择。不可把不同题的材料拼成同题结论，未经本册核对的说法不得照抄。'
         prompt+=book_review.context(s,r,j['book'])+case.editorial(s,plan,j['book'])
         if j['book']=='strategy':
             prompt+='封面和开篇点名最先试验的品类或服务、一个真实决策问题和暂缓的投入。避免泛称补证、建立信任。区分访客、咨询、下单和履约。分析对照、具体替代选择、证据缺陷和可执行的触点改动。每章围绕一个经营决策，逐一写明负责岗位、真实交付凭据、可能替代方案、何时放弃投入。禁止用虚构问答举例，不能替企业说出尚未证实的承诺。结尾写如何跟踪从咨询到履约的变化。'

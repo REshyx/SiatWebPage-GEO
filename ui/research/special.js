@@ -142,7 +142,7 @@ window.SpecialStudy = function (ctx) {
     return card('按问题新建专项',note('每项都可以单独运行，结果保存在研究组合。下方实验另有复测、盲审和原页核验。')+
       '<div class="dc-grid">'+area('lxQuestion','专项要回答的问题（可选）','',2)+
       '<label>研究模块<select id="st-lxModule">'+entries.map(([k,v])=>opt(k,v.title)).join('')+'</select></label></div>'+
-      '<div class="st-row">'+btn('lxTask','复算已有记录 · 0 次',true,'local')+btn('lxTask','联合研判 · 2 次',false,'analyse')+
+      '<div class="st-row">'+btn('lxTask','复算已有记录 · 0 次',true,'local')+btn('lxTask',s.v6?'双方向深研与综合研判 · 5 次':'联合研判 · 2 次',false,'analyse')+
       btn('tab','自选模块组合',false,'inquiry')+'</div>'+
       (latest.length?'<details><summary>最近的研究任务</summary>'+latest.map(x=>note(x.at.slice(0,16).replace('T',' ')+' · '+x.origin+' · '+(s.researchTasks[x.module]?.title||x.module)+' · '+x.calls+' 次上限')).join('')+'</details>':''));
   }
@@ -169,8 +169,8 @@ window.SpecialStudy = function (ctx) {
       render(true);
     }
     if(a==='lxTask'){
-      const calls=k==='local'?0:2;
-      if(calls&&!confirm('只研判已有证据，确认授权两次外部请求？'))return;
+      const calls=k==='local'?0:stage().v6?5:2;
+      if(calls&&!confirm('只研判已有证据，确认授权 '+calls+' 次外部请求？'))return;
       return send('researchTask',{module:val('lxModule'),focus:val('lxQuestion'),mode:k,level:1,confirmed:true,calls},'inquiry');
     }
     if(a==='lxPanel')return goto(k);

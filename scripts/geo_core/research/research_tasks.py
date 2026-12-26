@@ -19,7 +19,7 @@ def directions(s, level):
     gaps = [x['key'] for x in recent.get('gaps', [])]
     order = list(dict.fromkeys(gaps + ['behavior', 'recall', 'evidence', 'roles', 'special', 'strategy']
                                + list(inquiry.MODULES)))
-    return dict(keys=order[:(2, 4, len(order))[level]], depth='deep' if level == 2 else 'joint',
+    return dict(keys=order[:(2, 4, len(order))[level]], depth='deep' if s.get('v6') or level == 2 else 'joint',
                 previous=recent.get('id', ''))
 
 
@@ -74,7 +74,7 @@ def probe(s, b, plan):
 
 def preset(title, keys):
     def plan(s, level):
-        return dict(keys=keys,depth='deep' if level==2 else 'joint',preset=True)
+        return dict(keys=keys,depth='deep' if s.get('v6') or level==2 else 'joint',preset=True)
     def command(s,b,p):
         return combine(s,dict(b,keys=keys),p)
     register('+'.join(keys),title,plan,command)

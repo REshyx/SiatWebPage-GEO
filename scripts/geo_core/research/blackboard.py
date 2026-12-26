@@ -103,7 +103,7 @@ def fact_map(s,k,d):
 def sync(s,legacy=False):
     b=s['blackboard']
     versions=b['versions']
-    pending=any(j['kind'] in ('geoPlan','geoAnalyse','geoJudge') and j['state'] in ('running','queued','unknown') for j in s['cells'])
+    pending=any(j['kind'] in ('geoPlan','geoAnalyse','geoSynthesis','geoJudge') and j['state'] in ('running','queued','unknown') for j in s['cells'])
     for k,slot in {**SLOTS,'special':'labs'}.items():
         for d in s.get(slot,[]):
             if k=='special':
@@ -490,7 +490,7 @@ def capture(s,b,start):
     if todo:
         k=next((name for name,types in [('brand',br.JOBS),('behavior',demand.JOBS),('recall',recall.JOBS),
                  ('roles',co.JOBS),('evidence',src.JOBS),('special',lab.TYPES),('strategy',('strategyDesign',)),
-                 ('inquiry',('geoPlan','geoJudge','geoAnalyse'))] if todo[0]['kind'] in types),None)
+                 ('inquiry',('geoPlan','geoJudge','geoAnalyse','geoSynthesis'))] if todo[0]['kind'] in types),None)
         if todo[0].get('boardId'):
             k=pick(board,todo[0]['boardId'])['module']
         if board['gates'].get(k):

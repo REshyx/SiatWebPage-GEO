@@ -8,7 +8,7 @@ from ..layout import folio
 from ..study import checked,digest,dump,now
 
 from ..reports import report_pipeline as pipe
-JOBS=vl.JOBS+('geoPlan','geoJudge','geoAnalyse','geoProbe')+pipe.JOBS
+JOBS=vl.JOBS+('geoPlan','geoJudge','geoAnalyse','geoSynthesis','geoProbe')+pipe.JOBS
 VOLUMES={'insight':'提问洞察报告','strategy':'GEO 总体策略报告'}
 BATCH=6
 
@@ -104,12 +104,15 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
         if s.get('v6') and b.get('workbenchStudy') and b.get('delivery') and not ref and not snapshot:
             from ..reports import assurance
             p['adopted']=assurance.prior(s)
-        if volumes:p['reportModel']=pipe.preferred(w.G,s)
+        if s.get('v6'):
+            p.update(depth='deep',synthesize=len(keys)>1,reportModel=pipe.FLASH)
+        elif volumes:p['reportModel']=pipe.preferred(w.G,s)
         jobs.extend(research_jobs(w,run,p))
         books=volumes or []
+    if action=='geoResume' and s.get('v6'):p['reportModel']=pipe.FLASH
     if action in ('geoResume','geoRun') and p.get('reportModel'):
         for job in jobs:
-            if job['kind'] in ('geoPlan','geoAnalyse'):
+            if job['kind'] in ('geoPlan','geoAnalyse','geoSynthesis'):
                 job.update(model=p['reportModel'],reportMax=True)
     checked(live and isinstance(books,list) and all(isinstance(k,str) and k in VOLUMES for k in books)
             and len(books)==len(set(books)) and (books or jobs),'请选择要生成的报告')
@@ -151,6 +154,9 @@ def blocked(s,j):
         return True
     if k in vl.JOBS:
         return vl.blocked(s,j)
+    if k=='geoSynthesis':
+        p=s.get('geoPending',{}).get(j['run'])
+        return not p or set(p['finished'])!=set(p['keys'])
     if k in ('geoAnalyse','geoWrite') and j.get('retrieval','off')!='off':
         if not vl.plan_for(s,j).get('retrieval',{}).get('final'):
             return True
@@ -180,7 +186,13 @@ def research_jobs(w,run,p):
             jobs.append(w.make('geoPlan',keys=keys,run=run,slot=slot))
         jobs.extend(vl.jobs(w,p['plans'].get(slot,{}),mode,run=run,slot=slot))
         jobs.append(w.make('geoAnalyse',keys=keys,run=run,slot=slot,retrieval=mode))
+    if p.get('synthesize'):
+        jobs.append(w.make('geoSynthesis',keys=p['keys'],run=run))
     return jobs
+
+
+def deep_cost(n):
+    return 2*n+int(n>1)
 
 
 def book_cost(s,run,book,visual=False):
@@ -195,9 +207,13 @@ def safe(text,n=450):
 def finish(s,j,p):
     r=project_reference(s,iq.build(s,p['keys'],j['run'],p['focus']),p.get('reference'))
     r.update(snapshot=p.get('snapshot'),reference=p.get('reference'),model=j['model'],depth=p['depth'],coverage=[],protocol=2)
-    for result in p['finished'].values():
+    if p.get('synthesis'):r['synthesis']=p['synthesis']
+    for keys in units(p['keys'],p['depth']):
+        result=p['finished'][keys[0]]
         r['coverage'].append(result['coverage'])
-        r['examples'].update(result['examples'])
+        # A code may refer to different spans in separate directions.
+        for code,x in result['examples'].items():
+            if len(x['quote'])>len(r['examples'].get(code,{}).get('quote','')):r['examples'][code]=x
         for n in result['notes']:
             f=next(f for f in r['findings'] if f['key']==n['key'])
             f['refs']=list(dict.fromkeys(n['refs']+f['refs']))
@@ -226,7 +242,7 @@ def execute(g,s,j,log):
         checked(os.getenv('GEO_V3_REPORT','on')=='on','报告已暂停')
     if k=='geoJudge':
         return iq.judge(g,s,j,log)
-    if k in ('geoPlan','geoAnalyse'):
+    if k in ('geoPlan','geoAnalyse','geoSynthesis'):
         if j.get('reportMax'):log.update(reportMax=True)
         p=s['geoPending'][j['run']]
         r=iq.build(s,j['keys'],j['run'],p['focus'])
@@ -234,6 +250,8 @@ def execute(g,s,j,log):
         project_reference(s,r,p.get('reference'))
         if 'adopted' in p:r['adopted']=p['adopted']
         checked(p['hash']==iq.fingerprint(s,p['keys']),'研究依据已变化，请重新核算')
+        if k=='geoSynthesis':
+            return agents.synthesize(g,s,r,j,p,log)
         if k=='geoPlan':
             return agents.make_plan(g,s,r,j,log)
         return agents.analyse(g,s,r,j,p['plans'][j['slot']],log)
@@ -257,8 +275,12 @@ def merge(w,c,s,j,result):
     elif k in ('geoPlan','geoAnalyse'):
         p=s['geoPending'][j['run']]
         p['plans' if k=='geoPlan' else 'finished'][j['slot']]=result
-        if len(p['finished'])==len(units(p['keys'],p['depth'])):
+        if not p.get('synthesize') and len(p['finished'])==len(units(p['keys'],p['depth'])):
             finish(s,j,p)
+    elif k=='geoSynthesis':
+        p=s['geoPending'][j['run']]
+        p['synthesis']=result
+        finish(s,j,p)
     elif k!='geoPrint':
         pipe.accept(s,j,result)
     else:
@@ -319,7 +341,7 @@ def present(s,batches=0,visual=False):
             resume.append(dict(run=run,keys=p['keys'],cost=cost,at=p['at'],focus=p['focus']))
 
     s['inquiry']=dict(resume=resume,modules=iq.MODULES,judgeKeys=sorted(iq.ROLE_MODULES),pending=len(iq.pending(s)),batch=BATCH,illustrate=full(s),
-        runs=[dict(id=r['id'],at=r['at'],snapshot=r.get('snapshot'),reference=r.get('reference'),keys=r['keys'],model=r.get('model'),stale=not matches(r),
+        runs=[dict(id=r['id'],at=r['at'],synthesis=r.get('synthesis'),snapshot=r.get('snapshot'),reference=r.get('reference'),keys=r['keys'],model=r.get('model'),stale=not matches(r),
                    extra={v:{m:0 if s.get('geoDrafts',{}).get(r['id']+v,{}).get('text') else
                            len(vl.remaining(s.get('geoDrafts',{}).get(r['id']+v,{}).get('plan',{}),m))
                            for m in ('dense','hybrid','rerank')} for v in VOLUMES},

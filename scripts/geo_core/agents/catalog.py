@@ -67,7 +67,7 @@ def definitions():
         yield AgentSpec('direction.' + key, name + '研究员', ROLES[key],
                         'research.research_agents.make_plan / analyse',
                         '研究范围内的索引、取证结果与反例', '取证计划或带编号的研究意见',
-                        '必需方向、证据编号和逐字引用', tools=READ)
+                        '必需方向、证据编号和逐字引用', 'DeepSeek Flash · Thinking Max', tools=READ)
     yield AgentSpec('reports.editor', '总编', '确定分册主线、章节与取证计划',
                     'reports.report_pipeline.Editor + research.research_agents.make_plan',
                     '冻结研究与编制需求', '章节计划与检索要求', '章节齐全、顺序、目标和页数',
@@ -85,7 +85,8 @@ def definitions():
                     '审校模型或可用视觉模型', tools=('proof',))
     for key, name, duty, prompt, context, output, check in SPECIALISTS:
         yield AgentSpec(key, name, duty, prompt, context, output, check,
-                        DEFAULT if key in ('desk.discover', 'capture.review', 'research.brand') else '任务或业务模块指定模型',
+                        'DeepSeek Flash · Thinking Max' if key.startswith('research.') or key in ('lab.interpret','lab.next','lab.verify') else
+                        DEFAULT if key in ('desk.discover', 'capture.review') else '任务或业务模块指定模型',
                         skills=EXTRA_SKILLS.get(key, ()), tools=EXTRA_TOOLS.get(key, ()))
 
 
@@ -101,7 +102,8 @@ EXTRA_TOOLS = {
 # The prompt column locates the actual builder. Its output is still validated by that module.
 SPECIALISTS = (
     ('research.plan', '研究取证', '为选定研究方向制定取证计划', 'research.research_agents.make_plan', '冻结范围与方向索引', '逐方向取证计划', '职责键、查询方法与证据编号'),
-    ('research.analyse', '组合研判', '按选定方向解读取证结果', 'research.research_agents.analyse', '取证计划与授权原答', '方向发现、反证和缺口', '引用范围和逐字核对'),
+    ('research.synthesis', '综合研判', '对照各方向的原答依据，处理冲突并给出决策条件', 'research.research_agents.synthesize', '全部独立方向、原答节选与程序统计', '跨方向结论、反证与试验', '方向齐全、证据归属、可追溯性'),
+    ('research.analyse', '方向研判', '按选定方向解读取证结果', 'research.research_agents.analyse', '取证计划与授权原答', '方向发现、反证和缺口', '引用范围和逐字核对'),
     ('desk.discover', '业务梳理', '梳理业务与材料', 'study.discover', '项目档案与材料', '业务简述与建议', '字段和材料边界'),
     ('desk.pairs', '对照设计', '设计只改一个条件的提问', 'workbench.commission.design', '题池和计划', '配对问题', '配对数量与单因素约束'),
     ('capture.review', '回答判读', '标注主体、提及与推荐', 'study.review', '待判读原答', '逐答判读', '题号、枚举与原句'),

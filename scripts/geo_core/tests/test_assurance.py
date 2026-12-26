@@ -57,7 +57,7 @@ class DeliveryChecks(TestCase):
         s=self.scoped('研究范围')
         keys=list(iq.MODULES)
         r=iq.build(s,keys,'research-one')
-        r.update(workbenchVersion=qa.REV,notes=[dict(key=k) for k in keys])
+        r.update(workbenchVersion=qa.REV,synthesis={'finding':'跨方向研判'},notes=[dict(key=k) for k in keys])
         blackboard.setup(s)
         rf.archive(s,r)
         qa.register(s,r)

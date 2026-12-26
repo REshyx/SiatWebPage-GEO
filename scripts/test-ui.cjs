@@ -641,6 +641,9 @@ test('V6 report desk gives each title its own brief, price and history',async t=
   await desk.act('dcVolumes');
   assert.equal(sent.at(-1).b.autoResearch,true);
   assert.equal(sent.at(-1).b.calls,6);
+  for(const k of ['recall','roles','evidence','special','strategy'])s.inquiry.modules[k]=[k];
+  redraw();await desk.act('dcVolumes');
+  assert.equal(sent.at(-1).b.calls,17);
 });
 
 

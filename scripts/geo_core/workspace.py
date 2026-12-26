@@ -227,6 +227,8 @@ def authorize(s,b,jobs):
                 step['state']=plan['state']='执行中'
     for j in jobs:
         if s.get('v6'):
+            if routes.research_max(j['kind']):
+                j.update(model=rf.pipe.FLASH,reportMax=True,researchMax=True)
             if s.get('_plan'):j['planId']=s['_plan']
             if j.get('retryOf'):
                 original=next(x for x in originals if x['id']==j['retryOf'])
@@ -680,9 +682,32 @@ def volume_batch(s,queue,anchor):
     return ready[:max(0,3-len(active))]
 
 
-def run_volumes(sid,s,batch):
+DIRECTION_STEPS=('geoPlan','geoVector','geoRerank','geoAnalyse')
+
+
+def direction_batch(s,queue,anchor):
+    if not s.get('v6') or not anchor.get('grant') or anchor.get('book'):return []
+    p=s.get('geoPending',{}).get(anchor.get('run'),{})
+    if p.get('depth')!='deep':return []
+    def same(x):
+        return (x['kind'] in DIRECTION_STEPS and x.get('slot') in p['keys']
+                and not x.get('book') and not x.get('mission')
+                and all(x.get(k)==anchor.get(k) for k in ('grant','run','planId')))
+    active=[x for x in s['cells'] if x['state']=='running']
+    if any(not same(x) for x in active):return []
+    busy={x['slot'] for x in active}
+    ready=[]
+    for x in queue:
+        if not same(x) or x.get('checkpoint') or len(busy)>=6:break
+        if x['slot'] in busy:continue
+        busy.add(x['slot'])
+        if not rf.blocked(s,x):ready.append(x)
+    return ready
+
+
+def run_parallel(sid,s,batch,select):
     anchor=batch[0]
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=6 if select is direction_batch else 3) as pool:
         pending=set()
         while True:
             for job in batch:
@@ -695,7 +720,7 @@ def run_volumes(sid,s,batch):
             with db(True) as c:
                 s=get(c,sid)
                 if s['status'] in ('running','queued') and os.getenv('GEO_V3_EXEC','on')=='on':
-                    batch=volume_batch(s,next_queue(s),anchor)
+                    batch=select(s,next_queue(s),anchor)
                     if batch:dispatch(c,s,batch)
 
 
@@ -802,17 +827,18 @@ def drain(sid):
                     batch=[x for x in candidates if x['qid'] in ids]
                 if j['kind'] in ('pressRead','pressProof'):
                     batch=[x for x in queue if x['kind']==j['kind'] and x.get('press')==j['press']][:3]
-                volumes=volume_batch(s,queue,j) if j['kind'] in rf.pipe.JOBS else []
-                if volumes:
-                    batch=volumes
+                select=direction_batch if j['kind'] in DIRECTION_STEPS and not j.get('book') else volume_batch
+                parallel=select(s,queue,j) if j['kind'] in rf.pipe.JOBS+DIRECTION_STEPS else []
+                if parallel:
+                    batch=parallel
                 elif not s.get('v6') and j['kind'] in ('geoEditor','geoWrite','geoProof','geoTaste') and not j.get('planId'):
                     batch=[x for x in queue if x['kind']==j['kind'] and x['grant']==j['grant']
                            and not rf.blocked(s,x)][:2]
                 if any(x.get('checkpoint') for x in batch):
                     batch=[j]
                 dispatch(c,s,batch)
-            if volumes:
-                run_volumes(sid,s,batch)
+            if parallel:
+                run_parallel(sid,s,batch,select)
             elif rolling_batch:
                 groups=[[(s,x) for x in batch if x['qid']==qid] for qid in ids]
                 rolling.run(groups,lambda:refill(sid,boundary(j)),lambda item:settle(sid,*item))
@@ -910,6 +936,9 @@ _WORKSPACE_HANDLERS = {
 
 def execute(s,j,log):
     k = j['kind']
+    if s.get('v6') and routes.research_max(k):
+        j=dict(j,model=rf.pipe.FLASH,reportMax=True)
+        log.update(reportMax=True,researchMax=True)
     handler = routes.begin(j, log)
     if handler in _MODEL_HANDLERS:
         return _MODEL_HANDLERS[handler].execute(G,s,j,log)

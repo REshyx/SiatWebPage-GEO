@@ -9,6 +9,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
   const check=(k,label,on)=>'<label><input type="checkbox" id="st-'+esc(k)+'" '+(on?'checked':'')+'> '+esc(label)+'</label>';
   const grid=h=>'<div class="dc-grid">'+h+'</div>';
   const row=h=>'<div class="st-row">'+h+'</div>';
+  const analysisCost=(n,level)=>stage().v6?2*n+Number(n>1):level===2?2*n:n?2:0;
   const runs=()=>stage().inquiry.runs.filter(r=>!r.stale);
   const labs=()=>stage().labs.filter(l=>l.started);
   const tier=p=>p<=10?0:p<24?1:2;
@@ -67,7 +68,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     if(!tasks)return '';
     const level=tier(cfg.pages),p=tasks.combine.levels[level],l=tasks.revisit.levels[level],q=tasks.probe.levels[level];
     const use=keys||p.keys;
-    const n=use.length*(level===2?2:0)||(use.length?2:0);
+    const n=analysisCost(use.length,level);
     const previous=s.inquiry.runs[0],stale=previous?.stale;
     const restore=previous?btn('dcRefresh','沿用上次方向与问题'):'';
     const presets=Object.entries(tasks).filter(([,v])=>v.levels[level].preset)
@@ -78,7 +79,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
       note('回答单列为定向观察，复算后可供研究参考，首答统计不变。'):note('先复算已有记录，可按证据缺口拟出补问。');
     return '<details id="dc-work" '+(expanded?'open':'')+'><summary>回到 GEO 研究　'+(stale?'依据已变，建议复算':previous?previous.gaps.length+' 项待核问题':'尚无组合研究')+'</summary>'+
       '<div class="dc-work"><div><b>更新研究或新建组合</b>'+note('按目标页数和证据缺口预选方向。选择一项可单独研究，多项可组合。保留原版本。')+
-      row(presets)+grid(list)+row(btn('dcLocal','复算并保存新版 · 0 次')+btn('dcAnalyse',(level===2?'分方向深研':'联合研判')+' · '+n+' 次'))+
+      row(presets)+grid(list)+row(btn('dcLocal','复算并保存新版 · 0 次')+btn('dcAnalyse',(s.v6?'深研与综合研判':level===2?'分方向深研':'联合研判')+' · '+n+' 次'))+
       row(restore+btn('dcDefaults','按页数重新选择')+btn('tab','查看研究记录',false,'inquiry'))+'</div>'+
       '<div><b>新建复测与核验专项</b>'+note(l.ready?'优先选取有分歧的 '+l.count+' 道题，最多核验 '+l.pages+' 个原页。预演只建立计划，在专项页另行授权。':'专项预演需要三家完整同题首答。')+
       row((l.ready?btn('dcRevisit','预演并转到专项 · 0 次'):'')+btn('tab','自定义专项',false,'special'))+
@@ -128,7 +129,8 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     const r=runs().find(x=>x.id===run);
     if(!r){
       const m=val('dcRetrieval')||'off';
-      return 6+(stage().publicationFlow?.iterationCalls||0)+Number(!!stage().publicationFlow?.vision)+(m==='off'?0:(stage().inquiry.index?.batches||0)+(m==='rerank'?4:2));
+      const n=stage().v6?Object.keys(stage().inquiry.modules).length:1;
+      return 4+analysisCost(n,2)+(stage().publicationFlow?.iterationCalls||0)+Number(!!stage().publicationFlow?.vision)+(m==='off'?0:(stage().inquiry.index?.batches||0)+(n+1)*(m==='rerank'?2:1));
     }
     const books=selectedBooks(),m=val('dcRetrieval')||'off',extra=m==='rerank'?2:m==='off'?0:1;
     const build=extra&&books.some(k=>r.extra[k][m]===extra)?stage().inquiry.index.batches:0;
@@ -161,7 +163,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
       const recent=stage().cells.filter(x=>x.book===book&&x.run===run&&!x.replaced);
       const pending=recent.filter(x=>x.grant===recent.at(-1)?.grant&&x.state==='failed');
       return card(names[book],(r?select+note(r.keys.map(k=>stage().inquiry.modules[k][0]).join('、')+' · '+r.first+' 份首答 · '+r.repeat+' 份复测'):
-        note('将先依据当前主样本完成六方向联合研究。'))+
+        note('六个方向并行深研，全部完成后综合研判。研究使用 DeepSeek Flash Max，共 13 次，另计编制和可选检索。'))+
         row(btn('dcVolumes','生成'+names[book],true)+restore)+
         note('总编先定方案，内容与设计分别执行，审核后由排版引擎交付。缺证事项进入回访。')+
         (pending.length&&r?.briefs?.[book]?note('当前底稿未完成　'+pending.at(-1).error):'')+
@@ -263,8 +265,8 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
         if(e.id.startsWith('st-dcB-'))overrides.books=selectedBooks();
         if(e.id.startsWith('st-dcK-')){
           keys=Object.keys(stage().inquiry.modules).filter(k=>el('dcK-'+k)?.checked);
-          const n=keys.length?(tier(cfg.pages)===2?2*keys.length:2):0;
-          document.querySelector('[data-act="dcAnalyse"]').textContent=(tier(cfg.pages)===2?'分方向深研':'联合研判')+' · '+n+' 次';
+          const n=analysisCost(keys.length,tier(cfg.pages));
+          document.querySelector('[data-act="dcAnalyse"]').textContent=(stage().v6?'深研与综合研判':tier(cfg.pages)===2?'分方向深研':'联合研判')+' · '+n+' 次';
         }
         if(e===el('dcGap'))el('dcText').value=stage().researchTasks.probe.levels[tier(cfg.pages)].items[Number(e.value)]?.text||'';
         if(e===el('dcLab')){lab=e.value;redraw();}
@@ -321,7 +323,7 @@ window.GeoDelivery=function({stage,esc,btn,card,note,opt,area,tag,links,send,go,
     if(a==='dcLocal'||a==='dcAnalyse'){
       const selected=keys||tasks.combine.levels[level].keys;
       if(!selected.length)throw Error('请至少选一项研究');
-      task={module:'combine',keys:selected,mode:a==='dcLocal'?'local':'analyse',calls:a==='dcLocal'?0:level===2?2*selected.length:2};
+      task={module:'combine',keys:selected,mode:a==='dcLocal'?'local':'analyse',calls:a==='dcLocal'?0:analysisCost(selected.length,level)};
     }else if(a==='dcProbe'){
       const q=tasks.probe.levels[level],i=Number(val('dcGap'));
       task={module:'probe',gap:q.items[i]?.gap??-1,run:q.run,text:val('dcText'),model:val('dcModel'),calls:1};

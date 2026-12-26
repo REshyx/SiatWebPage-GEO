@@ -45,7 +45,6 @@ def brief(w,s,plan,selected):
     checked(local.get('_scope',{}).get('id')==selected['id'],'请重新选择研究范围')
     from ..reports import assurance
     run=assurance.choose(local)
-    split=bool(not run and local.get('fieldChecks') and (plan.get('commission') or {}).get('cap',0)>=100)
     with w.db() as c:
         idx=vl.status(c,w.G,local) if vl.default(w.G,local)=='rerank' else {}
     mode='off' if idx.get('warning') or re.search('本地检索|不重排',plan['goal']) else idx.get('default','off')
@@ -55,8 +54,8 @@ def brief(w,s,plan,selected):
     else:models=s['models']
     books=plan['books']
     rid=run['id'] if run else ''
-    units=2 if split else 1
-    jobs=0 if run else 2*units
+    units=len(inquiry.MODULES)
+    jobs=0 if run else flow.deep_cost(units)
     from ..reports import report_pipeline as pipe
     opts=pipe.options(w.G,local)
     flash=opts['creative']
@@ -72,7 +71,7 @@ def brief(w,s,plan,selected):
     pages=re.search(r'(\d{1,2})\s*页',plan['goal'])
     target=re.search(r'图解页(?:占比|目标)?\s*(\d+)\s*[%％]',plan['goal'])
     share=int(target[1]) if target else s.get('bookSettings',{}).get(books[0],{}).get('chartShare',25)
-    return dict(chartShare=share,perBookShare=not target,action='deliveryBuild',kind='volumes',books=books,autoResearch=not bool(run),run=rid,visualReview=visual,workbenchStudy=True,crossCheck=split,
+    return dict(chartShare=share,perBookShare=not target,action='deliveryBuild',kind='volumes',books=books,autoResearch=not bool(run),run=rid,visualReview=visual,workbenchStudy=True,depth='deep',
                 focus=plan['goal'][:300],pages=max(6,min(60,int(pages[1]))) if pages else (plan.get('commission') or {}).get('pages',22),
                 confirmed=True,writer=flash or models[0],judge=flash or models[min(1,len(models)-1)],retrieval=mode,
                 evidenceSeal=selected['id'],basis=inquiry.fingerprint(local),calls=price,

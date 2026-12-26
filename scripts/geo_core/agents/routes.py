@@ -35,6 +35,7 @@ def bindings():
         ('flow', 'research.judge', 'geoJudge'),
         ('flow', 'research.plan', 'geoPlan'),
         ('flow', 'research.analyse', 'geoAnalyse'),
+        ('flow', 'research.synthesis', 'geoSynthesis'),
         ('standard', 'standard.questions', 'stdQuestions'),
         ('standard', 'standard.writer', 'stdChapter stdSynthesis'),
         ('standard', 'standard.audit', 'stdAudit'),
@@ -77,6 +78,12 @@ def identity(role):
     return dict(REFERENCES[role])
 
 
+def research_max(kind):
+    binding=JOBS.get(kind)
+    role=binding.role if binding else ''
+    return bool(role and (role.startswith('research.') or role in ('lab.interpret','lab.next','lab.verify')))
+
+
 def begin(job, log):
     """Bind an attempt without changing the queued job, its grant or any signed input."""
     binding = JOBS.get(job['kind'])
@@ -86,7 +93,7 @@ def begin(job, log):
         ref = identity(binding.role)
         if job.get('model'):
             log['agentModel'] = job['model']
-        if job['kind'] in ('geoPlan', 'geoAnalyse'):
+        if job['kind'] in ('geoPlan', 'geoAnalyse', 'geoSynthesis'):
             ref['directions'] = [identity('direction.' + key) for key in job.get('keys', ())
                                  if key in catalog.DIRECTIONS]
         log['agent'] = ref

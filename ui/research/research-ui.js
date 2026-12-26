@@ -29,7 +29,8 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
           btn('geoAction','登记行动',false,i)+'</details>':'')+'</details>';
     }).join('');
   }
-  const depthMenu=id=>menu(id,'研判范围',opt('joint','联合研判 · 共享索引和取证，合计 2 次')+opt('deep','分方向深研 · 每个方向独立取证和分析，各 2 次'));
+  const extraReview=n=>Number(!!stage().v6&&n>1);
+  const depthMenu=id=>stage().v6?note('DeepSeek Flash · Thinking Max。每个方向独立取证与研判，各 2 次。多方向完成后再综合研判 1 次。'):menu(id,'研判范围',opt('joint','联合研判 · 共享索引和取证，合计 2 次')+opt('deep','分方向深研 · 每个方向独立取证和分析，各 2 次'));
   function coverage(c){
     if(!c)return '';
     const names=stage().inquiry.modules;
@@ -122,7 +123,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     const s=stage(),info=s.inquiry;
     if(!info)return note('请刷新页面以加载研究组件。');
     if(owner!==s.id){owner=s.id;if(!info.runs.some(r=>r.id===selected))selected='';}
-    const r=current(),online=s.mode==='live',failed=s.cells.filter(x=>x.grant===s.taskId&&!x.book&&x.kind.startsWith('geo')&&x.state==='failed');
+    const ev=sources(),r=current(),online=s.mode==='live',failed=s.cells.filter(x=>x.grant===s.taskId&&!x.book&&x.kind.startsWith('geo')&&x.state==='failed');
     const first=Object.values(s.answers).filter(x=>x.kind==='collect').length;
     if(!first)return card('先取得一组可追溯的首答',note('已有问句可直接采集。真实用户记录和企业资料可以后续补充。')+btn('tab','进入事实采集',true,'sample'));
     let h=failed.length?card('未完成 · '+failed.length+' 项',note([...new Set(failed.map(j=>j.error))].join(' · '))+note('标注保留已完成部分。重新运行只补缺项。')):'';
@@ -132,7 +133,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
       '<div id="iq-snapshot-preview" aria-live="polite"></div>'+btn('tab','回看快照',false,'monitor')+btn('tab','进入专项研究',false,'special'));
     if(!['queued','running'].includes(s.status))for(const x of info.resume||[])h+=card('继续未完成的研究',note(x.at+' · '+(x.focus||x.keys.map(k=>info.modules[k][0]).join('、')))+btn('geoResume','仅继续未完成部分 · '+x.cost+' 次',false,x.run));
     if(info.references?.length)h+=card('研究依据',menu('iqReference','引用已采用策略、单项研究版本或人工意见',opt('','独立取证')+info.references.map(x=>opt(x.id,x.title+' · '+x.id.slice(-5))).join(''))+'<div id="iq-group"></div>'+note('保留原始全量统计。选中后会把相应版本作为研究、总编的参考材料，单列题仅影响探索对照。'));
-    h+=card('组合研究模块',note('单选可独立研究，多选可联合研判或分方向深研。复测、盲审和原页核验在专项研究中执行。')+btn('tab','打开专项研究',false,'special')+note(first+' 份首答 · '+info.pending+' 份首答或复测可补标。按本次决策选方向，程序会先核算事实与样本范围。')+
+    h+=card('组合研究模块',note('单选独立研究，多选并行深研后综合研判。复测、盲审和原页核验在专项研究中执行。')+btn('tab','打开专项研究',false,'special')+note(first+' 份首答 · '+info.pending+' 份首答或复测可补标。按本次决策选方向，程序会先核算事实与样本范围。')+
       '<div class="iq-grid">'+Object.entries(info.modules).map(([k,[name,type,desc]])=>tick('iqK'+k,name+' · '+type,desc)).join('')+'</div>'+
       field('iqFocus','希望解决的问题（选填）')+
       menu('iqMode','执行方式',opt('local','程序复算 · 不调用模型')+(online?opt('analyse','复算并研判 · 沿用已有标注',defaultSearch()!=='off')+opt('review','先补标，再复算并研判') :''))+
@@ -146,6 +147,9 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
         (r.reference?.decision?note(r.reference.decision.status+' · '+r.reference.decision.reason):'')+
         (r.reference?.scope?.exploratory?note('探索口径 · 未点名选购全名出现 '+r.reference.scope.exploratory.choice.full+' / '+r.reference.scope.exploratory.choice.total+'，不改写以下全量表格。'):'')+
         (r.snapshot?note('已参考快照 · '+r.snapshot.title+' / '+r.snapshot.id.slice(-4)+' · 未点名选购全名出现 '+r.snapshot.fullName+' / '+r.snapshot.openChoice+' · 有可定位引用 '+r.snapshot.cited+' / '+r.snapshot.valid):'')+
+        (r.synthesis?'<details class="iq-result" open><summary>综合研判 · DeepSeek Flash Max</summary>'+
+          '<p>'+esc(r.synthesis.finding)+'</p><p><b>反证与限制　</b>'+esc(r.synthesis.counter)+'</p><p><b>优先验证　</b>'+esc(r.synthesis.action)+'</p>'+
+          Object.entries(r.synthesis.refs).map(([k,refs])=>'<div>'+esc(info.modules[k][0])+'　'+refs.map(c=>ev[c]?btn('stdEvidence',c,false,ev[c].id):esc(c)).join('')+'</div>').join('')+'</details>':'')+
         (r.coverage||[]).map(coverage).join('')+findings(r)+btn('geoCopy','沿用这组方向与问题'));
       if(!r.stale&&online)h+=btn('dcUseRun','带到交付中心',false,r.id);
       if(!r.stale){
@@ -162,24 +166,24 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
   function plan(){
     const info=stage().inquiry,keys=pick(info.modules,'iqK'),mode=val('iqMode');
     const batches=mode==='review'&&keys.some(x=>info.judgeKeys.includes(x))?Math.ceil(info.pending/info.batch):0;
-    const depth=val('iqDepth')||'joint';
+    const depth=stage().v6?'deep':val('iqDepth')||'joint';
     const retrieval=mode==='local'?'off':retrievalChoice('iqRetrieval');
-    return {keys,mode,depth,retrieval,reference:val('iqReference'),referenceGroup:val('iqGroup'),snapshot:val('iqFrame'),focus:val('iqFocus'),calls:mode==='local'?0:batches+(depth==='deep'?keys.length:1)*(2+extra(retrieval))+indexing(retrieval)};
+    return {keys,mode,depth,retrieval,reference:val('iqReference'),referenceGroup:val('iqGroup'),snapshot:val('iqFrame'),focus:val('iqFocus'),calls:mode==='local'?0:batches+extraReview(keys.length)+(depth==='deep'?keys.length:1)*(2+extra(retrieval))+indexing(retrieval)};
   }
   function preset(){
     const items=Object.entries(stage().inquiry.modules);
     return '<details id="iq-preset"><summary>调整研究方向和标注方式</summary>'+
       items.map(([k,[title]])=>tick('iqStd'+k,title)).join('')+
       menu('iqStdMode','角色标注',opt('review','按所选方向补标')+opt('analyse','只用已有标注，未标注时不判断推荐率'))+
-      depthMenu('iqStdDepth')+retrievalMenu('iqStdRetrieval')+field('iqStdFocus','研究问题（选填）')+note('采集、复测共 144 次，联合研判 2 次或分方向各 2 次，双册编制共 '+(stage().publicationFlow?.vision?10+2*(stage().publicationFlow.iterationCalls||0):8)+' 次。补标最多 24 次。')+'</details>';
+      depthMenu('iqStdDepth')+retrievalMenu('iqStdRetrieval')+field('iqStdFocus','研究问题（选填）')+note('采集、复测共 144 次，研究次数按所选方向计算，双册编制共 '+(stage().publicationFlow?.vision?10+2*(stage().publicationFlow.iterationCalls||0):8)+' 次。补标最多 24 次。')+'</details>';
   }
   function launch(){
     const info=stage().inquiry,keys=pick(info.modules,'iqStd'),mode=val('iqStdMode');
     const needs=keys.some(k=>info.judgeKeys.includes(k))&&mode==='review';
-    const depth=val('iqStdDepth')||'joint';
+    const depth=stage().v6?'deep':val('iqStdDepth')||'joint';
     const retrieval=retrievalChoice('iqStdRetrieval'),units=depth==='deep'?keys.length:1;
     const reserve=retrieval==='off'?0:info.index.reserve;
-    return {keys,mode,depth,retrieval,focus:val('iqStdFocus'),calls:144+(stage().publicationFlow?.vision?10+2*(stage().publicationFlow.iterationCalls||0):8)+2*units+(needs?Math.ceil(144/info.batch):0)+reserve+extra(retrieval)*(units+2)};
+    return {keys,mode,depth,retrieval,focus:val('iqStdFocus'),calls:144+(stage().publicationFlow?.vision?10+2*(stage().publicationFlow.iterationCalls||0):8)+2*units+extraReview(keys.length)+(needs?Math.ceil(144/info.batch):0)+reserve+extra(retrieval)*(units+2)};
   }
   function update(){
     const settings=document.getElementById('iq-preset');
@@ -217,7 +221,7 @@ window.GeoResearch=({stage,esc,card,tag,btn,note,opt,field,area,short,val,send,r
     if(hint)hint.textContent=p.mode!=='review'&&p.keys.some(k=>info.judgeKeys.includes(k))?
       '有 '+info.pending+' 份回答待标注。语义检索不会判定推荐角色。需要计算推荐率或对照竞品时，可选“先补标，再复算并研判”。':'';
     const remaining=stage().callLimit-stage().cells.filter(x=>!x.local&&(x.attempt||x.state==='queued')).length;
-    document.getElementById('iq-cost').textContent=p.keys.length+' 个方向　'+(p.calls?'补标 '+(p.calls-n-vl-build)+' 次，取证和分析 '+n+' 次，补齐索引 '+build+' 次，语义增强 '+vl+' 次。':'只计算已有记录。')+' 不自动补采或访问网页。当前项目剩余 '+Math.max(0,remaining)+' 次。';
+    document.getElementById('iq-cost').textContent=p.keys.length+' 个方向　'+(p.calls?'补标 '+(p.calls-n-vl-build-extraReview(p.keys.length))+' 次，取证和分析 '+n+' 次，综合研判 '+extraReview(p.keys.length)+' 次，补齐索引 '+build+' 次，语义增强 '+vl+' 次。':'只计算已有记录。')+' 不自动补采或访问网页。'+(stage().v6?'本阶段请求上限 '+stage().callLimit+' 次。':'当前项目剩余 '+Math.max(0,remaining)+' 次。');
     button('geoRun').textContent='运行研究 · '+p.calls+' 次';
   }
   async function act(a,k){
