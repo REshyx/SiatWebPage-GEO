@@ -130,7 +130,7 @@
     if(!dialog.querySelector('#st-scroll'))return;
     for(const el of dialog.querySelectorAll('#st-scroll [id]'))if(!filesPanel.contains(el)&&!el.closest('#dc-brief')&&!/^st-(dc|press)/.test(el.id)&&el.matches('input:not([type=file]),textarea,select'))draft[tab+el.id]=el.type==='checkbox'?el.checked:el.value;
   }
-  const mission=window.ResearchCard({esc,short,path,send,stage:()=>s,error:()=>lastError,leave,
+  const mission=window.ResearchCard({esc,short,path,send,tasks,stage:()=>s,error:()=>lastError,leave,
     async openEdition(id){
       reveal();delivery.choose('edition');switchTab('editions');await editions.action('edOpen',id);await refresh();
     }});
@@ -153,7 +153,7 @@
       mission.draw();
       if(lastStage!==stage){lastStage=stage;document.dispatchEvent(new CustomEvent('geo-context'));}
       if(dialog.open)render();
-      if(live())timer=setTimeout(refresh,3000);
+      if(live()||s?.plans?.some(window.ResearchCard.advancing))timer=setTimeout(refresh,3000);
     }catch(e){
       if(id!==sequence)return;
       GeoOverview.offline();
@@ -960,7 +960,7 @@
         studio.reset();stage=wanted;if(['pool','sample','answer','recall','behavior'].includes(e.detail?.target))tab=e.detail.target;else if(!tab||tab==='create')tab='scope';detail=null;lastError='';s=result.stage;data=result;lastStage=stage;
         GeoHome.draw(s,project,data);document.dispatchEvent(new CustomEvent('geo-context'));
         if(dialog.open)render(true);
-        if(live())timer=setTimeout(refresh,3000);
+        if(live()||s?.plans?.some(window.ResearchCard.advancing))timer=setTimeout(refresh,3000);
       }).catch(err=>{if($('st-alert'))$('st-alert').textContent=err.message;else alert(err.message);e.target.value=stage;}).finally(()=>{pending=false;});
     }
   });

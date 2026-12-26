@@ -672,3 +672,25 @@ test('Research log keeps old records and renders the role saved on the attempt',
   assert.doesNotMatch(log.textContent,/undefined/);
   assert.equal(sent.length,0);
 });
+
+test('The automatic handoff keeps polling and never prompts for a duplicate order',t=>{
+  const w=page(t);
+  w.eval(read('mission.js'));
+  const p={chat:'A',id:'P',goal:'生成双册',state:'待确认',index:1,mandate:{actor:'tester'},
+    steps:[{title:'采集',state:'完成'},{title:'成书',state:'待确认'}],
+    commission:{models:['ds'],books:['insight','strategy'],pages:25,cap:200,retries:8}};
+  const stage={v6:true,plans:[p],cells:[],attachments:[],brand:'示例',profileRev:2,manifests:[],status:'done'};
+  const card=w.ResearchCard({stage:()=>stage,esc:String,short:String,error:()=>'',tasks:{geoWrite:'撰写分册'}});
+  const txt=()=>w.document.querySelector('#mission-card').textContent;
+  card.draw(true,'A');
+  assert.equal(w.ResearchCard.advancing(p),true);
+  assert.match(txt(),/正在进入下一步/);
+  assert.doesNotMatch(txt(),/重新提交|确认全程/);
+  p.state='执行中';p.progress={done:1,total:3};
+  stage.cells.push({state:'running',planId:'P',book:'strategy',kind:'geoWrite'});
+  card.draw();assert.match(txt(),/总体策略 · 撰写分册 1 \/ 3/);
+  stage.status='paused';card.draw();assert.match(txt(),/已暂停/);
+  delete p.mandate;p.state='待确认';p.index=0;delete p.progress;card.draw();
+  assert.equal(w.ResearchCard.advancing(p),false);
+  assert.match(txt(),/重新提交/);
+});
