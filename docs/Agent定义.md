@@ -2,6 +2,35 @@
 
 [源码导航](源码导航.md) · [模块依赖](模块依赖.md) · [角色定义图](GEO-ARCH-05.svg) · [双册协作流程图](GEO-ARCH-06.svg) · [统一架构草案](GEO-ARCH-04.svg)
 
+<details>
+<summary>设计 Agent 的 12 个字段 · 展开查看可复制的 XML</summary>
+
+这是 `reports.design` 的字段示例。线上用 Python 的 `AgentSpec` 定义角色，XML 仅用于阅读。前三个字段写在起始标签中，列表使用 `item` 表示各项。
+
+```xml
+<AgentSpec id="reports.design" name="设计" version="1">
+  <responsibility>
+    设计封面和图表，看样、修订并比较版本
+  </responsibility>
+  <model>创作模型或主笔</model>
+  <prompt>design.vector_plate + design.design_loop</prompt>
+  <context>总编简述、观测和校样</context>
+  <memory>仅使用本次授权范围内的输入</memory>
+  <skills/>
+  <tools>
+    <item>vector_plate</item>
+    <item>generative</item>
+    <item>proof</item>
+  </tools>
+  <output>图层方案、修订或选择</output>
+  <evaluation>几何边界、数据标记、校样比较</evaluation>
+</AgentSpec>
+```
+
+`prompt` 保存角色目录登记的指令入口。当前默认白皮书的 `geoArt` 由 `reports.report_pipeline.Design.run` 转到 `design.study_art`。任务绑定和实际调用记录另存，协作图中的 17 次请求对应当时启用设计回看的那次实测。
+
+</details>
+
 ## 查一条记录
 
 打开项目的 **研究工具 → 研究记录**。在授权与用量列表中，带角色记录的新请求显示角色名和版本。读到“设计 v1”时，结合原来的任务名区分首次出图、修改和方案比较。旧项目保留原样，不用当前定义反推历史身份。

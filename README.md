@@ -28,11 +28,11 @@
 先看[一个 Agent 是怎样定义的](docs/GEO-ARCH-05.svg)，再看[双册协作的 17 次调用](docs/GEO-ARCH-06.svg)。业务全貌见[提问与采集](docs/GEO-ARCH-03.svg)和[报告交付](docs/GEO-ARCH-02.svg)。
 
 <details>
-<summary>Agent 定义 · 以设计角色为例，了解职责、输入、工具、产出与验收</summary>
+<summary>Agent 定义 · 用 XML 对照设计角色的 12 个字段与中文说明</summary>
 
-![设计 Agent 的角色定义，以及封面初稿、全书设计和校样比选三种任务](docs/GEO-ARCH-05.svg)
+![设计 Agent 的 XML 结构、字段说明与当前白皮书设计入口](docs/GEO-ARCH-05.svg)
 
-[角色定义与运行记录](docs/Agent定义.md) · [早期统一架构草案](docs/GEO-ARCH-04.svg)
+[查看可复制的 XML 与运行记录说明](docs/Agent定义.md) · [早期统一架构草案](docs/GEO-ARCH-04.svg)
 
 </details>
 
