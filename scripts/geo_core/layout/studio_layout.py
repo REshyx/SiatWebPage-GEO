@@ -224,6 +224,9 @@ def excerpt(s,record):
 def chapter(b,s,row,tag,i,show):
     from ..design import evidence_figure
     d=b.d
+    if 'pagePlans' in d:
+        from . import free_page
+        if free_page.place(b,row,tag):return
     refs=[d['records'][c] for c in row['refs']]
     lead=refs[0]
     headline=row['title']
@@ -713,7 +716,9 @@ def render(s,r,book,draft,preview=None):
     from ..design import whitepaper
     d=vg.scene(s,art,book=='strategy')
     d['views']=art.get('views',{})
-    if d['views']:
+    if 'pagePlans' in art:
+        d.update(pagePlans=art['pagePlans'],pageProofs={},sheetOps={})
+    if d['views'] or 'pagePlans' in d:
         from ..design import evidence_figure
         evidence_figure.positions(s,d)
     d['region']=s.get('region','')
@@ -780,7 +785,9 @@ def render(s,r,book,draft,preview=None):
                 chart_page(b,r,k)
                 shown.add(k)
             size=sum(len(row[k]) for k in ('body','contrast','next'))
+            start=len(b.pages)
             chapter(b,local,row,tags[row['key']],i,size<710)
+            if 'pagePlans' in d:d['sheetOps'][k]=b.pages[start][1]
         if not d['plan']:roadmap(b,text)
         field_layout.pilot(b,text)
         if strategy:sp.acceptance(b,s,text)
@@ -791,6 +798,10 @@ def render(s,r,book,draft,preview=None):
     from . import preflight
     html,pdf=f.publish(compose)
     html,pdf,visual=preflight.publish(b,pdf,html)
+    if 'pagePlans' in d:
+        for k,ops in d.pop('sheetOps').items():
+            d['pageProofs'][k]['page']=next(i for i,(_,items) in enumerate(b.pages,1) if items is ops)
+        visual['pageProofs']=d['pageProofs']
     evidence=assurance.status(s)
     pins=list(dict.fromkeys([r['id']]+[v['id'] for v in r.get('adopted',{}).values()]+
         ([(r.get('reference') or {}).get('id')] if r.get('reference') else [])))

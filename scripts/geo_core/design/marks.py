@@ -14,12 +14,12 @@ ARITY={'dot':3,'ring':4,'arc':6,'trace':3,'path':3,'curve':9,'rect':4,'line':5}
 HEX=re.compile('[0-9A-Fa-f]{6}')
 
 
-def number(v):
-    checked(type(v) in (int,float) and abs(v)<=100000,'坐标越界')
+def number(v,limit=100000):
+    checked(type(v) in (int,float) and abs(v)<=limit,'坐标越界')
     return v
 
 
-def expression(raw,functions=None):
+def expression(raw,functions=None,*,intermediate=100000):
     if type(raw)!=str:
         val=number(raw)
         return lambda _:val
@@ -36,11 +36,11 @@ def expression(raw,functions=None):
             return lambda d:-fn(d)
         if type(node)==ast.BinOp and type(node.op) in OPS:
             a,b,op=visit(node.left),visit(node.right),OPS[type(node.op)]
-            return lambda d:number(op(a(d),b(d)))
+            return lambda d:number(op(a(d),b(d)),intermediate)
         if type(node)==ast.Call and type(node.func)==ast.Name and not node.keywords:
             fn=(functions or FUNCTIONS)[node.func.id]
             args=[visit(v) for v in node.args]
-            return lambda d:number(fn(*(arg(d) for arg in args)))
+            return lambda d:number(fn(*(arg(d) for arg in args)),intermediate)
         raise ValueError('不支持该计算')
     return visit(tree.body)
 

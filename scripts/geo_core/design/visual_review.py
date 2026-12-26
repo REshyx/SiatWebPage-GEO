@@ -200,6 +200,8 @@ def page_checks(book,visual,critic,style):
         contrast_min=min(label_contrast(ops),default=21)
         chars=sum(len(x[3]) for x in body)
         flags=[]
+        if any(x.get('page')==i and not x.get('designed') for x in visual.get('pageProofs',{}).values()):
+            flags.append('整页稿未通过，沿用原排法')
         if i in visual['sparse']:flags.append('检查留白')
         if contrast_min<3.0:flags.append('检查弱对比')
         if chars>1350:flags.append('正文偏密')

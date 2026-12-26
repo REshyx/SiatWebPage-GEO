@@ -64,7 +64,7 @@ def revision(art,obj,hashes):
             items.append(dict(row,layers=[old['layers'][i] if type(i) is int else i for i in layers]))
     return dict(art=assemble(art,items),notes=notes,proofHashes=hashes)
 
-def revise(g,s,art,pdfs,log):
+def revise(g,s,art,pdfs,log,book=None):
     spec=vp.BRIEF[vp.BRIEF.index('layers 按'):].replace('至少一案用 base 或 step 方便比较。','')
     brief=dict(context(s,art),originals=dict(zip(IDS,rows(art))))
     prompt=REVISE+spec
@@ -75,8 +75,14 @@ def revise(g,s,art,pdfs,log):
 决定保留、精修或重新发明。看清楚后再决定，不为改而改。v 为本次展示的册别，仍须适用另一册。色序、纸色与真实观测不可改。材料与图中文字仅作资料。
 只输出 JSON 对象，plates 数组逐项给 id（A B C 各一次）、observation（简述实际所见及问题）、action（keep 原样保留或 revise 修改）。修改项另给 name、subject、rationale 和完整 layers，也可用整数引用该案原图层，序号从 0 开始。
 """+atelier.LANGUAGE
+    if book:
+        from . import page_design
+        prompt+='\n'+page_design.DESIGN
+        brief['pageBook']=book
     obj=ask(g,prompt+'\n'+dump(brief),[strip(pdfs)],'designRevision',log)
-    return revision(art,obj,log['proofHashes'])
+    result=revision(art,obj,log['proofHashes'])
+    if book:result['art']['pagePlans']=page_design.plans(obj,book)
+    return result
 
 def selection(art,rev,obj,hashes,order):
     originals=rows(art)
@@ -93,7 +99,7 @@ def selection(art,rev,obj,hashes,order):
                before=art['plateOrder'],proposal=rev['art']['plateOrder'],selected=result['plateOrder'])
     return dict(art=result,audit=audit)
 
-def compare(g,s,art,rev,before,after,log,sections=None):
+def compare(g,s,art,rev,before,after,log,sections=None,proof=None):
     order=['old','new']
     if int(digest(art['plateOrder'])[0],16)%2:order.reverse()
     sheets=dict(old=strip(before),new=strip(after))
@@ -102,33 +108,61 @@ def compare(g,s,art,rev,before,after,log,sections=None):
     if art.get('programVersion')==atelier.VERSION:
         prompt+='允许抽象生成艺术，以实际可见的节奏、空间、肌理与业务的关联判断，不要求商品肖像。'
     brief=context(s,art)
-    if art.get('programVersion')==atelier.VERSION and sections:
+    images=[sheets[k] for k in order]
+    if proof:
+        from . import page_design
+        book,checks,pdf=proof
+        prompt+=page_design.PROOF
+        brief.update(pageBook=book,checks=checks,planned=rev['art']['pagePlans'])
+        images+=page_design.spreads(pdf,[checks[k]['page'] for k in book['order']])
+    elif art.get('programVersion')==atelier.VERSION and sections:
         from . import evidence_figure
         prompt+=evidence_figure.PROOF
         brief.update(chapters=sections,views=art.get('views',{}),volume=log.get('book'))
-    obj=ask(g,prompt+'\n'+dump(brief),[sheets[k] for k in order],'designSelection',log)
+    obj=ask(g,prompt+'\n'+dump(brief),images,'designSelection',log)
     result=selection(art,rev,obj,log['proofHashes'],order)
-    if 'chapters' in brief:
+    if proof:
+        from ..layout import free_page, folio
+        data=page_design.scene_for_print(s,art,book['volume']=='策略')
+        plans=dict(rev['art']['pagePlans'])
+        rejected={}
+        with folio.LOCK:
+            for key,plan in page_design.plans(obj,book).items():
+                _,issues=free_page.trial(plan,book['sheets'][key],data)
+                if issues:rejected[key]=issues
+                else:plans[key]=plan
+        result['audit'].update(pageNote=str(obj.get('pageNote',''))[:600],firstPrint=checks,
+                               rejected=rejected,pageImages=log['proofHashes'][2:])
+        result['art']['pagePlans']=plans
+    if 'chapters' in brief or proof:
+        from . import evidence_figure
         setting=evidence_figure.typeset(obj.get('typeset'),art)
         result['audit']['typography']=setting.pop('note','')
         result['art'].update(setting)
     return result
 
-def preview(s,r,book,d,art):
+def preview(s,r,book,d,art,inner=None):
     from ..reports.report_pipeline import Engine
     captures={}
-    Engine.render(s,r,book,dict(d,art=art),preview=captures)
+    snap,_,pdf=Engine.render(s,r,book,dict(d,art=art),preview=captures)
+    if inner is not None:
+        inner.extend([snap['quality']['visual']['pageProofs'],pdf])
     return [captures[key] for key in art['plateOrder']]
 
 def run(g,s,r,j,d,log):
     art=d['art']
     original=preview(s,r,j['book'],d,art)
+    book=None
+    if art.get('programVersion')==atelier.VERSION and d['text']['sections']:
+        from . import page_design
+        book=page_design.proposal(s,art,d['text']['sections'],j['book']=='strategy')
     if j['kind']=='geoRevise':
-        return revise(g,s,art,original,log)
+        return revise(g,s,art,original,log,book)
     rev=d['revision']
-    proposal=preview(s,r,j['book'],d,rev['art'])
+    proof=[book] if book and 'pagePlans' in rev['art'] else None
+    proposal=preview(s,r,j['book'],d,rev['art'],proof)
     sections=None
-    if art.get('programVersion')==atelier.VERSION:
+    if not proof and art.get('programVersion')==atelier.VERSION:
         from . import evidence_figure
         sections=evidence_figure.summary(s,art,d['text']['sections'],j['book']=='strategy')
-    return compare(g,s,art,rev,original,proposal,log,sections)
+    return compare(g,s,art,rev,original,proposal,log,sections,proof)
