@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-     width="1120" height="986" viewBox="0 0 1120 986" role="img"
+     width="1120" height="893" viewBox="0 0 1120 893" role="img"
      aria-labelledby="geo-heading geo-detail" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
-  <title id="geo-heading">GEO-ARCH-05｜Agent 定义、任务绑定与执行记录</title>
+  <title id="geo-heading">GEO-ARCH-05｜一个 Agent 是怎样定义的？</title>
   <desc id="geo-detail">
-    角色目录与任务队列是两套统计。线上 61 项 AgentSpec 由稳定编号、名称、版本、职责、模型策略、提示词入口、技能、工具、上下文、记忆范围、输出及验收定义。定义摘要标识静态内容，实际提示按本次授权输入组装。
-    工作台主答可直接使用获准工具并邀请协作者。项目队列按任务类型选择执行模块，82 种 Binding 中有 61 种绑定到 47 个不同角色，另有 15 种程序工具和 6 种平台观测。部分角色没有独立的项目队列任务。
-    服务端按授权与依赖执行任务。设计角色 reports.design 绑定出图 geoArt、改稿 geoRevise 和选稿 geoCompare。印制 geoPrint 归程序工具。联合研究可以在一次调用中携带多项方向职责。模型路由、请求与定义分开记录。
-    项目运行记录保存角色标识和各次尝试。遇到问题可核对失败位置，在授权内重试，旧尝试仍可回查。蓝色表示定义的使用与执行，橙色表示查错和重试。
+    Agent 是系统里承担一项职责的角色，角色定义与一次实际调用分开。GEO 用 AgentSpec 记录角色编号、名称、版本、职责、模型策略、提示词入口、技能、工具、上下文、记忆范围、输出和验收条件。
+    以设计角色 reports.design 第 1 版为例。角色根据总编简述、授权观测与校样设计封面和图表，并修改、选择方案。模型按配置选择创作模型或主笔。指令来自 design.vector_plate 和 design.design_loop。该角色未单独登记技能包，工具为 vector_plate、generative、proof。
+    设计对应三种任务，即封面初稿 geoArt、全书设计 geoRevise 和校样比选 geoCompare。程序排印 geoPrint 是工具任务。角色可重复使用，任务类型、模型与调用次数分开统计。
+    线上 61 项角色定义中，47 个角色直接绑定项目队列。82 种任务中有 61 种角色任务、15 种工具任务及 6 种观测任务。具体实例的分工与调用依赖见 GEO-ARCH-06。
   </desc>
   <defs>
     <style>
@@ -40,6 +40,23 @@
       .orange { stroke:#efd1b4; fill:none }
       .code { font:600 15px 'Consolas',monospace; fill:#125d9f }
       .stamp { font-size:14px; fill:#536d85 }
+      .navy { fill:#113c62 }
+      .outline { fill:#f8fbff; stroke:#97b7d4; stroke-dasharray:5 4 }
+      .pale { stroke:#507a9f; fill:none }
+      .orange { stroke:#efd1b4; fill:none }
+      .code { font:600 15px 'Consolas',monospace; fill:#125d9f }
+      .stamp { font-size:14px; fill:#536d85 }
+      .hero { font-size:26px; font-weight:700; fill:white }
+      .lead { font-size:18px; fill:#294e70 }
+      .sub { font-size:16px; fill:#cce6ff }
+      .tag { font:600 16px 'Consolas',monospace; fill:#badfff }
+      .count { font:700 16px 'Consolas',monospace; fill:white }
+      .time { font:500 15px 'Consolas',monospace; fill:#4c6881 }
+      .scroll { fill:#f5faff; stroke:#b4d2eb; stroke-width:1.3 }
+      .step { fill:white; stroke:#9fc3e1; stroke-width:1.3 }
+      .key { font-size:19px; font-weight:700; fill:#153e62 }
+      .retry { fill:#fff6ec; stroke:#df975e; stroke-width:1.4 }
+      .band { fill:#e4f2ff }
     </style>
     <marker id="geo-tip" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M1 1 11 6 1 11Z" fill="#2079bf"/>
@@ -47,19 +64,42 @@
     <marker id="geo-back" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M1 1 11 6 1 11Z" fill="#d56a21"/>
     </marker>
-    <g id="geo-data" class="art" stroke="#2a6eae">
-      <g stroke="#2a6eae">
-        <path d="M4 13V49A32 10 0 0 0 68 49V13Z" fill="#daedff"/>
-        <path d="M4 25V37A32 10 0 0 0 68 37V25A32 10 0 0 1 4 25Z" fill="#f1f8ff"/>
-        <ellipse cx="36" cy="13" rx="32" ry="10" fill="#ffffff"/>
-        <ellipse cx="36" cy="13" rx="22" ry="5.7" fill="#daedff" stroke="none"/>
-        <path d="M12 25 17 27M12 37 17 39M12 49 17 51" stroke-width="2.2"/>
+    <g id="geo-compare">
+      <path d="M3 35H37M6 30V16H12V30ZM17 30V5H23V30ZM28 30V11H34V30Z" fill="#ffffff"/>
+      <path d="M17 30V5H23V30Z" fill="#b6dbff"/>
+    </g>
+    <g id="geo-book" class="art">
+      <g transform="matrix(.96 .23 -.45 .68 37 4)">
+        <path d="M0 0H76L82 8V97H6L0 89Z" fill="#daedff"/>
+        <path d="M0 0H76L80 5V94H4L0 89Z" fill="#ffffff"/>
+        <path d="M0 0H76V89H0Z" fill="#f1f8ff"/>
+        <path d="M0 0H8V89H0Z" fill="#b6dbff" stroke="#2a6eae"/>
+        <path d="M18 17H62M18 24H44" stroke="#2a6eae" stroke-width="2.5"/>
+        <path d="M18 35H63M18 41H55M18 47H60" stroke="#cacbcb"/>
+        <path d="M18 76V65H24V76ZM29 76V60H35V76ZM40 76V54H46V76Z" stroke="none" fill="#339cff"/>
       </g>
+      <circle cx="87" cy="61" r="15" stroke="#2a6eae" fill="#daedff"/>
+      <path d="M80 61 85 66 95 55" fill="none" stroke="#2a6eae" stroke-width="2.3"/>
+    </g>
+    <g id="geo-panels">
+      <rect x="2" y="4" width="36" height="32" rx="3" fill="#fff"/>
+      <path d="M2 12h36M12 12v24M6 8h1m4 0h1m4 0h1"/>
+      <rect x="17" y="17" width="16" height="6" rx="1" fill="#b6dbff"/>
+      <path d="M17 27h16M17 31h10"/>
     </g>
     <g id="geo-query">
       <path d="M13 13H38V32H33V38L25 32H13Z" fill="#daedff"/>
       <path d="M2 3H28V23H14L7 29V23H2Z" fill="#ffffff"/>
       <path d="M11 10C11 5 20 5 19 11Q19 13 15 14V15M15 18V18.4M24 27H32"/>
+    </g>
+    <g id="geo-sites">
+      <path d="M6 10v13m14-13v13m14-13v13M6 18h28"/>
+      <rect x="1" y="2" width="10" height="10" rx="2" fill="#fff"/>
+      <rect x="15" y="2" width="10" height="10" rx="2" fill="#b6dbff"/>
+      <rect x="29" y="2" width="10" height="10" rx="2" fill="#fff"/>
+      <path d="M6 18v10q0 2 3 2h4m21-12v10q0 2-3 2h-4"/>
+      <rect x="11" y="23" width="18" height="14" rx="3" fill="#d7ecff"/>
+      <path d="M16 28h8m-8 4h5"/>
     </g>
     <g id="geo-stack">
       <path d="m2 27 18 10 18-10-18-10Z" fill="#b6dbff"/>
@@ -72,12 +112,6 @@
       <circle cx="27" cy="20" r="4" fill="#b6dbff"/>
       <circle cx="17" cy="31" r="4" fill="#ffffff"/>
     </g>
-    <g id="geo-user">
-      <circle cx="14" cy="13" r="6" fill="#daedff"/>
-      <path d="M3 34V31Q3 23 14 23T25 31V34Z" fill="#ffffff"/>
-      <path d="M24 5H38V17H31L26 21V17H24Z" fill="#daedff"/>
-      <path d="M28 10H34M28 13H31"/>
-    </g>
     <g id="geo-verify">
       <path d="M5 4H24L31 11V36H5Z" fill="#ffffff"/>
       <path d="M24 4V11H31M11 13H18M11 19H22M11 25H15"/>
@@ -85,116 +119,78 @@
       <path d="M23 27L27 31L33 23"/>
     </g>
   </defs>
-  <rect width="1120" height="986" fill="white"/>
+  <rect width="1120" height="893" fill="white"/>
   <g id="header">
-    <text x="40" y="50" class="title">Agent 定义、任务绑定与执行记录</text>
-    <path class="line" d="M595 43h35" marker-end="url(#geo-tip)"/>
-    <text x="642" y="49" class="blue">绑定执行</text>
-    <path class="back" d="M744 43h35" marker-end="url(#geo-back)"/>
-    <text x="791" y="49" class="warm">核查重试</text>
+    <text x="40" y="50" class="title">一个 Agent 是怎样定义的？</text>
     <text x="1080" y="48" class="id end">V6.0  /  GEO-ARCH-05</text>
     <path class="rule" d="M40 70H1080"/>
   </g>
-  <g id="agent-spec">
-    <rect x="40" y="92" width="1040" height="212" rx="14" class="pane"/>
-    <text x="64" y="128" class="section">角色目录</text>
-    <text x="1056" y="127" class="blue end">61 项角色定义　 /　 AgentSpec</text>
-    <path class="rule" d="M64 142h992"/>
-    <use xlink:href="#geo-user" class="glyph" transform="translate(150 159) scale(1)"/>
-    <text x="170" y="227" class="bold center">身份与职责</text>
-    <text x="170" y="255" class="note center">稳定编号、名称、版本</text>
-    <text x="170" y="280" class="note center">负责解决什么问题</text>
-    <use xlink:href="#geo-tune" class="glyph" transform="translate(410 159) scale(1)"/>
-    <text x="430" y="227" class="bold center">模型与能力</text>
-    <text x="430" y="255" class="note center">模型选择规则、提示词入口</text>
-    <text x="430" y="280" class="note center">技能与可用工具</text>
-    <use xlink:href="#geo-stack" class="glyph" transform="translate(670 159) scale(1)"/>
-    <text x="690" y="227" class="bold center">可读材料</text>
-    <text x="690" y="255" class="note center">输入上下文、记忆范围</text>
-    <text x="690" y="280" class="note center">按本次授权取用资料</text>
-    <use xlink:href="#geo-verify" class="glyph" transform="translate(930 159) scale(1)"/>
-    <text x="950" y="227" class="bold center">交付与验收</text>
-    <text x="950" y="255" class="note center">预期输出、验收标准</text>
-    <text x="950" y="280" class="note center">业务模块执行校验</text>
-    <path class="rule" d="M300 157v125M560 157v125M820 157v125"/>
+    <text x="863" y="48" class="blue end">以研究双册的设计角色为例</text>
+  <g id="identity">
+    <rect x="40" y="94" width="1040" height="109" rx="14" class="navy"/>
+    <use xlink:href="#geo-book" transform="translate(68 113) scale(0.74)"/>
+    <text x="176" y="138" class="hero">设计 Agent</text>
+    <text x="176" y="174" class="tag">reports.design   /   v1</text>
+    <path class="pale" d="M407 116v65"/>
+    <text x="440" y="135" class="sub">职责</text>
+    <text x="440" y="171" class="bold white">设计封面和图表，根据实际校样修改方案，再比较新旧版本。</text>
   </g>
-  <g id="two-entries">
-    <path class="line" d="M211 304v30" marker-end="url(#geo-tip)"/>
-    <path class="line" d="M749 304v30" marker-end="url(#geo-tip)"/>
-    <rect x="40" y="336" width="342" height="234" rx="14" class="card"/>
-    <rect x="410" y="336" width="670" height="234" rx="14" class="card"/>
-    <text x="64" y="373" class="label blue">工作台对话</text>
-    <text x="358" y="372" class="small end">直接调用</text>
-    <path class="rule" d="M64 387H358M434 387H1056"/>
-    <use xlink:href="#geo-query" class="glyph" transform="translate(65 408) scale(0.95)"/>
-    <text x="122" y="422" class="bold">主答 Agent</text>
-    <text x="122" y="448" class="note">按需邀请协作者</text>
-    <path class="rule" d="M64 466H358"/>
-    <text x="211" y="496" class="note center">只开放本轮获准的角色工具</text>
-    <text x="211" y="522" class="note center">协作者只读精简材料</text>
-    <text x="211" y="548" class="note center">对话单独记录角色与版本</text>
-    <text x="434" y="373" class="label blue">项目任务队列</text>
-    <text x="1056" y="372" class="blue end">82 种任务绑定　 /　 Binding</text>
-    <text x="745" y="420" class="note center">服务端根据任务类型选择执行模块，按类别分派</text>
-    <path class="rule" d="M644 442v76M853 442v76"/>
-    <text x="538" y="457" class="bold blue center">61 种角色任务</text>
-    <text x="538" y="485" class="small center">选题复核、研究、设计</text>
-    <text x="538" y="510" class="small center">绑定 47 个角色</text>
-    <text x="748" y="457" class="bold blue center">15 种程序工具</text>
-    <text x="748" y="485" class="small center">抓取、检索、排印</text>
-    <text x="748" y="510" class="small center">由程序执行</text>
-    <text x="954" y="457" class="bold blue center">6 种平台观测</text>
-    <text x="954" y="485" class="small center">首答、复测、追问等</text>
-    <text x="954" y="510" class="small center">记录平台原答</text>
-    <text x="745" y="546" class="blue center">同一角色可承担多种任务，部分角色没有独立队列任务</text>
+  <g id="definition">
+    <text x="40" y="252" class="label blue">Agent 是有明确职责、可用工具和验收标准的角色</text>
+    <text x="1080" y="251" class="note end">系统按编号和版本记录角色身份</text>
+    <rect x="40" y="276" width="332" height="143" rx="14" class="scroll"/>
+    <use xlink:href="#geo-sites" class="glyph" transform="translate(59 294) scale(0.89)"/>
+    <text x="108" y="320" class="key">由哪个模型执行？</text>
+    <text x="60" y="362" class="note">优先用创作模型，也可用主笔模型。</text>
+    <text x="60" y="390" class="note">双册示例使用 DeepSeek Flash Max。</text>
+    <rect x="394" y="276" width="332" height="143" rx="14" class="scroll"/>
+    <use xlink:href="#geo-query" class="glyph" transform="translate(413 294) scale(0.89)"/>
+    <text x="462" y="320" class="key">指令从哪里来？</text>
+    <text x="414" y="362" class="note">封面创作和看样改稿分别有指令。</text>
+    <text x="414" y="390" class="note">业务模块按本次材料组装提示词。</text>
+    <rect x="748" y="276" width="332" height="143" rx="14" class="scroll"/>
+    <use xlink:href="#geo-stack" class="glyph" transform="translate(767 294) scale(0.89)"/>
+    <text x="816" y="320" class="key">能读取哪些材料？</text>
+    <text x="768" y="362" class="note">总编的要求、原始回答和实际校样。</text>
+    <text x="768" y="390" class="note">项目资料限本次授权范围。</text>
+    <rect x="40" y="437" width="332" height="143" rx="14" class="scroll"/>
+    <use xlink:href="#geo-tune" class="glyph" transform="translate(59 455) scale(0.89)"/>
+    <text x="108" y="481" class="key">有哪些技能和工具？</text>
+    <text x="60" y="523" class="note">可用矢量绘图、参数化绘图和校样工具。</text>
+    <text x="60" y="551" class="note">该角色没有单独登记技能包。</text>
+    <rect x="394" y="437" width="332" height="143" rx="14" class="scroll"/>
+    <use xlink:href="#geo-panels" class="glyph" transform="translate(413 455) scale(0.89)"/>
+    <text x="462" y="481" class="key">需要交付什么？</text>
+    <text x="414" y="523" class="note">根据任务提交图层、内页排版方案，</text>
+    <text x="414" y="551" class="note">或给出新旧稿的选择和理由。</text>
+    <rect x="748" y="437" width="332" height="143" rx="14" class="scroll"/>
+    <use xlink:href="#geo-verify" class="glyph" transform="translate(767 455) scale(0.89)"/>
+    <text x="816" y="481" class="key">怎样判断合格？</text>
+    <text x="768" y="523" class="note">核对图形边界、数据标记与比选记录。</text>
+    <text x="768" y="551" class="note">排印程序另查缺项、越界和重叠。</text>
   </g>
-  <g id="queue-execution">
-    <path class="line" d="M746 570v28" marker-end="url(#geo-tip)"/>
-    <rect x="40" y="600" width="800" height="206" rx="14" class="pane"/>
-    <text x="64" y="636" class="section">项目任务如何执行</text>
-    <text x="816" y="635" class="blue end">双册设计示例　 /　 geoArt → geoRevise → geoCompare</text>
-    <path class="rule" d="M64 650h752"/>
-    <text x="145" y="688" class="bold center">检查授权</text>
-    <text x="145" y="719" class="note center">核对范围与上限</text>
-    <text x="145" y="745" class="small center">等待前置任务完成</text>
-    <text x="340" y="688" class="bold center">绑定角色</text>
-    <text x="340" y="719" class="note center">按任务匹配角色</text>
-    <text x="340" y="745" class="code center">reports.design</text>
-    <text x="535" y="688" class="bold center">执行任务</text>
-    <text x="535" y="719" class="note center">出图、回看改稿</text>
-    <text x="535" y="745" class="small center">比较并选择方案</text>
-    <text x="730" y="688" class="bold center">验收与合并</text>
-    <text x="730" y="719" class="note center">程序校验后存稿</text>
-    <text x="730" y="745" class="small center">排印由工具完成</text>
-    <path class="line" d="M211 681h57" marker-end="url(#geo-tip)"/>
-    <path class="line" d="M406 681h57" marker-end="url(#geo-tip)"/>
-    <path class="line" d="M601 681h57" marker-end="url(#geo-tip)"/>
-    <path class="rule" d="M64 760H816"/>
-    <text x="440" y="789" class="blue center">一次联合研究也能包含多个方向。角色数、任务种类和实际请求次数分别统计。</text>
+  <g id="tasks">
+    <rect x="40" y="609" width="1040" height="154" rx="14" class="pane"/>
+    <text x="64" y="645" class="section">一个设计角色，三种任务</text>
+    <text x="1056" y="644" class="blue end">洞察册和策略册复用同一角色，分别提交各自的方案</text>
+    <path class="rule" d="M64 659h992"/>
+    <text x="213" y="692" class="bold center">封面初稿</text>
+    <text x="213" y="718" class="code center">geoArt</text>
+    <text x="213" y="745" class="note center">提出三套构图与图表方案</text>
+    <text x="560" y="692" class="bold center">全书设计</text>
+    <text x="560" y="718" class="code center">geoRevise</text>
+    <text x="560" y="745" class="note center">查看封面校样，编排正文和图表</text>
+    <text x="907" y="692" class="bold center">校样比选</text>
+    <text x="907" y="718" class="code center">geoCompare</text>
+    <text x="907" y="745" class="note center">比较两版封面，按试印效果改稿</text>
+    <path class="rule" d="M386 677v68M734 677v68"/>
   </g>
-  <g id="attempt-history">
-    <path class="line" d="M440 806v28" marker-end="url(#geo-tip)"/>
-    <rect x="40" y="836" width="800" height="88" rx="14" class="navy"/>
-    <use xlink:href="#geo-data" transform="translate(64 855) scale(0.8)"/>
-    <text x="142" y="873" class="label white">研究工具　/　研究记录</text>
-    <text x="142" y="900" class="light">按授权和任务回查每次尝试</text>
-    <path class="pale" d="M408 853v54"/>
-    <text x="435" y="871" class="white">记录角色编号、名称、版本和定义摘要</text>
-    <text x="435" y="899" class="light">实际模型与消息摘要另记，保留历史尝试</text>
-    <rect x="866" y="632" width="214" height="177" rx="14" class="rail"/>
-    <text x="973" y="668" class="label warm center">失败后核查</text>
-    <text x="973" y="701" class="warm center">定位未完成的任务</text>
-    <text x="973" y="726" class="warm center">检查输入和剩余额度</text>
-    <path class="orange" d="M886 742h174"/>
-    <text x="973" y="769" class="small warm center">在授权范围内重试</text>
-    <text x="973" y="792" class="small warm center">每次尝试单独记录</text>
-    <path class="back" d="M840 880H961Q973 880 973 868V809"/>
-    <circle cx="840" cy="880" r="3.6" class="port"/>
-    <path class="back" d="M973 632V572" marker-end="url(#geo-back)"/>
+  <g id="distinctions">
+    <text x="560" y="814" class="lead center">在图 06 的实测中，同一个设计角色为两册各执行三项任务，加上一次重试，共调用七次。</text>
   </g>
   <g id="source">
-    <path class="rule" d="M40 943H1080"/>
-    <text x="40" y="970" class="stamp">定义与调度　 agents/contracts.py　·　agents/catalog.py　·　agents/routes.py　·　workspace.py</text>
-    <text x="1080" y="970" class="stamp end">线上实现  ·  2026-12-26  /  624060e</text>
+    <path class="rule" d="M40 850H1080"/>
+    <text x="40" y="877" class="stamp">角色定义　 agents/contracts.py　·　agents/catalog.py　·　agents/routes.py</text>
+    <text x="1080" y="877" class="stamp end">GEO V6   /   2026-12-26</text>
   </g>
 </svg>

@@ -1,0 +1,264 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1120" height="1214" viewBox="0 0 1120 1214" role="img"
+     aria-labelledby="geo-heading geo-detail" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
+  <title id="geo-heading">GEO-ARCH-06｜双册协作流程与任务依赖</title>
+  <desc id="geo-detail">
+    实例采用 2026 年 12 月 26 日并行优化后的研究双册调用记录。沿用 93 份首答和 24 份复测，6 个主责角色共发出 17 次模型请求。编号按开始时间排列，同秒并发的先后不表示依赖。蓝箭头表示前置条件，橙色表示该次失败与重试。两册同时推进，最多三个就绪任务并发。
+    研究取证 01 后进行组合研判 02，六个研究方向共享这两次调用。洞察总编 03 与策略总编 04 同时读取研究结果。洞察撰写 05、洞察封面 06 等 03；策略撰写 07 等 04，策略封面 09 另等 06，以便参照构图和配色。
+    各册正文和封面齐备才可审校。洞察 08 审校后 11 全书设计因 B 案表达式过长失败，13 重试通过，15 校样比选，17 视觉审读。策略 10 审校后 12 全书设计，14 校样比选，16 视觉审读。两册随后逐册排印，本地排版不产生模型请求。总耗时 38 分 21 秒。
+    这是一次运行记录。后续版本允许在内页可用且满足校验条件时，单独退回未通过的封面方案。
+  </desc>
+  <defs>
+    <style>
+      text { fill:#142e49; font-size:16px }
+      .title { font-size:30px; font-weight:700; letter-spacing:.3px }
+      .id { fill:#536d85; font:600 15px 'Consolas',monospace; letter-spacing:1px }
+      .label { font-weight:700; font-size:21px }
+      .small { font-size:15px; fill:#445f78 }
+      .note { fill:#445f78 }
+      .bold { font-weight:700; font-size:18px }
+      .blue { fill:#125d9f }
+      .warm { fill:#a14611 }
+      .center { text-anchor:middle }
+      .card { fill:white; stroke:#bdcfdf; stroke-width:1.4 }
+      .glyph { fill:none; stroke:#24649f; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+      .art { fill:white; stroke:#627a92; stroke-width:1.3; stroke-linejoin:round; stroke-linecap:round }
+      .line, .back { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:2.2 }
+      .line { stroke:#2079bf }
+      .back { stroke:#d56a21; stroke-dasharray:6 6 }
+      .port { fill:white; stroke:#d56a21; stroke-width:2 }
+      .pane { fill:#f0f7ff; stroke:#83b7e4; stroke-width:1.5 }
+      .rail { fill:#fff6ed; stroke:#f3c59f }
+      .light { fill:#f1f8ff }
+      .white { fill:white }
+      .rule { fill:none; stroke:#c3dbf1 }
+      .section { font-size:23px; font-weight:700; fill:#125d9f }
+      .end { text-anchor:end }
+      .navy { fill:#113c62 }
+      .outline { fill:#f8fbff; stroke:#97b7d4; stroke-dasharray:5 4 }
+      .pale { stroke:#507a9f; fill:none }
+      .orange { stroke:#efd1b4; fill:none }
+      .code { font:600 15px 'Consolas',monospace; fill:#125d9f }
+      .stamp { font-size:14px; fill:#536d85 }
+      .navy { fill:#113c62 }
+      .outline { fill:#f8fbff; stroke:#97b7d4; stroke-dasharray:5 4 }
+      .pale { stroke:#507a9f; fill:none }
+      .orange { stroke:#efd1b4; fill:none }
+      .code { font:600 15px 'Consolas',monospace; fill:#125d9f }
+      .stamp { font-size:14px; fill:#536d85 }
+      .hero { font-size:26px; font-weight:700; fill:white }
+      .lead { font-size:18px; fill:#294e70 }
+      .sub { font-size:16px; fill:#cce6ff }
+      .tag { font:600 16px 'Consolas',monospace; fill:#badfff }
+      .count { font:700 16px 'Consolas',monospace; fill:white }
+      .time { font:500 15px 'Consolas',monospace; fill:#4c6881 }
+      .scroll { fill:#f5faff; stroke:#b4d2eb; stroke-width:1.3 }
+      .step { fill:white; stroke:#9fc3e1; stroke-width:1.3 }
+      .key { font-size:19px; font-weight:700; fill:#153e62 }
+      .retry { fill:#fff6ec; stroke:#df975e; stroke-width:1.4 }
+      .band { fill:#e4f2ff }
+    </style>
+    <marker id="geo-tip" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 11 6 1 11Z" fill="#2079bf"/>
+    </marker>
+    <marker id="geo-back" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 11 6 1 11Z" fill="#d56a21"/>
+    </marker>
+    <g id="geo-compare">
+      <path d="M3 35H37M6 30V16H12V30ZM17 30V5H23V30ZM28 30V11H34V30Z" fill="#ffffff"/>
+      <path d="M17 30V5H23V30Z" fill="#b6dbff"/>
+    </g>
+
+  </defs>
+  <rect width="1120" height="1214" fill="white"/>
+  <g id="header">
+    <text x="40" y="50" class="title">双册协作流程与任务依赖</text>
+    <path class="line" d="M595 43h35" marker-end="url(#geo-tip)"/>
+    <text x="642" y="49" class="blue">前置条件</text>
+    <path class="back" d="M744 43h35" marker-end="url(#geo-back)"/>
+    <text x="791" y="49" class="warm">本次重试</text>
+    <text x="1080" y="48" class="id end">V6.0  /  GEO-ARCH-06</text>
+    <path class="rule" d="M40 70H1080"/>
+  </g>
+  <g id="run-summary">
+    <text x="40" y="106" class="key">6 个主责角色　·　17 次模型请求　·　最多 3 项任务并行</text>
+    <text x="1080" y="105" class="note end">编号按启动时间排列，沿箭头看每一步要等谁完成</text>
+  </g>
+  <g id="shared-research">
+    <rect x="40" y="131" width="1040" height="99" rx="14" class="navy"/>
+    <text x="68" y="170" class="label white">复用已有采集</text>
+    <text x="68" y="203" class="sub">93 份首答与 24 份复测</text>
+    <circle cx="380" cy="166" r="16" fill="#217abc"/>
+    <text x="380" y="171" class="count center">01</text>
+    <text x="407" y="173" class="bold white">研究取证</text>
+    <text x="498" y="172" class="tag">16:38:57–16:40:17</text>
+    <text x="366" y="204" class="sub">为六个方向制定取证计划</text>
+    <circle cx="759" cy="166" r="16" fill="#217abc"/>
+    <text x="759" y="171" class="count center">02</text>
+    <text x="786" y="173" class="bold white">组合研判</text>
+    <text x="877" y="172" class="tag">16:40:17–16:42:27</text>
+    <text x="745" y="204" class="sub">合并发现、反例与缺口</text>
+    <path d="M283 180h51m-9 -6 9 6-9 6" stroke="#a7d6ff" stroke-width="2.2" fill="none"/>
+    <path d="M670 180h51m-9 -6 9 6-9 6" stroke="#a7d6ff" stroke-width="2.2" fill="none"/>
+    <path class="line" d="M560 230v26"/>
+    <path class="line" d="M560 256H281V287" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M560 256H839V287" marker-end="url(#geo-tip)"/>
+  </g>
+  <g id="books">
+    <rect x="40" y="289" width="482" height="733" rx="17" class="scroll"/>
+    <text x="62" y="325" class="label blue">提问洞察报告</text>
+    <text x="500" y="324" class="blue end">8 次，含 1 次重试</text>
+    <path class="rule" d="M60 339h442"/>
+    <rect x="598" y="289" width="482" height="733" rx="17" class="scroll"/>
+    <text x="620" y="325" class="label blue">GEO 总体策略报告</text>
+    <text x="1058" y="324" class="blue end">7 次</text>
+    <path class="rule" d="M618 339h442"/>
+    <path class="line" d="M281 412v15"/>
+    <path class="line" d="M281 427h-115v16" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M281 427h115v16" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M166 515v15h230v-15"/>
+    <path class="line" d="M281 530v16" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M281 618v24" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M281 892v26" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M839 412v15"/>
+    <path class="line" d="M839 427h-115v16" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M839 427h115v16" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M724 515v15h230v-15"/>
+    <path class="line" d="M839 530v16" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M839 618v24" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M839 892v26" marker-end="url(#geo-tip)"/>
+    <g id="call-03" aria-label="03 提问洞察 总编 · 制定方案 16:42:27–16:43:47">
+    <rect x="77" y="354" width="408" height="58" rx="11" class="step"/>
+    <circle cx="105" cy="383" r="16" fill="#176aa9"/>
+    <text x="105" y="388" class="count center">03</text>
+    <text x="132" y="389" class="bold">总编 · 制定方案</text>
+    <text x="467" y="388" class="time end">16:42:27–16:43:47</text>
+    </g>
+    <g id="call-04" aria-label="04 总体策略 总编 · 制定方案 16:42:27–16:44:12">
+    <rect x="635" y="354" width="408" height="58" rx="11" class="step"/>
+    <circle cx="663" cy="383" r="16" fill="#176aa9"/>
+    <text x="663" y="388" class="count center">04</text>
+    <text x="690" y="389" class="bold">总编 · 制定方案</text>
+    <text x="1025" y="388" class="time end">16:42:27–16:44:12</text>
+    </g>
+    <g id="call-05" aria-label="05 提问洞察 主笔 · 撰写正文 16:43:47–16:45:49">
+    <rect x="56" y="445" width="220" height="70" rx="11" class="step"/>
+    <circle cx="84" cy="469" r="16" fill="#176aa9"/>
+    <text x="84" y="474" class="count center">05</text>
+    <text x="111" y="475" class="bold">主笔 · 撰写正文</text>
+    <text x="166" y="501" class="time center">16:43:47–16:45:49</text>
+    </g>
+    <g id="call-06" aria-label="06 提问洞察 设计 · 封面初稿 16:43:47–16:46:54">
+    <rect x="286" y="445" width="220" height="70" rx="11" class="step"/>
+    <circle cx="314" cy="469" r="16" fill="#176aa9"/>
+    <text x="314" y="474" class="count center">06</text>
+    <text x="341" y="475" class="bold">设计 · 封面初稿</text>
+    <text x="396" y="501" class="time center">16:43:47–16:46:54</text>
+    </g>
+    <g id="call-09" aria-label="09 总体策略 设计 · 封面初稿 16:46:54–16:51:57">
+    <rect x="614" y="445" width="220" height="70" rx="11" class="step"/>
+    <circle cx="642" cy="469" r="16" fill="#176aa9"/>
+    <text x="642" y="474" class="count center">09</text>
+    <text x="669" y="475" class="bold">设计 · 封面初稿</text>
+    <text x="724" y="501" class="time center">16:46:54–16:51:57</text>
+    </g>
+    <g id="call-07" aria-label="07 总体策略 主笔 · 撰写正文 16:44:12–16:47:46">
+    <rect x="844" y="445" width="220" height="70" rx="11" class="step"/>
+    <circle cx="872" cy="469" r="16" fill="#176aa9"/>
+    <text x="872" y="474" class="count center">07</text>
+    <text x="899" y="475" class="bold">主笔 · 撰写正文</text>
+    <text x="954" y="501" class="time center">16:44:12–16:47:46</text>
+    </g>
+    <path class="line" d="M506 480H612" marker-end="url(#geo-tip)"/>
+    <text x="560" y="467" class="small blue center">参考构图</text>
+    <g id="call-08" aria-label="08 提问洞察 审核 · 逐章审校 16:46:54–16:52:09">
+    <rect x="77" y="548" width="408" height="70" rx="11" class="step"/>
+    <circle cx="105" cy="572" r="16" fill="#176aa9"/>
+    <text x="105" y="577" class="count center">08</text>
+    <text x="132" y="578" class="bold">审核 · 逐章审校</text>
+    <text x="467" y="577" class="time end">16:46:54–16:52:09</text>
+    <text x="132" y="603" class="small">本册正文与封面初稿都完成后开始</text>
+    </g>
+    <g id="call-10" aria-label="10 总体策略 审核 · 逐章审校 16:51:57–16:56:57">
+    <rect x="635" y="548" width="408" height="70" rx="11" class="step"/>
+    <circle cx="663" cy="572" r="16" fill="#176aa9"/>
+    <text x="663" y="577" class="count center">10</text>
+    <text x="690" y="578" class="bold">审核 · 逐章审校</text>
+    <text x="1025" y="577" class="time end">16:51:57–16:56:57</text>
+    <text x="690" y="603" class="small">本册正文与封面初稿都完成后开始</text>
+    </g>
+    <g id="call-11" aria-label="11 提问洞察 设计 · 全书设计 16:52:09–17:01:03">
+    <rect x="77" y="644" width="408" height="70" rx="11" class="retry"/>
+    <circle cx="105" cy="668" r="16" fill="#b95618"/>
+    <text x="105" y="673" class="count center">11</text>
+    <text x="132" y="674" class="bold warm">设计 · 全书设计</text>
+    <text x="467" y="673" class="time end">16:52:09–17:01:03</text>
+    <text x="132" y="699" class="small warm">封面 B 案绘图表达式过长，校验失败</text>
+    </g>
+    <path class="back" d="M281 714v24" marker-end="url(#geo-back)"/>
+    <g id="call-13" aria-label="13 提问洞察 设计 · 重试全书设计 17:01:03–17:10:18">
+    <rect x="77" y="740" width="408" height="70" rx="11" class="retry"/>
+    <circle cx="105" cy="764" r="16" fill="#b95618"/>
+    <text x="105" y="769" class="count center">13</text>
+    <text x="132" y="770" class="bold warm">设计 · 重试全书设计</text>
+    <text x="467" y="769" class="time end">17:01:03–17:10:18</text>
+    <text x="132" y="795" class="small warm">保留审校结果，重新提交设计方案</text>
+    </g>
+    <g id="call-12" aria-label="12 总体策略 设计 · 全书设计 16:56:57–17:05:54">
+    <rect x="635" y="644" width="408" height="70" rx="11" class="step"/>
+    <circle cx="663" cy="668" r="16" fill="#176aa9"/>
+    <text x="663" y="673" class="count center">12</text>
+    <text x="690" y="674" class="bold">设计 · 全书设计</text>
+    <text x="1025" y="673" class="time end">16:56:57–17:05:54</text>
+    <text x="690" y="699" class="small">按审定正文编排内页，修改封面</text>
+    </g>
+    <path class="line" d="M281 810v22" marker-end="url(#geo-tip)"/>
+    <path class="line" d="M839 714V832" marker-end="url(#geo-tip)"/>
+    <text x="861" y="765" class="bold blue">策略册继续推进</text>
+    <text x="861" y="792" class="small">无需等待洞察册重试</text>
+    <g id="call-15" aria-label="15 提问洞察 设计 · 校样比选 17:10:18–17:14:01">
+    <rect x="77" y="834" width="408" height="58" rx="11" class="step"/>
+    <circle cx="105" cy="863" r="16" fill="#176aa9"/>
+    <text x="105" y="868" class="count center">15</text>
+    <text x="132" y="869" class="bold">设计 · 校样比选</text>
+    <text x="467" y="868" class="time end">17:10:18–17:14:01</text>
+    </g>
+    <g id="call-17" aria-label="17 提问洞察 审核 · 视觉审读 17:14:01–17:17:11">
+    <rect x="77" y="920" width="408" height="58" rx="11" class="step"/>
+    <circle cx="105" cy="949" r="16" fill="#176aa9"/>
+    <text x="105" y="954" class="count center">17</text>
+    <text x="132" y="955" class="bold">审核 · 视觉审读</text>
+    <text x="467" y="954" class="time end">17:14:01–17:17:11</text>
+    </g>
+    <g id="call-14" aria-label="14 总体策略 设计 · 校样比选 17:05:54–17:10:52">
+    <rect x="635" y="834" width="408" height="58" rx="11" class="step"/>
+    <circle cx="663" cy="863" r="16" fill="#176aa9"/>
+    <text x="663" y="868" class="count center">14</text>
+    <text x="690" y="869" class="bold">设计 · 校样比选</text>
+    <text x="1025" y="868" class="time end">17:05:54–17:10:52</text>
+    </g>
+    <g id="call-16" aria-label="16 总体策略 审核 · 视觉审读 17:10:52–17:14:12">
+    <rect x="635" y="920" width="408" height="58" rx="11" class="step"/>
+    <circle cx="663" cy="949" r="16" fill="#176aa9"/>
+    <text x="663" y="954" class="count center">16</text>
+    <text x="690" y="955" class="bold">审核 · 视觉审读</text>
+    <text x="1025" y="954" class="time end">17:10:52–17:14:12</text>
+    </g>
+    <text x="281" y="1007" class="small center">总编 1 次　主笔 1 次　设计 4 次　审核 2 次</text>
+    <text x="839" y="1007" class="small center">总编 1 次　主笔 1 次　设计 3 次　审核 2 次</text>
+  </g>
+  <g id="printing">
+    <path class="line" d="M281 1022v16H839v-16"/>
+    <path class="line" d="M560 1038v17" marker-end="url(#geo-tip)"/>
+    <rect x="40" y="1057" width="1040" height="75" rx="14" class="navy"/>
+    <text x="66" y="1102" class="label white">程序逐册排印</text>
+    <text x="261" y="1102" class="light">洞察 3 秒　→　策略 3 秒　　两次本地排版均不计入模型请求</text>
+    <text x="1055" y="1102" class="bold white end">全程 38 分 21 秒</text>
+  </g>
+    <text x="560" y="1159" class="note center">17 次请求 ＝ 联合研究 2 次 ＋ 两册各 7 次 ＋ 洞察册重试 1 次。</text>
+  <g id="source">
+    <path class="rule" d="M40 1171H1080"/>
+    <text x="40" y="1198" class="stamp">双册并行实测　 DeepSeek Flash Max　·　北京时间 16:38:57 至 17:17:18</text>
+    <text x="1080" y="1198" class="stamp end">GEO V6   /   2026-12-26</text>
+  </g>
+</svg>
