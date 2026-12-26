@@ -25,10 +25,11 @@ def select_style(art,projection):
 
 def cover_candidates(b,d,art):
     """Draw independent cover proofs with identical observations. Penalize collisions and cropped labels."""
-    from ..design import book_graphics as vg
+    from ..design import book_graphics as vg, atelier
     if not art.get('candidates'):
         return vg.cover(b,d,art)
     proofs=[]
+    intact={}
     for name,score in art['candidates'].items():
         layout=art['projection']
         if layout=='space' or art.get('plates') or art.get('reportStyle')=='whitepaper':
@@ -51,6 +52,7 @@ def cover_candidates(b,d,art):
         ys=[y for shape in shapes for x,y in shape]
         span=(max(ys)-min(ys)) if ys else 0
         penalty=20*cropped+cuts*2
+        if not cropped:intact[name]=(proof,gallery)
         if not art.get('plates') and art.get('reportStyle')!='whitepaper':penalty+=max(0,200-span)*.006+max(0,span-440)*.02
         if getattr(b,'proof_capture',None) is not None:
             from ..design.visual_review import candidate
@@ -73,6 +75,14 @@ def cover_candidates(b,d,art):
         ready=fit=='core' and min(grade.get(k,0) for k in ('identity','clarity','contrast','balance'))>=7 and score>0
         return (ready,fit!='incidental' and score>0,score)
     _,win,gallery=max(proofs,key=priority)
+    if art.get('programVersion')==atelier.VERSION:
+        # The critic's own order takes precedence over proxy scores. Retain
+        # low marks and warnings in the audit, even for the best of three.
+        ranked=getattr(b,'critic',{}).get('order') or []
+        for key in ranked:
+            if key in intact:
+                win,gallery=intact[key]
+                break
     art.update(edition=win['edition'],projection=win['projection'],paper=win['paper'],
                proofs=[dict(style=a['edition'],projection=a['projection'],score=round(n,2)) for n,a,g in proofs])
     if art.get('plates'):

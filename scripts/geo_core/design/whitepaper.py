@@ -21,6 +21,10 @@ def prepare(art,d):
     d.update(primary=a,secondary=b,ink=INK,muted=TEXT,line=GRID,pale='F6F9FB',whitepaper=True)
     from .industry_plate import variants
     choices=variants(art,d)
+    from . import atelier
+    if art.get('programVersion')==atelier.VERSION:
+        art.update(edition=next(iter(choices)),candidates=choices)
+        return
     art.update(edition=next(iter(choices)),candidates=choices,
                paper='light',coverBackground=WHITE,
                coverColors=dict(paper=WHITE,field=a,accent=b,aux=colors[2],ink=INK,dark=False))
@@ -68,7 +72,7 @@ def series(d):
     return [(m,[x for x in d['first'] if x['name']==m]) for m in d['platforms']]
 
 
-def strip(b,d,y,rows):
+def strip(b,d,y,rows,height=142):
     # Aligned small multiples. Beyond one legible mark per group, explicitly bin.
     key,event,unit=metric(d)
     groups=d['groups']
@@ -77,7 +81,7 @@ def strip(b,d,y,rows):
     left=L+79
     w=(R-left)/len(bins)
     top=nice(value(x,d['plan']) for x in d['first'])
-    pitch=142/len(rows)
+    pitch=height/len(rows)
     for j,(model,items) in enumerate(rows):
         origin=y+(j+1)*pitch-10
         h=pitch-18
@@ -91,23 +95,23 @@ def strip(b,d,y,rows):
         for i,chunk in enumerate(bins):
             pool=[x for group in chunk for x in group if x['name']==model]
             if not pool:continue
-            height=h*sum(value(x,d['plan']) for x in pool)/len(pool)/top
+            extent=h*sum(value(x,d['plan']) for x in pool)/len(pool)/top
             x=left+w*(i+.5)
             on=any(row[key] for row in pool)
-            b.rect(x-.47,origin-height,.94,height,mix(col,WHITE,.25) if on else RULE)
-            marker(b,x,origin-height,col if on else TEXT,2.7 if on else 2.1,j%3,on)
+            b.rect(x-.47,origin-extent,.94,extent,mix(col,WHITE,.25) if on else RULE)
+            marker(b,x,origin-extent,col if on else TEXT,3.4 if on else 2.75,j%3,on)
     last=-100
     for i,chunk in enumerate(bins):
         xx=left+i*w
         x=xx+w/2
         if x-last>=22:
-            b.label(x,y+140,'%02d'%(i*step+1),8.3,TEXT,False,'center')
+            b.label(x,y+height-2,'%02d'%(i*step+1),9.1,TEXT,False,'center')
             last=x
-        b.plot_links.append(((xx,y,xx+w,y+154),chunk[0][0]['qid']))
-    b.label(L,y+140,'附录题序',8.4,TEXT)
+        b.plot_links.append(((xx,y,xx+w,y+height+12),chunk[0][0]['qid']))
+    b.label(L,y+height-2,'附录题序',9.1,TEXT)
     one='每列一题' if step==1 else '每列最多 %d 题，取均值，任一命中标实心'%step
-    b.label(L,y+162,one+'，高度表示'+unit+'。实心表示有'+event+'，空心表示无，缺答留白。',9.1,TEXT)
-    b.label(L,y+177,'平台名下为命中份数 / 首答数。点击图列可跳至附录'+('该组首题。' if step>1 else '对应原问。'),9.1,TEXT)
+    b.label(L,y+height+20,one+'，高度表示'+unit+'。实心表示有'+event+'，空心表示无，缺答留白。',9.45,TEXT)
+    b.label(L,y+height+35,'平台名下为命中份数 / 首答数。点击图列可跳至附录'+('该组首题。' if step>1 else '对应原问。'),9.45,TEXT)
     if step==1:
         hits=[(i,j,t) for i,g in enumerate(groups) for j,(m,_) in enumerate(rows)
               for t in g if t['choice'] and t['name']==m and t['hit']]
@@ -116,7 +120,7 @@ def strip(b,d,y,rows):
             x=left+w*(i+.5)
             cy=y+(j+1)*pitch-10-(pitch-18)*t['length']/top
             b.arc(x,cy,5.5,.9,0,math.tau,d['secondary'])
-            b.label(R,y+177,'开放选择中唯一全名匹配   '+t['code'],9,d['secondary'],True,'right')
+            b.label(R,y+height+35,'开放选择中唯一全名匹配   '+t['code'],9,d['secondary'],True,'right')
 
 
 def category(d):

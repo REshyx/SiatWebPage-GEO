@@ -298,6 +298,8 @@ def paint(b,spec,rows,sw,paper,adjust,style):
 
 
 def description(chosen,mode):
+    if chosen.get('layers') and 'mark' in chosen['layers'][0]:
+        return '%s　／　%d 层，%d 笔　／　逐题观测'%(chosen['name'],len(chosen['layers']),sum(l['n'] for l in chosen['layers']))
     names=dict(orbit='扭转环',rotor='同心轨道',ridge='层叠山脊',loom='经纬织物',braid='交织带',
                arcade='透视开间',terrace='立体层板',fan='分流线束',sieve='筛选面',
                contour='Matplotlib 等高线',disc='椭圆')

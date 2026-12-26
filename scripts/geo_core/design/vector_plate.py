@@ -155,15 +155,20 @@ def compile_scene(item):
 def validate(obj,brief):
     rows=obj.get('plates')
     checked(type(rows) is list and len(rows)==3,'请给三份完整的行业图稿')
-    from . import cover_field as field
+    from . import cover_field as field, atelier
     surfaces=any(isinstance(r,dict) and 'layers' in r for r in rows)
+    free=any(isinstance(r,dict) and isinstance(r.get('layers'),list) and
+             any(isinstance(l,dict) and 'mark' in l for l in r['layers']) for r in rows)
     plates={}
     errors=[]
     for i,raw in enumerate(rows):
         try:
             item={k:report_colors.clean(raw[k],22) for k in ('name','subject')}
             checked(all(item.values()),'缺少构图说明')
-            if surfaces:
+            if free:
+                item.update(atelier.normalize(raw))
+                key='p'+digest(item['layers'])[:10]
+            elif surfaces:
                 item.update(field.validate(raw))
                 key='f'+digest(item['layers'])[:10]
             else:
@@ -190,6 +195,15 @@ def validate(obj,brief):
         checked(surfaces,"请按图层协议表达三案")
         subject=design_subject.read(obj.get("commission"))
     else:subject={}
+    if free:
+        from . import evidence_figure
+        plan=active or next(iter(options),None)
+        if not plan:
+            plan=dict(colors=palette,papers=['FFFFFF','FFFFFF'],name='纸白',reason='未提供有效底色')
+        return dict(commission=subject,programVersion=atelier.VERSION,protocol=atelier.VERSION,projection='vector',
+                    plateOrder=list(plates),plates=plates,chapters=chapters,palette=palette,colorway=plan,
+                    views=evidence_figure.parse(obj.get('views'),brief['chapters']),colorOptions=options,
+                    fallback={},motif=next(iter(plates.values()))['subject'])
     return dict(commission=subject,programVersion='generative-v1' if surfaces else '',protocol=field.PROTOCOL if surfaces else 'vector-v2',projection='vector',plateOrder=list(plates),plates=plates,chapters=chapters,palette=palette,
                 colorOptions=options,fallback={},motif=next(iter(plates.values()))['subject'])
 
@@ -209,7 +223,8 @@ def design(g,s,j,chapters,log):
     elif j.get('previousDesign'):
         brief['上次评审']=j['previousDesign']
     brief['measure']=('各题平均随答域名数与有无可定位引用' if j['book']=='strategy' else '各题平均回答字数与有无品牌全名')
-    request=prompt(brief,active)
+    from . import atelier
+    request=atelier.prompt(brief,active)
     skill=digest(request.split('业务资料与样本摘要')[0])
     log.update(skill='report-graphics',skillHash=skill,coverSkillHash=skill)
     obj=study.ask(g,j['model'],request,9000,.48,log)

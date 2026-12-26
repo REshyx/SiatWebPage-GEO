@@ -19,7 +19,7 @@ def number(v):
     return v
 
 
-def expression(raw):
+def expression(raw,functions=None):
     if type(raw)!=str:
         val=number(raw)
         return lambda _:val
@@ -38,7 +38,7 @@ def expression(raw):
             a,b,op=visit(node.left),visit(node.right),OPS[type(node.op)]
             return lambda d:number(op(a(d),b(d)))
         if type(node)==ast.Call and type(node.func)==ast.Name and not node.keywords:
-            fn=FUNCTIONS[node.func.id]
+            fn=(functions or FUNCTIONS)[node.func.id]
             args=[visit(v) for v in node.args]
             return lambda d:number(fn(*(arg(d) for arg in args)))
         raise ValueError('不支持该计算')

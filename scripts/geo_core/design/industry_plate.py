@@ -129,6 +129,9 @@ def ribbons(b,d,art):
 
 
 def cover(b,d,art):
+    from . import atelier
+    if art.get('programVersion')==atelier.VERSION:
+        return atelier.cover(b,d,art)
     b.page('')
     b.map_links=[]
     sw=art['coverColors']

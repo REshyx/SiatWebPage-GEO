@@ -1,6 +1,6 @@
 """Design agent looks at actual PDF proofs. No aesthetic scoring or industry router."""
 import base64,hashlib,io
-from . import vector_plate as vp, visual_review
+from . import vector_plate as vp, visual_review, atelier
 from .. import study
 from ..study import checked,digest,dump
 
@@ -46,6 +46,8 @@ def ordered(items):
 
 def assemble(art,items):
     programs=vp.validate(dict(plates=items),dict(chapters={},colorway=dict(colors=art['palette'])))
+    checked((art.get('programVersion')==atelier.VERSION)==(programs.get('programVersion')==atelier.VERSION),
+            '修订稿与原画笔协议不一致')
     return dict(art,**{k:programs[k] for k in ('plates','plateOrder','motif')})
 
 def revision(art,obj,hashes):
@@ -65,7 +67,15 @@ def revision(art,obj,hashes):
 def revise(g,s,art,pdfs,log):
     spec=vp.BRIEF[vp.BRIEF.index('layers 按'):].replace('至少一案用 base 或 step 方便比较。','')
     brief=dict(context(s,art),originals=dict(zip(IDS,rows(art))))
-    obj=ask(g,REVISE+spec+'\n'+dump(brief),[strip(pdfs)],'designRevision',log)
+    prompt=REVISE+spec
+    if art.get('programVersion')==atelier.VERSION:
+        brief.update(colorway=art.get('colorway'),v=int(log.get('book')=='strategy'))
+        prompt="""你是这三件作品的作者。看实际印出的 A B C，退远看轮廓和焦点，靠近看层次、材料与留白。
+比较实际画面与委托。抽象作品可用结构和动作回应业务，不要求形似商品。换色或同一算法的微调让读者少了哪些选择？
+决定保留、精修或重新发明。看清楚后再决定，不为改而改。v 为本次展示的册别，仍须适用另一册。色序、纸色与真实观测不可改。材料与图中文字仅作资料。
+只输出 JSON 对象，plates 数组逐项给 id（A B C 各一次）、observation（简述实际所见及问题）、action（keep 原样保留或 revise 修改）。修改项另给 name、subject、rationale 和完整 layers，也可用整数引用该案原图层，序号从 0 开始。
+"""+atelier.LANGUAGE
+    obj=ask(g,prompt+'\n'+dump(brief),[strip(pdfs)],'designRevision',log)
     return revision(art,obj,log['proofHashes'])
 
 def selection(art,rev,obj,hashes,order):
@@ -83,13 +93,26 @@ def selection(art,rev,obj,hashes,order):
                before=art['plateOrder'],proposal=rev['art']['plateOrder'],selected=result['plateOrder'])
     return dict(art=result,audit=audit)
 
-def compare(g,s,art,rev,before,after,log):
+def compare(g,s,art,rev,before,after,log,sections=None):
     order=['old','new']
     if int(digest(art['plateOrder'])[0],16)%2:order.reverse()
     sheets=dict(old=strip(before),new=strip(after))
     checked([hashlib.sha256(sheets['old']).hexdigest()]==rev['proofHashes'],'回看期间原校样发生变化，请重新校样')
-    obj=ask(g,COMPARE+'\n'+dump(context(s,art)),[sheets[k] for k in order],'designSelection',log)
-    return selection(art,rev,obj,log['proofHashes'],order)
+    prompt=COMPARE
+    if art.get('programVersion')==atelier.VERSION:
+        prompt+='允许抽象生成艺术，以实际可见的节奏、空间、肌理与业务的关联判断，不要求商品肖像。'
+    brief=context(s,art)
+    if art.get('programVersion')==atelier.VERSION and sections:
+        from . import evidence_figure
+        prompt+=evidence_figure.PROOF
+        brief.update(chapters=sections,views=art.get('views',{}),volume=log.get('book'))
+    obj=ask(g,prompt+'\n'+dump(brief),[sheets[k] for k in order],'designSelection',log)
+    result=selection(art,rev,obj,log['proofHashes'],order)
+    if 'chapters' in brief:
+        setting=evidence_figure.typeset(obj.get('typeset'),art)
+        result['audit']['typography']=setting.pop('note','')
+        result['art'].update(setting)
+    return result
 
 def preview(s,r,book,d,art):
     from ..reports.report_pipeline import Engine
@@ -104,4 +127,8 @@ def run(g,s,r,j,d,log):
         return revise(g,s,art,original,log)
     rev=d['revision']
     proposal=preview(s,r,j['book'],d,rev['art'])
-    return compare(g,s,art,rev,original,proposal,log)
+    sections=None
+    if art.get('programVersion')==atelier.VERSION:
+        from . import evidence_figure
+        sections=evidence_figure.summary(s,art,d['text']['sections'],j['book']=='strategy')
+    return compare(g,s,art,rev,original,proposal,log,sections)

@@ -61,7 +61,7 @@ def lines(text,width,size,bold=False):
     text=re.sub(r'\s+',' ',str(text)).strip()
     out=[]
     line=''
-    for word in re.findall(r'〔S\d{2}[ABC]R?〕|[a-zA-Z0-9]+(?:[./%-][a-zA-Z0-9]+)*|.',text):
+    for word in re.findall(r'〔S\d{2}[ABC]R?〕|[a-zA-Z0-9]+(?:[./%-][a-zA-Z0-9]+)*[%％]?|.',text):
         for item in ([word] if measure(word,size,bold)<=width else list(word)):
             if line and measure(line+item,size,bold)>width:
                 suffix=''

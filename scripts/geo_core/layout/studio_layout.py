@@ -222,6 +222,7 @@ def excerpt(s,record):
     return ('…' if left else '')+text+('…' if left+len(text)<len(body) and not text.endswith(('。','！','？')) else '')
 
 def chapter(b,s,row,tag,i,show):
+    from ..design import evidence_figure
     d=b.d
     refs=[d['records'][c] for c in row['refs']]
     lead=refs[0]
@@ -239,7 +240,9 @@ def chapter(b,s,row,tag,i,show):
                 group=[r for r in d['first'] if r['qid']==lead['qid']]
                 b.quote('　　'.join(r['name']+'  '+role(r) for r in group))
             paired=[x for x in refs if x['qid']==lead['qid'] and not x['repeat']]
-            if len({x['model'] for x in paired})==len(paired) and 2<=len(paired)<=3:
+            cols=d.get('views',{}).get(row['key'])
+            figure=bool(cols) and evidence_figure.draw(b,refs,cols,z)
+            if not figure and len({x['model'] for x in paired})==len(paired) and 2<=len(paired)<=3:
                 width=SPAN/len(paired)
                 for n,x in enumerate(paired):
                     left=L+n*width
@@ -248,7 +251,7 @@ def chapter(b,s,row,tag,i,show):
                     b.label(left+8,b.y+23*z,role(x),11*z,d['ink'],True)
                     b.label(left+width-16,b.y+24*z,'全名出现' if x['hit'] else '无全名',9.6*z,d['muted'],False,'right')
                 b.y+=58*z
-            else:
+            elif not figure:
                 label=lead['code']+'   '+lead['name']+(' 复测' if lead['repeat'] else ' 首答')+'节选　'
                 b.para(label+excerpt(s,lead),10.4*z,17.8*z,d['muted'],after=14*z)
         def subhead(title):
@@ -259,7 +262,7 @@ def chapter(b,s,row,tag,i,show):
         b.para(row['contrast'],12.6*z,22.4*z,after=13*z)
         subhead('行动与验收' if d['plan'] else '如何验证')
         b.para(row['next'],12.6*z,22.4*z,after=15*z)
-        if show and len(paired)<2 and i%3==1 and b.y<630:
+        if show and not figure and len(paired)<2 and i%3==1 and b.y<630:
             sample=next(g for g in d['groups'] if g[0]['qid']==lead['qid']) if any(g[0]['qid']==lead['qid'] for g in d['groups']) else []
             if 1<len(sample)<=3:
                 y=b.figure('同一原问，各平台怎样回应','比较本题首答的角色与随答链接数。链接条数不代表证据强弱。',51)
@@ -270,7 +273,14 @@ def chapter(b,s,row,tag,i,show):
                     b.label(xx,y+23,role(x),12,d['secondary'] if x['role']=='明确推荐' else d['primary'],True)
                     b.label(xx+132,y+26,'%d 条链接'%x['links'],9.8,d['muted'],False,'right')
         b.note('依据　'+'　'.join(x['code']+' '+x['name']+(' 复测' if x['repeat'] else '') for x in refs))
+    begin=len(b.pages),len(b.contents),b.fig
     feature(b,tag,headline,body)
+    if show and row['key'] in d.get('views',{}) and len(b.pages)>begin[0]+1:
+        del b.pages[begin[0]:]
+        del b.contents[begin[1]:]
+        b.fig=begin[2]
+        show=False
+        feature(b,tag,headline,body)
 
 def landscape(b,xs):
     d=b.d
@@ -702,6 +712,10 @@ def render(s,r,book,draft,preview=None):
     audit=source_audit.current(s)
     from ..design import whitepaper
     d=vg.scene(s,art,book=='strategy')
+    d['views']=art.get('views',{})
+    if d['views']:
+        from ..design import evidence_figure
+        evidence_figure.positions(s,d)
     d['region']=s.get('region','')
     d['subject']=re.split(r'[。；\n]',s.get('products') or '',maxsplit=1)[0].strip()
     art['reportStyle']=s.get('reportStyle','whitepaper')
