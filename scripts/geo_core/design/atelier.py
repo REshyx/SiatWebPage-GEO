@@ -57,8 +57,11 @@ def compile_layer(row):
     x,y,width,shade=[marks.expression(row[k],FUNCTIONS) for k in ('x','y','width','shade')]
     def draw(v):
         n,m=row['n'],row['samples']
-        for i in range(n):
-            d=dict(i=i,u=i/max(1,n-1),v=v)
+        count=row.get('dotDomain',n)
+        for pos in range(n):
+            # Keep coordinates in the original grid, including its last row and column.
+            i=pos if count==n else round(pos*(count-1)/max(1,n-1))
+            d=dict(i=i,u=i/max(1,count-1),v=v)
             pts=[]
             for j in range(m):
                 d['t']=j/max(1,m-1)
@@ -88,8 +91,20 @@ def geometry(layers,v):
 def normalize(raw):
     rows=raw['layers']
     checked(type(rows) is list and 1<=len(rows)<=10,'图层数越界')
-    layers=[layer(row) for row in rows]
-    checked(sum(r['n'] for r in layers)<=3200,'总笔数超过3200')
+    layers=[]
+    for row in rows:
+        if (isinstance(row,dict) and row.get('mark')=='dot' and type(row.get('n')) is int
+                and 1800<row['n']<=3200):
+            # A dot field can be sampled. Never drop a stroke from a line or a polygon.
+            item=layer(dict(row,n=1800))
+            item['dotDomain']=row['n']
+        else:
+            item=layer(row)
+            if item['mark']=='dot' and item['n']==1800 and 'dotDomain' in row:
+                checked(type(row['dotDomain']) is int and 1800<row['dotDomain']<=3200,'点阵范围越界')
+                item['dotDomain']=row['dotDomain']
+        layers.append(item)
+    checked(sum(r.get('dotDomain',r['n']) for r in layers)<=3200,'总笔数超过3200')
     points=sum(r['n']*r['samples'] for r in layers)
     if points>56000:
         # Preserve closed vertices and stroke counts. Reduce excess curve sampling only.

@@ -96,3 +96,39 @@ class SixDirections(TestCase):
         from ..research import cooperation
         self.assertTrue(cooperation.audit([dict(finding='千问称“在这里更合适”',counter='',action='')],
              {'E01':dict(platform='DeepSeek',quote='在这里更合适')}))
+
+    def test_synthesis_carries_pairs_and_restores_conditions(self):
+        from ..research import research_agents as a
+        s=dict(dataset(),v6=True)
+        keys=['recall','special']
+        r=rf.iq.build(s,keys,'trial')
+        parts={}
+        for k in keys:
+            sample=dict(qid='S0',question='同一问',model='甲',kind='repeat',label='候选',
+                        quote='选'*700+'仅限非家具行业',parent='E01',comparable=True)
+            n=dict(key=k,refs=['E25'],finding='同题变化',counter='需多轮重复',action='核对')
+            parts[k]=dict(notes=[n],coverage=dict(hypotheses={k:'测试'}),examples={'E25':sample})
+        ans=dict(finding='判断',counter='例外',action='核查',refs={k:['E25'] for k in keys})
+        with patch.object(study,'ask',return_value=ans) as m:
+            a.synthesize(None,s,r,dict(model='deepseek'),dict(keys=keys,team=dict(review=[]),finished=parts),{})
+            text=m.call_args.args[2]
+            self.assertIn('仅限非家具行业',text)
+            self.assertIn(study.dump(dict(E25=dict(parent='E01',comparable=True))),text)
+
+    def test_landscape_keeps_refs_with_dense_chart(self):
+        from ..layout import studio_layout as sl
+        if not sl.f.available():self.skipTest('requires server typography')
+        b=sl.Issue('项目','研究','试排','今天')
+        b.d=dict(primary='224455',secondary='447788',third='552244',line='dddddd',muted='556666',
+                 ink='112222',platforms=['甲'])
+        b.page('图解')
+        b.section='图解'
+        b.y=340
+        b.accent='114422'
+        def layout():
+            sl.landscape(b,[dict(topic=str(i),name='甲',hit=True) for i in range(10)],.88)
+            b.note('E01 E02')
+            return SimpleNamespace(finish=lambda:None)
+        with patch.object(sl.f,'draw'):sl.f.publish(layout)
+        self.assertEqual(len(b.pages),1)
+        self.assertLess(b.y,775)

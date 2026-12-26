@@ -291,17 +291,19 @@ def chapter(b,s,row,tag,i,show):
         show=False
         feature(b,tag,headline,body)
 
-def landscape(b,xs):
+def landscape(b,xs,z=1):
+    # Retain all topics and the font size. Leave room for the interpretation and its links.
+    pitch=max(24,min(30,30-50*(1-z)))
     d=b.d
     ts=[k for k,n in Counter(x['topic'] for x in xs).most_common(10)]
     names=d['platforms']
     w=264/max(1,len(names))
     y=b.figure('同一主题下，各平台有多少份首答写出品牌全名',
-               '按首答数列出最多十个主题。每点代表一份首答，实心为出现全名。各格超过八份时列计数。',34+30*len(ts))
+               '按首答数列出最多十个主题。每点代表一份首答，实心为出现全名。各格超过八份时列计数。',34+pitch*len(ts))
     for i,m in enumerate(names):
         b.label(R-264+i*w,y,f.shorten(m,w-4,10),10,d['primary'],True)
     for j,topic in enumerate(ts):
-        line=y+26+30*j
+        line=y+26+pitch*j
         b.rect(L,line-5,SPAN,.55,d['line'])
         b.label(L,line,f.shorten(topic,206,11),11,d['ink'],True)
         for i,m in enumerate(names):
@@ -602,7 +604,7 @@ def chart_page(b,r,k):
                 pairs=sorted(d['pairs'],key=lambda p:(p[0]['role']==p[1]['role'],-len(p[0]['hosts']^p[1]['hosts'])))[:8]
                 lead='下列 %d 组中有 %d 组角色改变。优先展示差异明显的配对，不能用这部分估算整体波动率。'%(len(pairs),sum(x['role']!=y['role'] for x,y in pairs))
         if lead:b.para(lead,12.2*z,21*z,after=14)
-        if k=='behavior':landscape(b,d['first'])
+        if k=='behavior':landscape(b,d['first'],z)
         elif k=='recall':ranks(b,d['first'])
         elif k=='roles':answers(b)
         elif k=='evidence':origins(b)

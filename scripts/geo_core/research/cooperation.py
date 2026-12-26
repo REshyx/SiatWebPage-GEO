@@ -130,7 +130,7 @@ def supplement(s,r,key,data,passages,cov,db):
     data['notReturned']=[c for c in assigned if c not in passages]
 
 
-def dashboard(p):
+def dashboard(p,active=()):
     team=p['team']
     cards=[]
     for k in p['keys']:
@@ -138,6 +138,7 @@ def dashboard(p):
         item=p['finished'].get(k)
         status=('已复用' if team['changed'] and k not in team['changed'] else '已研判') if item else (
                 '取证中' if k not in p['plans'] else '等待读取' if wait else '待研判')
+        if not item and any(j['kind']=='geoAnalyse' and j.get('slot')==k for j in active):status='研判中'
         card=dict(key=k,status=status,waiting=[] if item else wait,peers=team['deps'][k],version=team['versions'][k])
         if item:
             n=item['notes'][0]

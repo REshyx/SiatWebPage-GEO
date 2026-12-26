@@ -356,7 +356,7 @@ def present(s,batches=0,visual=False):
             cost=len(todo)+(batches if any(j['kind']=='geoVector' for j in todo) else 0)
             resume.append(dict(run=run,keys=p['keys'],cost=cost,at=p['at'],focus=p['focus']))
 
-    teams=[dict(id=id,cards=coop.dashboard(p)) for id,p in pending.items() if p.get('team') and matches(p)]
+    teams=[dict(id=id,cards=coop.dashboard(p,[j for j in s['cells'] if j.get('run')==id and j['state']=='running'])) for id,p in pending.items() if p.get('team') and matches(p)]
     s['inquiry']=dict(teams=teams,resume=resume,modules=iq.MODULES,judgeKeys=sorted(iq.ROLE_MODULES),pending=len(iq.pending(s)),batch=BATCH,illustrate=full(s),
         runs=[dict(id=r['id'],at=r['at'],team={k:v for k,v in r.get('team',{}).items() if k!='posts'} or None,synthesis=r.get('synthesis'),snapshot=r.get('snapshot'),reference=r.get('reference'),keys=r['keys'],model=r.get('model'),stale=not matches(r),
                    extra={v:{m:0 if s.get('geoDrafts',{}).get(r['id']+v,{}).get('text') else

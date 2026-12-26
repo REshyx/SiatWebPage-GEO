@@ -18,6 +18,18 @@ def program():
 
 
 class Printmaking(unittest.TestCase):
+    def test_dot_grid_preserves_extent_and_budget(self):
+        spec=dict(mark='dot',n=2450,x='mod(i,49)',y='floor(i/49)',colors=[0])
+        raw=dict(layers=[spec])
+        item=atelier.normalize(raw)
+        self.assertEqual(spec['n'],2450)
+        self.assertEqual(atelier.normalize(item)['layers'],item['layers'])
+        paths,box=atelier.geometry(item['layers'],0)
+        self.assertEqual(len(paths),1800)
+        self.assertEqual(box,(0,0,48,49))
+        for layers in [[dict(spec,n=3201)],[spec,dict(spec,n=751)],[dict(spec,mark='line')]]:
+            with self.assertRaises(ValueError):atelier.normalize(dict(layers=layers))
+
     def test_roundtrip_and_no_visual_examples(self):
         with patch.object(study,'ask',return_value=program()) as call:
             art=vector_plate.design(None,dict(answers={},brand='样稿'),dict(model='test',book='insight'),{'key':[]},{})
