@@ -541,6 +541,10 @@ test('Delivery owns authoring, reuses the brief, and separates paid follow-up',a
   await w.Study.open('inquiry');
   assert.equal(find('geoReport'),null);
   await click('dcUseRun','R');
+  const target=d.getElementById('st-dcChartShare');
+  assert.equal(target.value,'25');
+  target.value='17';target.dispatchEvent(new w.Event('input'));
+  assert.equal(d.getElementById('dc-share-value').textContent,'17%');
   assert.equal(sent.length,0);
   await click('dcSize','32');
   assert.equal(sent.length,0);
@@ -548,6 +552,7 @@ test('Delivery owns authoring, reuses the brief, and separates paid follow-up',a
   assert.equal(sent.at(-1).action,'deliveryResearch');
   assert.equal(sent.at(-1).calls,0);
   await click('dcVolumes');
+  assert.equal(sent.at(-1).chartShare,17);
   assert.equal(sent.at(-1).calls,4);
   assert.equal(sent.at(-1).run,'R');
   assert.equal(sent.at(-1).kind,'volumes');

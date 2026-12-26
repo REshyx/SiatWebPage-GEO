@@ -21,7 +21,12 @@ def settings(s,b):
             (writer!=judge or len(s['models'])==1 or flash and writer==FLASH), '请为主笔和复核选择不同模型')
     method=b.get('retrieval','off')
     checked(method in ('off','rerank','dense','hybrid'), '检索方式无效')
-    return dict(kind=kind,pages=pages,level=0 if pages<=10 else 1 if pages<=23 else 2,
+    extra={}
+    if kind=='volumes' and (s.get('v6') or 'chartShare' in b):
+        target=b.get('chartShare',25)
+        checked(type(target) is int and 0<=target<=50,'图解页目标须为 0 至 50 的整数百分比')
+        extra['chartShare']=target
+    return dict(**extra,kind=kind,pages=pages,level=0 if pages<=10 else 1 if pages<=23 else 2,
                 focus=focus.strip(),writer=writer,judge=judge,retrieval=method)
 
 

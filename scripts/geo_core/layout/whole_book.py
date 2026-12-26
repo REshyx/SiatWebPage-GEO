@@ -70,7 +70,9 @@ def special(tag,ops):
             x=min(box[0] for box,_ in entries);r=max(box[2] for box,_ in entries)
             key='g%d'%i
             labels=[op[3] for _,op in entries if op[0]=='text']
-            figures[key]=dict(w=round(r-x,2),h=round(bottom-top,2),labels=labels[:10])
+            from math import ceil
+            scale=max([.75]+[min(8.5,op[4]-.01)/op[4] for _,op in entries if op[0]=='text' and op[4]>0])
+            figures[key]=dict(minW=ceil((r-x)*scale*100)/100,w=round(r-x,2),h=round(bottom-top,2),labels=labels[:10])
             ids={id(op) for _,op in entries}
             assets[key]=(x,top,r-x,bottom-top,[op for op in ops if id(op) in ids])
     return dict(task=tag,copy=copy,rows=[],figures=figures,_assets=assets)

@@ -198,7 +198,13 @@ def detail_page(b,d):
     rows=series(d)
     a=d['primary']
     _,event,unit=metric(d)
-    b.para('封面每个节点对应附录中的原问。这里分平台列出首答，便于逐题核对。' if len(d['groups'])<=42 else '封面按附录题序分组。这里列出各平台的组内均值，附录可查每道原问。',11.5,20)
+    groups=[(name,k,n) for name,k,n in category(d) if n]
+    if 'chartShare' in d and len(groups)>=2:
+        a1,a2=groups[0],groups[-1]
+        prompt='图中%s首答有 %d/%d 份%s，%s为 %d/%d。'%(*a1,'带可定位引用' if d['plan'] else '写出品牌全名',*a2)
+        prompt+=('先查影响选择的条件能否回到原文。多个域名也可能转载同一份资料。' if d['plan'] else '判断能否主动进入备选，先读未点名原答中的候选名单，再核对推荐理由。')
+        b.para(prompt,11.5,18,after=6)
+    else:b.para('封面每个节点对应附录中的原问。这里分平台列出首答，便于逐题核对。' if len(d['groups'])<=42 else '封面按附录题序分组。这里列出各平台的组内均值，附录可查每道原问。',11.5,20)
     y=b.figure('随答域名数与引用定位' if d['plan'] else '回答长度与品牌出现情况',
                '同一首答内按域名去重，引用定位依据平台接口返回的标记。' if d['plan'] else '按字符统计回答长度，包括标点和空格。仅匹配品牌全名。',202)
     strip(b,d,y,rows)
@@ -314,3 +320,9 @@ def pair_page(b,d):
         desc='     /     '.join(x['code']+'  '+x['name']+'  '+str(v(x))+(' 个域名' if plan else ' 字符') for x in (u,z))
         b.label(L+26,b.y+21,f.shorten(desc,SPAN-28,9.4),9.4,TEXT)
         b.y+=45
+    if 'chartShare' in d and examples:
+        i,u,z=examples[0]
+        delta=abs(v(u)-v(z))
+        lead=('第 %02d 题差距最大，%s 多出 %d %s。'%(i,(u if v(u)>v(z) else z)['name'],delta,'个域名' if plan else '个字符') if delta else '各题两平台的数值一致。')
+        lead+=('对照两份原答指向的原文。若关键条款来自同一出处，增加域名并未带来独立佐证。' if plan else '对照同题的候选和筛选条件。篇幅差异若只来自背景介绍，就没有增加选择依据。')
+        b.para(lead,11.25,17,after=0)

@@ -166,6 +166,7 @@ def run(g,s,r,j,d,log):
     if art.get('programVersion')==atelier.VERSION and d['text']['sections']:
         from . import page_design
         book=page_design.proposal(s,art,d['text']['sections'],j['book']=='strategy')
+        if 'chartShare' in d.get('delivery',{}):book['chartShare']=d['delivery']['chartShare']
     if j['kind']=='geoRevise':
         if book:whole_book.extend(book,capture)
         return revise(g,s,art,original,log,book)

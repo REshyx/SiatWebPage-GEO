@@ -85,12 +85,13 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
         if s.get('decisionContexts'):target=min(target,max(len(r['keys']),len(s['decisionContexts'])+4))
         prompt+='本册优先围绕editorialQuestion。按篇幅预算建议写%d章，证据不足时每个方向只写一章，不重复。'%target
     if s.get('v6'):
+        prompt+='先写清原答在选择上实际分歧在哪里。把原问中的限制、两份回答各自给的理由、以及这会改变读者哪一步决定连起来。若图上只有字数、出现位置或链接数，回到原句解释新增内容究竟有没有解决问题。各章给出不同的解释和反证，禁止把同一套核对流程换名重写。'
         prompt+='统一区分策略与洞察。所有正文段落必须使用中文逗号、句号和问号，短句之间完整断句。每小段均以句号或问号收尾。'
         if j['book']=='strategy':
             prompt+='每个标题聚焦具体业务决策，正文重点交代为什么这样分配资源、先服务哪类客户、先核对什么原件、如何用两版选择材料做单一条件对照。未确认业务渠道前先做现场测试，不得假设现有入口、系统或交易能力，不要全篇只讲核验风险。各章优先级要有区别。'
         else:
             prompt+='从找选择到验证再到下单，按客户决策的难点安排案例。每章最后围绕一句不同的访谈追问来验证需求，避免重复投放、停手、先核验等营销方案。'
-    prompt+='每章 body、contrast、next 各约一百五十字，每段只回答一个问题。每章建议合计三百六十至五百二十字。避免从个别访谈推断群体选择。题面未写品牌就说“不点名”或“没有写品牌名”，避免“匿名问法”。把同一题原样再问与仅改变一个条件的对照分清。body 说观察，contrast 说相反证据和不能推出的结论，next 给一项能改变决定的验证。若直接比较两平台，refs 先放同题两份首答。'
+    prompt+='每章 body、contrast、next 各约一百五十字，每段只回答一个问题。每章建议合计四百二十至五百二十字。避免从个别访谈推断群体选择。题面未写品牌就说“不点名”或“没有写品牌名”，避免“匿名问法”。把同一题原样再问与仅改变一个条件的对照分清。body 说观察，contrast 说相反证据和不能推出的结论，next 给一项能改变决定的验证。若直接比较两平台，refs 先放同题两份首答。'
     if not r.get('repeat'):prompt+='本次没有同题复测，不能声称复测发现或跨次稳定。涉及复测的章节只能提出未来的验证设计。'
     if j.get('failures'):
         # Never trim references or invent a replacement to pass the gate.
@@ -122,6 +123,9 @@ synthesis 使用至少两条不同证据（只有一条时除外），所有正�
         out['sections'].sort(key=lambda row:plan['editorial']['order'].index(row['key']))
     for field in ('title','body','contrast','next'):
         checked(len({row[field] for row in out['sections']})==len(sections),'章节内容重复')
+    if s.get('v6'):
+        for n,row in enumerate(out['sections'],1):
+            row['sheetKey']='chapter%02d_%s'%(n,row['key'])
     cited={c for row in [syn]+out['sections'] for c in row['refs']}
     out['evidence']={c:agents.example(seen[c]) for c in sorted(cited)}
     if s.get('v6') and s.get('fieldChecks'):book_review.check_chapters(out)

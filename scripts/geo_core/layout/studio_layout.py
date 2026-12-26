@@ -591,6 +591,16 @@ def chart_page(b,r,k):
         if lens:
             _,lead,counter,action,focus=lens
             noteAlways=dict(counter=counter,action=action)
+        if 'chartShare' in d and not lens:
+            if k=='evidence':
+                domains=Counter(h for x in d['first'] for h in x['hosts'])
+                if domains:
+                    host,count=domains.most_common(1)[0]
+                    n=len({x['name'] for x in d['first'] if host in x['hosts']})
+                    lead='出现最多的域名 %s 随 %d 份首答返回，涉及 %d 个平台。核实它是否影响判断，先看原答有没有把关键条件指向这个页面。'%(host,count,n)
+            if k=='special' and d['pairs']:
+                pairs=sorted(d['pairs'],key=lambda p:(p[0]['role']==p[1]['role'],-len(p[0]['hosts']^p[1]['hosts'])))[:8]
+                lead='下列 %d 组中有 %d 组角色改变。优先展示差异明显的配对，不能用这部分估算整体波动率。'%(len(pairs),sum(x['role']!=y['role'] for x,y in pairs))
         if lead:b.para(lead,12.2*z,21*z,after=14)
         if k=='behavior':landscape(b,d['first'])
         elif k=='recall':ranks(b,d['first'])
@@ -606,6 +616,10 @@ def chart_page(b,r,k):
             summary='按全部原问计数。本次各主题的题量反映研究覆盖范围，不能当作用户搜索热度。'
         if k=='strategy':
             summary='有链接的推荐仍可能缺乏依据。复核时把具体说法与来源逐条对齐，优先处理影响用户决定的差异。'
+        if 'chartShare' in d and not lens and k in d['interpretations']:
+            summary=noteAlways.get('finding') or summary
+            if k in ('roles','recall'):
+                summary=next((v for v in [note.get('finding')] if v and (not profile or not risk(v,profile))),summary)
         b.para(summary,11.6*z,20*z,d['ink'],True,10)
         if noteAlways.get('counter'):
             b.para(noteAlways['counter'],11.4*z,19.7*z,after=9)
@@ -701,6 +715,13 @@ def appendix(b,d):
     b.cover_targets=[(box,positions[k]) for box,k in b.map_links]
     b.plot_targets=[(box,positions[k]) for box,k in getattr(b,'plot_links',[])]
 
+def chart_budget(picks,sections,focus,target=None):
+    limit=max(1,focus-6-sections)
+    if target is not None:
+        limit=min(limit,int(sections*target/(100-target)+.5))
+    return list(dict.fromkeys(picks))[:limit]
+
+
 def render(s,r,book,draft,preview=None):
     text=draft['text']
     from ..design import report_colors
@@ -763,6 +784,8 @@ def render(s,r,book,draft,preview=None):
     d['scopeSummary']=proof.get('scopeAudit',{}).get('summary',{})
     rows=text['sections']
     quality_charts=[]
+    text_pages=[]
+    if 'chartShare' in cfg:d['chartShare']=cfg['chartShare']
     focus=cfg['pages']
     def compose():
         preflight.cover_candidates(b,d,art)
@@ -787,7 +810,7 @@ def render(s,r,book,draft,preview=None):
             field_layout.checks(b,audit)
         # Place a chart next to its argument, never substitute another research axis.
         picks=[k for k in art['charts'] if k in r['keys'] and (k!='special' or d['pairs'])]
-        picks=picks[:max(1,focus-6-len(rows))]
+        picks=chart_budget(picks,len(rows),focus,cfg.get('chartShare'))
         quality_charts[:]=picks
         tags={item['key']:item['name'] for item in r['findings']}
         shown=set()
@@ -799,9 +822,11 @@ def render(s,r,book,draft,preview=None):
             size=sum(len(row[k]) for k in ('body','contrast','next'))
             start=len(b.pages)
             chapter(b,local,row,tags[row['key']],i,size<710)
+            text_pages.append(len(b.pages)-start)
+            page_key=row.get('sheetKey',k)
             if b.full_design:
-                for j,(_,ops) in enumerate(b.pages[start:]):b.article_ops[id(ops)]=k if not j else None
-            if 'pagePlans' in d:d['sheetOps'][k]=b.pages[start][1]
+                for j,(_,ops) in enumerate(b.pages[start:]):b.article_ops[id(ops)]=page_key if not j else None
+            if 'pagePlans' in d:d['sheetOps'][page_key]=b.pages[start][1]
         if not d['plan']:roadmap(b,text)
         field_layout.pilot(b,text)
         if strategy:sp.acceptance(b,s,text)
@@ -825,6 +850,10 @@ def render(s,r,book,draft,preview=None):
     from ..design.visual_review import page_checks
     quality=dict(charts=quality_charts,aesthetics=page_checks(b,visual,b.critic,art.get('edition')),editorial=case.VERSION,industry=case.sectors(s),choice=draft.get('plan',{}).get('choice',{}),sourceDepth=case.evidence_summary(audit),coverTitle=b.subtitle,coverProofs=art.get('proofs',[]),regression=issues,pilot=text.get('pilot'),version=assurance.REV,visual=visual,evidence=evidence,checksHash=digest(audit['rows']),
                  chosen=art.get('edition',''),candidates=art.get('candidates',{}),checks=len(audit['rows']))
+    if 'chartShare' in cfg:
+        n=len(quality_charts)
+        quality['balance']=dict(target=cfg['chartShare'],text=sum(text_pages),charts=n,
+                                actual=round(100*n/max(1,sum(text_pages)+n),1))
     return dict(quality=quality,pinned=pins,composition='report-4a',sourceAudit=audit,fieldDesign=s['manifests'][-1].get('fieldDesign'),delivery=cfg,title=title,at=stamp,research=r,article=text,
                 artwork=art,proof=proof,stats=dict(first=r['first'],valid=r['valid'],repeat=r['repeat']),
                 evidence=dict(r['examples'],**text['evidence']),pages=len(b.pages),figures=b.fig),html,pdf

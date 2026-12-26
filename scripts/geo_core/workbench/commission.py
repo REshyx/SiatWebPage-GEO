@@ -426,6 +426,7 @@ def retry(s,j):
                 for m in s['manifests'] for x in m['rows'])):
         j['alternate']='web_search'
     rec={k:j.pop(k,None) for k in ('attempt','ended','error','received','usage')}
+    rec['at']=j.get('at')
     retries.append(dict(kind=j['kind'],attempt=rec['attempt'],error=rec['error']))
     j.setdefault('failures',[]).append(rec)
     j['state']='queued'

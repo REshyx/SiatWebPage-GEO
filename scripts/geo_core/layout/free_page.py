@@ -62,6 +62,7 @@ class Print:
     def __init__(self,plan,sheet,d):
         self.copy=sheet['copy']
         self.ops=plan['ops']
+        self.readable=plan.get('readable')
         self.d=d
         self.sheet=sheet
         self.palette=dict(page_design.palette(d),paper='FFFFFF')
@@ -98,7 +99,8 @@ class Print:
                     self.fields.add((env['i'],name))
                     anchor='@'+str(env['i'])
         if key in self.copy:self.used.append(key)
-        size=max(9,size)
+        long_copy=key in self.copy and (key in ('body','contrast','next') or len(t)>=55)
+        size=max(11 if self.readable and long_copy else 9,size)
         checked(size<=110 and w>=1 and lead>=0,'文字尺寸异常')
         style=str(style).upper()
         bold='B' in style
@@ -153,6 +155,12 @@ class Print:
         checked(key not in self.placed,'图表重复 '+str(key))
         left,top,width,height,parts=self.sheet['_assets'][key]
         x,y,w=(self.calc(a,{}) for a in [x,y,w])
+        minimum=self.sheet['figures'][key].get('minW',0)
+        # Source folios span 481.28 pt. Use the existing 1 pt edge tolerance
+        # for full-width legends, without shrinking type below its measured floor.
+        if self.readable and minimum<=WIDTH+1 and 0<w and minimum-12<=w<=WIDTH+2:
+            w=min(WIDTH+1,max(w,minimum))
+            x=min(x,max(0,WIDTH-w))
         scale=w/max(width,1)
         checked(.75<=scale<=1.35,'原图缩放影响阅读')
         self.check(x,y,x+w,y+height*scale)
@@ -259,7 +267,7 @@ def trial(plan,sheet,d):
 
 def place(b,row,tag):
     d=b.d
-    key=row['key']
+    key=row.get('sheetKey',row['key'])
     plan=d['pagePlans'].get(key)
     ops,errors=trial(plan,page_design.chapter(d,row),d) if plan else (None,['未收到本页设计稿'])
     d['pageProofs'][key]=dict(errors=errors,designed=bool(ops))

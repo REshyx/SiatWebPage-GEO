@@ -72,6 +72,8 @@ def enqueue(w,s,run,book,cfg):
     route=models(w.G,s,cfg)
     d=s.setdefault('geoDrafts',{}).setdefault(run+book,{})
     checked(not d or d.get('version')==VERSION,'请用新研究版本重新编制')
+    if d and 'chartShare' not in d['delivery'] and cfg.get('chartShare')==25:
+        cfg={k:v for k,v in cfg.items() if k!='chartShare'}
     checked(not d or d['delivery']==cfg,'该分册有未完成底稿，请恢复编制参数')
     if not d:
         d.update(version=VERSION,delivery=cfg,route=route,at=now(),trace={})
@@ -158,7 +160,7 @@ class Review:
         from . import book_review
         from ..design import visual_review
         if j['kind']=='geoProof':
-            return book_review.review(g,s,r,dict(j,editorial=d['plan']['editorial']),d['text'],log)
+            return book_review.review(g,s,r,dict(j,editorial=d['plan']['editorial'],chartArt=d['art']),d['text'],log)
         return visual_review.inspect(g,s,r,j,d,log)
 
 

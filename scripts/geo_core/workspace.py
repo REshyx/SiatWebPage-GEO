@@ -7,7 +7,8 @@ import sqlite3
 import sys
 import threading
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from copy import deepcopy
 from pathlib import Path
 from urllib.parse import quote
 
@@ -636,7 +637,7 @@ def dispatch(c,s,batch):
         cell.pop('agent', None)
         cell.update(state='running',at=now(),attempt=uid('try'))
     s['status']='running'
-    save(c,s,'派发 · '+batch[0]['kind']+' · '+str(len(batch))+' 个请求')
+    save(c,s,'派发 · '+'、'.join(dict.fromkeys(x['kind'] for x in batch))+' · '+str(len(batch))+' 个请求')
 
 
 def refill(sid,key):
@@ -656,6 +657,46 @@ def refill(sid,key):
         batch=[x for x in queue if boundary(x)==key and x['qid']==j['qid']]
         dispatch(c,s,batch)
         return [(s,x) for x in batch]
+
+
+def volume_batch(s,queue,anchor):
+    """Only ready paid steps in this authorised run. Printing stays single-threaded."""
+    if not s.get('v6') or not anchor.get('grant') or anchor.get('coverDraft'):return []
+    def same(x):
+        return (x['kind'] in rf.pipe.JOBS and x['kind']!='geoPrint' and not x.get('coverDraft')
+                and not x.get('mission') and all(x.get(k)==anchor.get(k) for k in ('grant','run','planId')))
+    active=[x for x in s['cells'] if x['state']=='running']
+    if any(not same(x) for x in active):return []
+    ready=[]
+    covers=any(x['kind']=='geoArt' for x in active)
+    for x in queue:
+        if not same(x) or x.get('checkpoint'):break
+        if x['kind']=='geoArt':
+            if covers:continue
+            # Keep the two commissions ordered, even if editor two finishes first.
+            covers=True
+        if not rf.blocked(s,x):ready.append(x)
+        if len(ready)+len(active)>=3:break
+    return ready[:max(0,3-len(active))]
+
+
+def run_volumes(sid,s,batch):
+    anchor=batch[0]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        pending=set()
+        while True:
+            for job in batch:
+                # Rendering and evidence projection may mutate a snapshot.
+                pending.add(pool.submit(settle,sid,deepcopy(s),job))
+            if not pending:return
+            done,pending=wait(pending,return_when=FIRST_COMPLETED)
+            for future in done:future.result()
+            batch=[]
+            with db(True) as c:
+                s=get(c,sid)
+                if s['status'] in ('running','queued') and os.getenv('GEO_V3_EXEC','on')=='on':
+                    batch=volume_batch(s,next_queue(s),anchor)
+                    if batch:dispatch(c,s,batch)
 
 
 def drain(sid):
@@ -761,15 +802,18 @@ def drain(sid):
                     batch=[x for x in candidates if x['qid'] in ids]
                 if j['kind'] in ('pressRead','pressProof'):
                     batch=[x for x in queue if x['kind']==j['kind'] and x.get('press')==j['press']][:3]
-                # Separate volumes share a grant, never a draft. Design stays serial
-                # so the second cover can avoid its sibling's motifs.
-                if j['kind'] in ('geoEditor','geoWrite','geoProof','geoTaste') and not j.get('planId'):
+                volumes=volume_batch(s,queue,j) if j['kind'] in rf.pipe.JOBS else []
+                if volumes:
+                    batch=volumes
+                elif not s.get('v6') and j['kind'] in ('geoEditor','geoWrite','geoProof','geoTaste') and not j.get('planId'):
                     batch=[x for x in queue if x['kind']==j['kind'] and x['grant']==j['grant']
                            and not rf.blocked(s,x)][:2]
                 if any(x.get('checkpoint') for x in batch):
                     batch=[j]
                 dispatch(c,s,batch)
-            if rolling_batch:
+            if volumes:
+                run_volumes(sid,s,batch)
+            elif rolling_batch:
                 groups=[[(s,x) for x in batch if x['qid']==qid] for qid in ids]
                 rolling.run(groups,lambda:refill(sid,boundary(j)),lambda item:settle(sid,*item))
             else:
@@ -803,6 +847,13 @@ def settle(sid,s,j):
         if s.get('v6') and any(x['id']==j.get('grant') and x.get('selection') for x in s['grants']):
             s=dict(s)
             ps.scope.focus(s)
+        if j['kind']=='geoProof' and j.get('failures'):
+            prior=j['failures'][-1]['attempt']
+            with db() as c:
+                row=c.execute('SELECT detail FROM attempts WHERE project_id=? AND id=?',(sid,prior)).fetchone()
+            old=json.loads(row[0]) if row else {}
+            if old.get('shortSections') and old.get('raw'):
+                j=dict(j,repairReview=old)
         result=execute(s,j,log)
     except Exception as exc:
         error=type(exc).__name__

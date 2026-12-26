@@ -32,3 +32,9 @@
 #study #dc-brief .dc-shelf button.dc-extra{grid-column:1/-1;flex-direction:row;align-items:center;gap:18px;border-style:dashed;padding:12px 18px}
 #dc-brief .dc-shelf .dc-extra strong{font-family:inherit;font-size:14px}
 @media(max-width:620px){#dc-brief .dc-shelf{gap:7px}#study #dc-brief .dc-shelf button{padding:11px}#dc-brief .dc-shelf strong{font-size:15px}#dc-brief .dc-shelf span{display:none}#dc-brief .dc-shelf small{font-size:9px;letter-spacing:0}}
+
+#dc-brief .dc-share{display:flex;align-items:center;gap:.5rem 1rem;flex-wrap:wrap;margin:.9rem 0}
+#dc-brief .dc-share label{display:inline-flex;align-items:center;gap:.6rem}
+.dc-share output{font-variant-numeric:tabular-nums;font-weight:650;min-width:3em}
+#dc-brief .dc-share input[type=range]{flex:1 1 10rem;max-width:22rem;padding:0;cursor:pointer;box-shadow:none}
+.dc-share small{flex-basis:100%;line-height:1.6;opacity:.82}

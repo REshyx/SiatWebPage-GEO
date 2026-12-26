@@ -117,7 +117,10 @@ def schedule(w,s,b,c=None,snapshot=None,*,volumes=None):
         checked(os.getenv('GEO_V3_REPORT','on')=='on' and folio.available(),'报告组件未就绪')
         checked(any(a['kind']=='collect' for a in s['answers'].values()) and b.get('delivery'),'请从交付中心按当前研究范围编制')
         for book in books:
-            jobs.extend(pipe.enqueue(w,s,run,book,b['delivery']))
+            cfg=b['delivery']
+            if b.get('workbenchStudy') and b.get('perBookShare') and len(books)>1:
+                cfg=dict(cfg,chartShare=s.get('bookSettings',{}).get(book,{}).get('chartShare',25))
+            jobs.extend(pipe.enqueue(w,s,run,book,cfg))
     if any(j['kind'] in ('geoVector','geoRerank') for j in jobs):
         checked(vl.default(w.G,s)!='off','百炼不可用，请检查配置或选择本地检索')
         if any(j['kind']=='geoVector' for j in jobs):
@@ -288,6 +291,9 @@ def merge(w,c,s,j,result):
                 s['readings'][0]['note']+=' · 未经视觉评分'
             elif not s['readings'][0]['industryMatch']:
                 s['readings'][0]['note']+=' · 行业关联待核对'
+        balance=snap.get('quality',{}).get('balance')
+        if balance:
+            s['readings'][0]['note']+=' · 正文 %d 页，独立图解 %d 页（实际 %g%%，目标 %d%%）'%(balance['text'],balance['charts'],balance['actual'],balance['target'])
         if colorway:s['readings'][0]['note']+=' · '+colorway['name']
         if snap.get('reflowOf'):
             s['readings'][0]['name']+=' · 排版修订'
